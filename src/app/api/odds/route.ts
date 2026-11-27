@@ -23,6 +23,11 @@ async function request(path: string) {
     remaining: response.headers.get("x-credits-remaining"),
     updated: response.headers.get("date"),
     completeness: response.headers.get("x-result-completeness"),
+    asOf: response.headers.get("x-data-as-of"),
+    nextOffset: response.headers.get("x-next-offset"),
+    hasMore: response.headers.get("x-result-has-more"),
+    truncated: response.headers.get("x-result-truncated"),
+    degraded: response.headers.get("x-result-degraded"),
   };
 }
 
@@ -37,7 +42,7 @@ export async function GET() {
   try {
     const [games, props] = await Promise.all([
       request(`/sports/${SPORT}/odds?regions=eu&markets=h2h,spreads,totals&oddsFormat=decimal`),
-      request(`/sports/${SPORT}/props?markets=player_points,player_rebounds,player_assists,player_threes,player_pra&limit=5000`),
+      request(`/sports/${SPORT}/props?limit=1000&offset=0`),
     ]);
 
     return NextResponse.json({
