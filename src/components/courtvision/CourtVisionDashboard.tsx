@@ -20,6 +20,7 @@ import {
   ArrowLeft,
   UserRound,
   Undo2,
+  BrainCircuit,
 } from "lucide-react";
 
 import type {
@@ -271,6 +272,10 @@ function Navigation({
           </button>
         );
       })}
+      <a href="/edge-lab" className={styles.navButton} style={{ textDecoration: "none", marginTop: 8, borderColor: "rgba(233,183,93,.35)", background: "rgba(233,183,93,.10)", color: "#f4d49a" }}>
+        <BrainCircuit size={18} strokeWidth={1.9} />
+        <span>Neue Analyse (Lab)</span>
+      </a>
     </nav>
   );
 }
@@ -1096,7 +1101,7 @@ function PlayerCenter({
       <div className={styles.statsPanel}>
         <div className={styles.statsPanelHeader}>
           <div>
-            <span className={styles.sectionEyebrow}>COURTVISION NBA</span>
+            <span className={styles.sectionEyebrow}>COURTEDGE NBA</span>
             <h2>Player Center</h2>
             <p style={{ marginTop: 7, color: "#718071", fontSize: 14 }}>
               Spieler finden, Saisonwerte vergleichen und individuelle Leistungen analysieren.
@@ -1582,7 +1587,7 @@ function PlayerProfile({
       </div>
 
       <div className={styles.profilePanel}>
-        <span className={styles.sectionEyebrow}>COURTVISION</span>
+        <span className={styles.sectionEyebrow}>COURTEDGE</span>
         <h3>Spieler-Prognose</h3>
         {projection ? (
           <>
@@ -1605,7 +1610,7 @@ function PlayerProfile({
             </div><p className={styles.dataNote}>Die Unsicherheit ist eine modellbasierte Orientierung und kein statistisch kalibriertes Konfidenzintervall.</p>
           </>
         ) : (
-          <p className={styles.noChartData}>Für diesen Spieler liegt aktuell keine individuelle CourtVision-Prognose vor.</p>
+          <p className={styles.noChartData}>Für diesen Spieler liegt aktuell keine individuelle CourtEdge-Prognose vor.</p>
         )}
       </div>
 
@@ -1864,7 +1869,7 @@ export default function CourtVisionDashboard({
       setCloudSyncEnabled(true);
       setSyncStatus(`${combined.length} Wettscheine erfolgreich synchronisiert.`);
     } catch (error) {
-      console.error("CourtVision Cloud-Synchronisierung fehlgeschlagen:", error);
+      console.error("CourtEdge Cloud-Synchronisierung fehlgeschlagen:", error);
       setSyncStatus(error instanceof Error ? error.message : "Synchronisierung fehlgeschlagen.");
       setCloudSyncEnabled(false);
     } finally {
@@ -1978,7 +1983,7 @@ export default function CourtVisionDashboard({
     );
 
     if (!forecast || !projection || !Number.isFinite(line) || line < 0) {
-      console.warn("CourtVision: Spieler-Pick konnte nicht hinzugefügt werden", {
+      console.warn("CourtEdge: Spieler-Pick konnte nicht hinzugefügt werden", {
         playerId, market, direction, line,
       });
       return;
@@ -2093,7 +2098,7 @@ export default function CourtVisionDashboard({
           <div className={styles.brand}>
             <div className={styles.brandMark}><Activity size={23} strokeWidth={2.2} /></div>
             <div className={styles.brandCopy}>
-              <span className={styles.brandName}>CourtVision</span>
+              <span className={styles.brandName}>CourtEdge</span>
               <span className={styles.brandSub}>NBA · Analyse</span>
             </div>
           </div>
@@ -2111,14 +2116,14 @@ export default function CourtVisionDashboard({
               <CalendarDays size={20} />
               <div><strong>NBA Spieltag</strong><span>{data.games.length} Begegnungen</span></div>
             </div>
-            <div className={styles.sidebarFoot}>CourtVision NBA<span>Statistik · Analyse · Prognose</span></div>
+            <div className={styles.sidebarFoot}>CourtEdge NBA<span>Statistik · Analyse · Prognose</span></div>
           </div>
         </aside>
 
         <main className={styles.main}>
           <header className={styles.topbar}>
             <div className={styles.breadcrumb}>
-              <span>CourtVision</span><ChevronRight size={14} /><strong>{activeLabel}</strong>
+              <span>CourtEdge</span><ChevronRight size={14} /><strong>{activeLabel}</strong>
             </div>
             <div className={styles.topbarRight}>
               <span className={styles.topbarNote}>NBA · Analyse vor Spielbeginn</span>
@@ -2130,7 +2135,7 @@ export default function CourtVisionDashboard({
             <div>
               <span className={styles.pageEyebrow}><span />COURTVISION NBA</span>
               <h1 className={styles.pageTitle}>
-                {activeView === "players" ? "Player Center" : activeView === "combined" ? "CourtVision Picks" : "NBA Spielanalyse"}
+                {activeView === "players" ? "Player Center" : activeView === "combined" ? "CourtEdge Picks" : "NBA Spielanalyse"}
               </h1>
               <p className={styles.pageDescription}>
                 {activeView === "players"
