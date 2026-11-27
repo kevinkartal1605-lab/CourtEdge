@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CourtVision NBA | Analyse-Dashboard",
+  title: "CourtEdge NBA | Analyse-Dashboard",
   description:
-    "NBA-Analyse-Dashboard mit deutlich gekennzeichneten Demo-Prognosen, Spielerprojektionen und Auswertungsbereich.",
+    "CourtEdge NBA – unabhängiges Analyse-Dashboard mit Spielerprojektionen, Spielprognosen und Auswertungen.",
 };
 
 export default function RootLayout({
