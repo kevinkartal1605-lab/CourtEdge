@@ -1,0 +1,276 @@
+===== COMBINEDPICKS.TSX =====
+
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  Check,
+  Plus,
+  Trash2,
+  ShieldCheck,
+  Gem,
+  Flame,
+  SlidersHorizontal,
+  Info,
+  Shuffle,
+} from "lucide-react";
+
+import type {
+  NbaGame,
+  GameForecast,
+  PlayerProjection,
+} from "../../lib/nba/types";
+
+type Pick = {
+  id: string;
+  gameId: string;
+  gameLabel: string;
+  type: "Spieler" | "Team";
+  name: string;
+  value: number;
+  line: number;
+  direction: "OVER" | "UNDER" | "KEIN TIPP";
+  quality: "high" | "medium" | "low" | "unknown";
+  uncertainty?: number;
+  hitRate?: number;
+  sampleSize?: number;
+  trend?: "up" | "down" | "stable";
+};
+
+type Props = {
+  games: NbaGame[];
+  forecasts: GameForecast[];
+};
+
+const MIN_HIT_RATE = 0.65;
+const LINE_RANGE = 10;
+const LINE_STEP = 0.5;
+
+const styles = {
+  page: { display: "grid", gap: 22, color: "#edf3f0" },
+  intro: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap" as const,
+    gap: 12,
+  },
+  eyebrow: {
+    color: "#a1b4a9",
+    fontSize: 11,
+    fontWeight: 800,
+    letterSpacing: 1.5,
+  },
+  title: { fontSize: 27, fontWeight: 850, margin: "7px 0" },
+  muted: { color: "#9baaa5", fontSize: 13, lineHeight: 1.6 },
+  panel: {
+    background: "linear-gradient(145deg, #17231f, #101a20)",
+    border: "1px solid #2b3d38",
+    borderRadius: 16,
+    padding: 17,
+    minWidth: 0,
+  },
+  button: {
+    border: "1px solid #344a42",
+    background: "#1b2b26",
+    color: "#edf3f0",
+    borderRadius: 9,
+    padding: "9px 12px",
+    cursor: "pointer",
+    fontWeight: 700,
+    fontSize: 12,
+  },
+  activeButton: {
+    border: "1px solid #e58a35",
+    background: "rgba(229,138,53,.15)",
+    color: "#ffb66c",
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+    gap: 14,
+  },
+  row: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+  },
+  divider: { borderTop: "1px solid #30413b", margin: "12px 0" },
+};
+
+function qualityLabel(quality: Pick["quality"]) {
+  if (quality === "high") return "Hohe Datenqualität";
+  if (quality === "medium") return "Mittlere Datenqualität";
+  if (quality === "low") return "Niedrige Datenqualität";
+  return "Datenqualität nicht bewertet";
+}
+
+function qualityScore(pick: Pick) {
+  if (pick.quality === "high") return 3;
+  if (pick.quality === "medium") return 2;
+  if (pick.quality === "low") return 1;
+  return 0;
+}
+
+function roundLine(value: number) {
+  return Math.round(value * 2) / 2;
+}
+
+/* DATUMSFILTER: HEUTE UND MORGEN IN DEUTSCHER ZEIT */
+
+function getGermanDateKey(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+
+  return `${year}-${month}-${day}`;
+}
+
+function isTodayOrTomorrow(value: string | undefined): boolean {
+  if (!value) return false;
+
+  const gameDate = new Date(value);
+
+  if (Number.isNaN(gameDate.getTime())) {
+    return false;
+  }
+
+  const todayKey = getGermanDateKey(new Date());
+  const [year, month, day] = todayKey.split("-").map(Number);
+
+  const tomorrowKey = new Date(
+    Date.UTC(year, month - 1, day + 1)
+  ).toISOString().slice(0, 10);
+
+  const gameKey = getGermanDateKey(gameDate);
+
+  return gameKey === todayKey || gameKey === tomorrowKey;
+}
+
+function requiredHitRate(
+  uncertainty: number | undefined,
+  sampleSize: number
+) {
+  let required = MIN_HIT_RATE;
+
+  if (uncertainty !== undefined && Number.isFinite(uncertainty)) {
+    required += Math.max(0, uncertainty) * 0.02;
+  } else {
+    required += 0.05;
+  }
+
+  if (sampleSize < 10) {
+    required += 0.05;
+  }
+
+  return Math.min(0.85, required);
+}
+
+function calculateHistoricalPick(
+  history: number[],
+  forecast: number,
+  uncertainty?: number,
+  allowUnder = true
+): {
+  line: number;
+  direction: Pick["direction"];
+  hitRate?: number;
+  sampleSize: number;
+} {
+  const values = history
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .slice(0, 15);
+
+  const sampleSize = values.length;
+
+  if (sampleSize < 5 || !Number.isFinite(forecast)) {
+    return {
+      line: roundLine(Math.max(0.5, forecast)),
+      direction: "KEIN TIPP",
+      sampleSize,
+    };
+  }
+
+  const minimumRate = requiredHitRate(uncertainty, sampleSize);
+
+  const possiblePicks: {
+    line: number;
+    direction: "OVER" | "UNDER";
+    hitRate: number;
+    distance: number;
+  }[] = [];
+
+  for (
+    let offset = -LINE_RANGE;
+    offset <= LINE_RANGE;
+    offset += LINE_STEP
+  ) {
+    const line = roundLine(forecast + offset);
+
+    if (line < 0.5) continue;
+
+    let overHits = 0;
+    let underHits = 0;
+
+    values.forEach((actual) => {
+      if (actual > line) overHits++;
+      if (actual < line) underHits++;
+    });
+
+    const overRate = overHits / sampleSize;
+    const underRate = underHits / sampleSize;
+
+    if (overRate >= minimumRate) {
+      possiblePicks.push({
+        line,
+        direction: "OVER",
+        hitRate: overRate,
+        distance: Math.abs(forecast - line),
+      });
+    }
+
+    if (allowUnder && underRate >= minimumRate) {
+      possiblePicks.push({
+===== DASHBOARD STATISTIK UND SPIELER =====
+29:  PlayerSeasonStat,
+30:  PlayerGameStat,
+216:  activeView,
+219:  activeView: View;
+226:        const active = activeView === item.id;
+633:              Letzte 15 {valueText(projection.last15Average)} PPG
+658:              <small>Letzte 15 Spiele</small>
+664:              <small>Letzte 15 Spiele</small>
+670:              <small>Letzte 15 Spiele</small>
+677:            <div><span>Letzte 5 Spiele</span><strong>{valueText(projection.last5Average)}</strong></div>
+678:            <div><span>Letzte 10 Spiele</span><strong>{valueText(projection.last10Average)}</strong></div>
+679:            <div><span>Letzte 15 Spiele</span><strong>{valueText(projection.last15Average)}</strong></div>
+828:function PlayerStatsTable({ players }: { players: PlayerSeasonStat[] }) {
+936:  season?: PlayerSeasonStat;
+949:  players: PlayerSeasonStat[];
+1012:    return <PlayerProfile player={selected} onBack={() => setSelectedPlayer(null)} />;
+1210:function PlayerProfile({
+1330:          <span className={styles.thresholdLabel}>Schwellenwert auswählen</span>
+1364:              aria-label="Eigener Schwellenwert"
+1401:              <span><i className={styles.legendOrange} />Schwellenwert</span>
+1436:          <div><span>Letzte 15 Ø</span><strong>{last15Average === undefined ? "–" : valueText(last15Average)}</strong></div>
+1470:              <div><span>Letzte 5 Spiele</span><strong>{valueText(projection.last5Average)}</strong></div>
+1471:              <div><span>Letzte 10 Spiele</span><strong>{valueText(projection.last10Average)}</strong></div>
+1494:                {selectedGames.map((game: PlayerGameStat, index) => (
+1603:  const [activeView, setActiveView] = useState<View>("overview");
+1621:  const activeLabel = NAV_ITEMS.find((item) => item.id === activeView)?.label ?? "Dashboard";
+1651:          <Navigation activeView={activeView} onChange={setActiveView} />
+1677:                {activeView === "players" ? "Player Center" : activeView === "combined" ? "CourtVision Picks" : "NBA Spielanalyse"}
+1680:                {activeView === "players"
+1682:                  : activeView === "combined"
+1693:          {activeView === "players" && (
+1697:          {activeView === "overview" && (
+1723:          {activeView === "combined" && (
+1729:          {activeView === "statistics" && (

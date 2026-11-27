@@ -1,0 +1,191 @@
+1508-        ) : (
+1509-          <p className={styles.noChartData}>Keine Einzelspielwerte verfügbar.</p>
+1510-        )}
+1511-        <p className={styles.dataNote} style={{ marginTop: 12 }}>Die Wurfstatistiken zeigen Treffer / Versuche und die jeweilige Trefferquote pro Spiel.</p>
+1512-      </div>
+1513-    </section>
+1514-  );
+1515-}
+1516-
+1517-
+1518:function TeamStatistics({ teams }: { teams: TeamSeasonStat[] }) {
+1519-  const [selectedId, setSelectedId] = useState("");
+1520-  const selected = teams.find((item) => item.team.id === selectedId);
+1521-
+1522-  if (selected) {
+1523-    return (
+1524-      <div className={styles.teamStatsRoot}>
+1525-        <button type="button" onClick={() => setSelectedId("")} className={styles.profileBack}>
+1526-          <ArrowLeft size={17} /> Zurück zur Teamübersicht
+1527-        </button>
+1528-        <div className={styles.profileHeader}>
+1529-          <div className={styles.teamProfileLogo}><TeamLogo abbreviation={selected.team.abbreviation} size={92} /></div>
+1530-          <div className={styles.profileHeaderInfo}>
+1531-            <span className={styles.sectionEyebrow}>NBA TEAM PROFILE</span>
+1532-            <h2>{selected.team.name}</h2>
+1533-            <span className={styles.profileTeam}>{selected.team.abbreviation}</span>
+1534-            <p>{selected.games.length} zuletzt erfasste Spiele</p>
+1535-          </div>
+1536-        </div>
+1537-        <div className={styles.profileStatsGrid}>
+1538-          {[
+1539-            { label: "Punkte erzielt / Spiel", value: selected.pointsScoredAverage },
+1540-            { label: "Punkte zugelassen / Spiel", value: selected.pointsAllowedAverage },
+1541-            { label: "Heim-Punkte / Spiel", value: selected.homeAverage },
+1542-            { label: "Auswärts-Punkte / Spiel", value: selected.awayAverage },
+1543-          ].map((item) => (
+1544-            <div className={styles.profileStatCard} key={item.label}>
+1545-              <span>{item.label}</span><strong>{item.value == null ? "–" : valueText(item.value)}</strong>
+1546-            </div>
+1547-          ))}
+1548-        </div>
+1549-        <div className={styles.profilePanel}>
+1550-          <div className={styles.profilePanelHeader}>
+1551-            <div><span className={styles.sectionEyebrow}>ERGEBNISSE</span><h3>Letzte Spiele</h3></div>
+1552-          </div>
+1553-          <div className={styles.teamResultsList}>
+1554-            {selected.games.map((game, index) => (
+1555-              <div className={styles.teamResultRow} key={`${game.date}-${game.opponentId}-${index}`}>
+1556-                <div className={styles.teamResultDate}>
+1557-                  {game.date ? new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(new Date(game.date)) : "–"}
+1558-                </div>
+1559-                <div className={styles.teamResultOpponent}>
+1560-                  <TeamLogo abbreviation={game.opponentAbbreviation} size={29} />
+1561-                  <div><strong>{game.opponentName}</strong><span>{game.homeAway === "home" ? "Heimspiel" : "Auswärtsspiel"}</span></div>
+1562-                </div>
+1563-                <div className={styles.teamResultScore}>
+1564-                  <strong>{game.pointsScored} : {game.pointsAllowed}</strong>
+1565-                  <span className={game.result === "W" ? styles.teamWin : styles.teamLoss}>{game.result === "W" ? "Sieg" : "Niederlage"}</span>
+1566-                </div>
+1567-              </div>
+1568-            ))}
+1569-          </div>
+1570-        </div>
+1571-      </div>
+1572-    );
+1573-  }
+1574-
+1575-  return (
+1576-    <div className={styles.teamStatsGrid}>
+1577-      {teams.map((item) => (
+1578-        <button type="button" key={item.team.id} className={styles.teamStatsCard} onClick={() => setSelectedId(item.team.id)}>
+1579-          <div className={styles.teamStatsCardTop}>
+1580-            <TeamLogo abbreviation={item.team.abbreviation} size={54} />
+1581-            <ChevronRight size={18} />
+1582-          </div>
+1583-          <strong className={styles.teamStatsName}>{item.team.name}</strong>
+1584-          <span className={styles.teamStatsAbbr}>{item.team.abbreviation}</span>
+1585-          <div className={styles.teamStatsNumbers}>
+1586-            <div><span>Erzielt</span><b>{valueText(item.pointsScoredAverage)}</b></div>
+1587-            <div><span>Zugelassen</span><b>{valueText(item.pointsAllowedAverage)}</b></div>
+1588-          </div>
+1589-          <span className={styles.teamStatsGames}>{item.games.length} Spiele ausgewertet</span>
+1590-        </button>
+1591-      ))}
+1592-    </div>
+1593-  );
+1594-}
+1595-
+1596-/* MAIN DASHBOARD */
+1597-
+1598-export default function CourtVisionDashboard({
+1599-  data,
+1600-}: {
+1601-  data: DashboardData;
+1602-}) {
+1603-  const [activeView, setActiveView] = useState<View>("overview");
+1604-  const [selectedGameId, setSelectedGameId] = useState("");
+1605-
+1606-  const demoMode = data.demoMode;
+1607-  const playerStats = data.playerStats ?? [];
+1608-
+1609-  const selectedGame = useMemo(
+1610-    () => data.games.find((game) => game.id === selectedGameId) ?? data.games[0],
+1611-    [data.games, selectedGameId]
+1612-  );
+1613-
+1614-  const forecastsByGame = useMemo(
+1615-    () => new Map(data.forecasts.map((forecast) => [forecast.gameId, forecast])),
+1616-    [data.forecasts]
+1617-  );
+1618-
+1619-  const selectedForecast = selectedGame ? forecastsByGame.get(selectedGame.id) : undefined;
+1620-
+1621-  const activeLabel = NAV_ITEMS.find((item) => item.id === activeView)?.label ?? "Dashboard";
+1622-
+1623-  const totalProjections = data.forecasts.reduce(
+1624-    (total, forecast) => total + forecast.playerProjections.length,
+1625-    0
+1626-  );
+1627-
+1628-  const allProjections = useMemo(
+1629-    () => data.forecasts.flatMap((forecast) => forecast.playerProjections),
+1630-    [data.forecasts]
+1631-  );
+1632-
+1633-  return (
+1634-    <div className={styles.dashboard}>
+1635-      <div className={styles.shell}>
+1636-        <aside className={styles.sidebar}>
+1637-          <div className={styles.brand}>
+1638-            <div className={styles.brandMark}><Activity size={23} strokeWidth={2.2} /></div>
+1639-            <div className={styles.brandCopy}>
+1640-              <span className={styles.brandName}>CourtVision</span>
+1641-              <span className={styles.brandSub}>NBA · Analyse</span>
+1642-            </div>
+1643-          </div>
+1644-
+1645-          <div className={styles.sidebarTag}>
+1646-            <span className={styles.sidebarTagDot} />
+1647-            {demoMode ? "Beispielmodus" : "Spielplan aktiv"}
+1648-          </div>
+1649-
+1650-          <div className={styles.navLabel}>MENÜ</div>
+1651-          <Navigation activeView={activeView} onChange={setActiveView} />
+1652-
+1653-          <div className={styles.sidebarBottom}>
+1654-            <div className={styles.sidebarToday}>
+1655-              <CalendarDays size={20} />
+1656-              <div><strong>NBA Spieltag</strong><span>{data.games.length} Begegnungen</span></div>
+1657-            </div>
+1658-            <div className={styles.sidebarFoot}>CourtVision NBA<span>Statistik · Analyse · Prognose</span></div>
+1659-          </div>
+1660-        </aside>
+1661-
+1662-        <main className={styles.main}>
+1663-          <header className={styles.topbar}>
+1664-            <div className={styles.breadcrumb}>
+1665-              <span>CourtVision</span><ChevronRight size={14} /><strong>{activeLabel}</strong>
+1666-            </div>
+1667-            <div className={styles.topbarRight}>
+1668-              <span className={styles.topbarNote}>NBA · Analyse vor Spielbeginn</span>
+1669-              <span className={styles.statusChip}><i />{demoMode ? "Beispielmodus" : "Spielplan aktiv"}</span>
+1670-            </div>
+1671-          </header>
+1672-
+1673-          <section className={styles.pageIntro}>
+1674-            <div>
+1675-              <span className={styles.pageEyebrow}><span />COURTVISION NBA</span>
+1676-              <h1 className={styles.pageTitle}>
+1677-                {activeView === "players" ? "Player Center" : activeView === "combined" ? "CourtVision Picks" : "NBA Spielanalyse"}
+1678-              </h1>
+1679-              <p className={styles.pageDescription}>
+1680-                {activeView === "players"
+1681-                  ? "Spielerprofile, Statistiken, Leistungsentwicklung und Prognosen."
+1682-                  : activeView === "combined"
+1683-                    ? "Automatische Vorschläge und deine eigene Kombi-Auswahl."
+1684-                    : "Detaillierte Statistiken, Trends und Prognosen für den heutigen Spieltag."}
+1685-              </p>
+1686-            </div>
+1687-            <div className={styles.introStatus}>
+1688-              <span>Datenstatus</span>
+1689-              <strong>{demoMode ? "Beispieldaten" : "Spielplan geladen"}</strong>
+1690-            </div>
+1691-          </section>
+1692-
+1693-          {activeView === "players" && (
+1694-            <PlayerCenter players={playerStats} projections={allProjections} />
+1695-          )}
+1696-
+1697-          {activeView === "overview" && (
+1698-            <>

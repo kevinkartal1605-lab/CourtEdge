@@ -1,0 +1,521 @@
+]633;E;echo "===== PLAYER CENTER =====";756bd1a2-440f-4fb1-9108-55afa635ddd7]633;C===== PLAYER CENTER =====
+      )}
+
+      <div className={styles.dataNote}>
+        <Info size={14} />
+        <span>NBA-Saison-Durchschnittswerte. Die Werte sind keine garantierten Leistungen.</span>
+      </div>
+    </section>
+  );
+}
+
+/* PLAYER CENTER */
+
+type PlayerEntry = {
+  id: string;
+  name: string;
+  team: string;
+  season?: PlayerSeasonStat;
+  projection?: PlayerProjection;
+};
+
+function average(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function PlayerCenter({
+  players,
+  projections,
+}: {
+  players: PlayerSeasonStat[];
+  projections: PlayerProjection[];
+}) {
+  const [search, setSearch] = useState("");
+  const [team, setTeam] = useState("Alle");
+  const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null);
+
+  const playerEntries = useMemo(() => {
+    const entries = new Map<string, PlayerEntry>();
+
+    players.forEach((player) => {
+      entries.set(player.id, {
+        id: player.id,
+        name: player.playerName,
+        team: player.teamAbbreviation,
+        season: player,
+      });
+    });
+
+    projections.forEach((projection) => {
+      const existing = entries.get(projection.id);
+      entries.set(projection.id, {
+        id: projection.id,
+        name: projection.playerName,
+        team: projection.teamAbbreviation || existing?.team || "",
+        season: existing?.season,
+        projection,
+      });
+    });
+
+    // SORTIERUNG: HÖCHSTE SAISON-PUNKTE ZUERST
+    return Array.from(entries.values()).sort((a, b) => {
+      const pointsA =
+        a.season?.pointsPerGame ??
+        a.projection?.seasonAverage ??
+        -1;
+
+      const pointsB =
+        b.season?.pointsPerGame ??
+        b.projection?.seasonAverage ??
+        -1;
+
+      return pointsB - pointsA;
+    });
+  }, [players, projections]);
+
+  const teams = useMemo(
+    () => Array.from(new Set(playerEntries.map((player) => player.team).filter(Boolean))).sort(),
+    [playerEntries]
+  );
+
+  const filteredPlayers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return playerEntries.filter((player) => {
+      const matchesSearch = !query || player.name.toLowerCase().includes(query) || player.team.toLowerCase().includes(query);
+      const matchesTeam = team === "Alle" || player.team === team;
+      return matchesSearch && matchesTeam;
+    });
+  }, [playerEntries, search, team]);
+
+  const selected = playerEntries.find((player) => player.id === selectedPlayer);
+
+===== PLAYER PROFILE =====
+          </tbody>
+        </table>
+      </div>
+      {games.length === 0 && <p className={styles.noChartData}>Keine Wurfstatistiken verfügbar.</p>}
+    </div>
+  );
+}
+
+/* SPIELERPROFIL */
+
+function PlayerProfile({
+  player,
+  onBack,
+}: {
+  player: PlayerEntry;
+  onBack: () => void;
+}) {
+  const [period, setPeriod] = useState<5 | 10 | 15>(10);
+  const [metric, setMetric] = useState<"points" | "rebounds" | "assists">("points");
+  const [imageFailed, setImageFailed] = useState(false);
+  const [thresholds, setThresholds] = useState({ points: 20, rebounds: 10, assists: 6 });
+  const [customThreshold, setCustomThreshold] = useState("");
+
+  const season = player.season;
+  const projection = player.projection;
+  const recentGames = projection?.recentGames ?? [];
+
+  const recentValues = useMemo(
+    () => recentGames.slice(0, period).map((game) => ({ ...game, value: game[metric] })),
+    [recentGames, period, metric]
+  );
+
+  const selectedGames = useMemo(() => recentGames.slice(0, period), [recentGames, period]);
+
+  const thresholdOptions = {
+    points: [5, 10, 15, 20, 25, 30],
+    rebounds: [5, 10, 15],
+    assists: [2, 4, 6, 8, 10],
+  };
+
+  const threshold = thresholds[metric];
+  const successfulGames = recentValues.filter((game) => game.value >= threshold).length;
+  const recentAverage = average(recentValues.map((game) => game.value));
+
+  const seasonAverage =
+    metric === "points"
+      ? season?.pointsPerGame ?? projection?.seasonAverage
+      : metric === "rebounds"
+        ? season?.reboundsPerGame ?? projection?.reboundsSeasonAverage
+        : season?.assistsPerGame ?? projection?.assistsSeasonAverage;
+
+  const last15Average =
+    metric === "points"
+      ? projection?.last15Average
+      : metric === "rebounds"
+        ? projection?.reboundsLast15Average
+        : projection?.assistsLast15Average;
+
+  const homeAwayAverage = metric === "points" ? projection?.homeAverage : null;
+  const awayAverage = metric === "points" ? projection?.awayAverage : null;
+
+  const metricLabel =
+    metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : "Assists";
+
+  const chartMax = Math.max(1, threshold * 1.25, ...recentValues.map((game) => game.value));
+  const chartHeight = 145;
+
+  const seasonShooting = season ? [season] : projection ? [projection] : [];
+
+  return (
+    <section className={styles.playerProfile}>
+      <button type="button" onClick={onBack} className={styles.profileBack}>
+        <ArrowLeft size={17} /> Zurück zur Spielerübersicht
+      </button>
+
+      <div className={styles.profileHeader}>
+        <div className={styles.profileImage}>
+          {!imageFailed ? (
+            <img src={getPlayerImage(player.id)} alt={player.name} onError={() => setImageFailed(true)} />
+          ) : <UserRound size={42} color="#718071" />}
+        </div>
+        <div className={styles.profileHeaderInfo}>
+          <span className={styles.sectionEyebrow}>PLAYER CENTER</span>
+          <h2>{player.name}</h2>
+          <span className={styles.profileTeam}><TeamLogo abbreviation={player.team} size={27} />{player.team || "Team nicht verfügbar"}</span>
+          {season && <p>{season.gamesPlayed} absolvierte Spiele · {valueText(season.minutesPerGame)} Minuten pro Spiel</p>}
+        </div>
+      </div>
+
+      <div className={styles.profileStatsGrid}>
+        {[
+          { label: "Punkte / Spiel", value: season?.pointsPerGame ?? projection?.seasonAverage },
+          { label: "Rebounds / Spiel", value: season?.reboundsPerGame ?? projection?.reboundsSeasonAverage },
+          { label: "Assists / Spiel", value: season?.assistsPerGame ?? projection?.assistsSeasonAverage },
+          { label: "Minuten / Spiel", value: season?.minutesPerGame ?? projection?.minutesPerGame },
+        ].map((item) => (
+          <div className={styles.profileStatCard} key={item.label}>
+            <span>{item.label}</span>
+            <strong>{item.value === undefined ? "–" : valueText(item.value)}</strong>
+          </div>
+        ))}
+      </div>
+
+      <div className={styles.profilePanel}>
+        <div className={styles.profilePanelHeader}>
+          <div><span className={styles.sectionEyebrow}>LEISTUNGSVERLAUF</span><h3>{metricLabel} der letzten Spiele</h3></div>
+          <div className={styles.periodButtons}>
+            {([5, 10, 15] as const).map((value) => (
+              <button key={value} type="button" className={period === value ? styles.periodActive : ""} onClick={() => setPeriod(value)}>Letzte {value}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className={styles.metricButtons}>
+          {([["points", "Punkte"], ["rebounds", "Rebounds"], ["assists", "Assists"]] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={metric === value ? styles.metricActive : ""}
+              onClick={() => {
+                setMetric(value);
+                setCustomThreshold("");
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className={styles.thresholdSection}>
+          <span className={styles.thresholdLabel}>Schwellenwert auswählen</span>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div className={styles.thresholdButtons}>
+              {thresholdOptions[metric].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={threshold === value ? styles.thresholdActive : ""}
+                  onClick={() => {
+                    setThresholds((current) => ({
+                      ...current,
+                      [metric]: value,
+                    }));
+                    setCustomThreshold("");
+                  }}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              inputMode="decimal"
+              value={customThreshold}
+              placeholder=""
+              aria-label="Eigener Schwellenwert"
+              onChange={(event) => {
+                const value = event.target.value;
+                setCustomThreshold(value);
+
+                if (value.trim() === "") return;
+
+                const number = Number(value.replace(",", "."));
+
+                if (Number.isFinite(number) && number >= 0) {
+                  setThresholds((current) => ({
+                    ...current,
+                    [metric]: number,
+                  }));
+                }
+              }}
+              style={{
+                width: 85,
+                height: 38,
+                padding: "8px 10px",
+                border: "1px solid #cbd5c8",
+                borderRadius: 8,
+                fontSize: 14,
+                fontWeight: 700,
+                color: "#1d3025",
+                background: "#fff",
+                outlineOffset: 2,
+              }}
+            />
+          </div>
+        </div>
+
+        {recentValues.length > 0 ? (
+          <>
+            <div className={styles.chartLegend}>
+              <span><i className={styles.legendGreen} />Ziel erreicht</span>
+              <span><i className={styles.legendRed} />Unter Ziel</span>
+              <span><i className={styles.legendOrange} />Schwellenwert</span>
+            </div>
+
+            <div className={styles.playerChart}>
+              <div className={styles.thresholdLine} style={{ bottom: `${(threshold / chartMax) * chartHeight}px` }}>
+                <span>{threshold} {metricLabel}</span>
+              </div>
+              {recentValues.map((game, index) => {
+                const reached = game.value >= threshold;
+                return (
+                  <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`}>
+                    <strong>{game.value}</strong>
+                    <div className={styles.chartBarArea}>
+                      <div className={`${styles.chartBar} ${reached ? styles.chartBarSuccess : styles.chartBarFail}`} style={{ height: `${Math.max(3, (game.value / chartMax) * chartHeight)}px` }} title={`${game.opponent}: ${game.value} ${metricLabel}`} />
+                    </div>
+                    <span>{shortDate(game.date)}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={styles.thresholdSummary}>
+              <strong>{successfulGames} von {recentValues.length} Spielen</strong>
+              <span>mindestens {threshold} {metricLabel.toLowerCase()} erreicht</span>
+              <div className={styles.successTrack}><div style={{ width: `${(successfulGames / recentValues.length) * 100}%` }} /></div>
+              <small>Trefferquote: {Math.round((successfulGames / recentValues.length) * 100)}%</small>
+            </div>
+          </>
+        ) : (
+          <p className={styles.noChartData}>Für diesen Spieler sind aktuell keine Einzelspielwerte verfügbar.</p>
+        )}
+
+        <div className={styles.profileAverages}>
+          <div><span>Saison-Durchschnitt</span><strong>{seasonAverage === undefined ? "–" : valueText(seasonAverage)}</strong></div>
+          <div><span>Letzte {period} Spiele</span><strong>{recentAverage === null ? "–" : valueText(recentAverage)}</strong></div>
+          <div><span>Letzte 15 Ø</span><strong>{last15Average === undefined ? "–" : valueText(last15Average)}</strong></div>
+        </div>
+      </div>
+
+      <ShootingStatsPanel title="Saison-Durchschnitt" games={seasonShooting} />
+
+      <div className={styles.profilePanel}>
+        <span className={styles.sectionEyebrow}>SPLIT-ANALYSE</span>
+        <h3>Heim- und Auswärtswerte</h3>
+        {homeAwayAverage !== null && homeAwayAverage !== undefined && awayAverage !== null && awayAverage !== undefined ? (
+          <div className={styles.profileSplitGrid}>
+            <div><span>Heim</span><strong>{valueText(homeAwayAverage)}</strong></div>
+            <div><span>Auswärts</span><strong>{valueText(awayAverage)}</strong></div>
+          </div>
+        ) : (
+          <p className={styles.noChartData}>Keine getrennten Heim- und Auswärtswerte für diese Auswahl verfügbar.</p>
+        )}
+      </div>
+
+      <div className={styles.profilePanel}>
+        <span className={styles.sectionEyebrow}>COURTVISION</span>
+        <h3>Spieler-Prognose</h3>
+        {projection ? (
+          <>
+            <div className={styles.projectionStatsGrid}>
+              {[
+                { label: "Punkte", value: projection.pointsLine },
+                { label: "Rebounds Ø", value: projection.reboundsLast15Average },
+                { label: "Assists Ø", value: projection.assistsLast15Average },
+              ].map((item) => <div key={item.label}><span>{item.label}</span><strong>{valueText(item.value)}</strong></div>)}
+            </div>
+            <p className={styles.projectionTrend}>Trend: <strong>{projection.trend === "up" ? "Steigend" : projection.trend === "down" ? "Fallend" : "Stabil"}</strong></p>
+            <div className={styles.playerComparison}>
+              <h4>Erweiterte Prognoseanalyse</h4>
+              <div><span>Letzte 5 Spiele</span><strong>{valueText(projection.last5Average)}</strong></div>
+              <div><span>Letzte 10 Spiele</span><strong>{valueText(projection.last10Average)}</strong></div>
+              <div><span>Erwartete Minuten</span><strong>{valueText(projection.expectedMinutes)}</strong></div>
+              <div><span>Datenqualität</span><strong>{projection.dataQuality === "high" ? "Hoch" : projection.dataQuality === "medium" ? "Mittel" : "Niedrig"}</strong></div>
+              <div><span>Geschätzte Unsicherheit</span><strong>±{valueText(projection.uncertaintyRange)} Punkte</strong></div>
+              <div><span>Gegner zugelassene Punkte</span><strong>{optionalValue(projection.opponentPointsAllowedAverage)}</strong></div>
+            </div>
+            <p className={styles.dataNote}>Die Unsicherheit ist eine modellbasierte Orientierung und kein statistisch kalibriertes Konfidenzintervall.</p>
+          </>
+        ) : (
+          <p className={styles.noChartData}>Für diesen Spieler liegt aktuell keine individuelle CourtVision-Prognose vor.</p>
+        )}
+      </div>
+
+      <div className={styles.profilePanel}>
+        <span className={styles.sectionEyebrow}>SPIELPROTOKOLL</span>
+        <h3>Letzte {period} Einzelspiele</h3>
+        {selectedGames.length > 0 ? (
+          <div className={styles.recentGamesScroll}>
+            <table className={styles.recentGamesTable}>
+              <thead>
+                <tr><th>Datum</th><th>Gegner</th><th>PTS</th><th>REB</th><th>AST</th><th>FGM / FGA</th><th>FG%</th><th>3PM / 3PA</th><th>3P%</th><th>FTM / FTA</th><th>FT%</th></tr>
+              </thead>
+              <tbody>
+                {selectedGames.map((game: PlayerGameStat, index) => (
+                  <tr key={`${game.date}-${game.opponent}-${index}`}>
+                    <td>{shortDate(game.date)}</td><td>{game.opponent}</td><td>{game.points}</td><td>{game.rebounds}</td><td>{game.assists}</td>
+                    <td>{shootingLine(game.fieldGoalsMadePerGame, game.fieldGoalsAttemptedPerGame)}</td>
+                    <td>{shootingPercentage(game.fieldGoalsMadePerGame, game.fieldGoalsAttemptedPerGame, game.fieldGoalPercentage)}</td>
+                    <td>{shootingLine(game.threePointersMadePerGame, game.threePointersAttemptedPerGame)}</td>
+                    <td>{shootingPercentage(game.threePointersMadePerGame, game.threePointersAttemptedPerGame, game.threePointPercentage)}</td>
+                    <td>{shootingLine(game.freeThrowsMadePerGame, game.freeThrowsAttemptedPerGame)}</td>
+                    <td>{shootingPercentage(game.freeThrowsMadePerGame, game.freeThrowsAttemptedPerGame, game.freeThrowPercentage)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className={styles.noChartData}>Keine Einzelspielwerte verfügbar.</p>
+        )}
+        <p className={styles.dataNote} style={{ marginTop: 12 }}>Die Wurfstatistiken zeigen Treffer / Versuche und die jeweilige Trefferquote pro Spiel.</p>
+      </div>
+    </section>
+  );
+}
+
+
+function TeamStatistics({ teams }: { teams: TeamSeasonStat[] }) {
+  const [selectedId, setSelectedId] = useState("");
+  const selected = teams.find((item) => item.team.id === selectedId);
+
+  if (selected) {
+    return (
+      <div className={styles.teamStatsRoot}>
+        <button type="button" onClick={() => setSelectedId("")} className={styles.profileBack}>
+          <ArrowLeft size={17} /> Zurück zur Teamübersicht
+        </button>
+        <div className={styles.profileHeader}>
+          <div className={styles.teamProfileLogo}><TeamLogo abbreviation={selected.team.abbreviation} size={92} /></div>
+          <div className={styles.profileHeaderInfo}>
+            <span className={styles.sectionEyebrow}>NBA TEAM PROFILE</span>
+            <h2>{selected.team.name}</h2>
+            <span className={styles.profileTeam}>{selected.team.abbreviation}</span>
+            <p>{selected.games.length} zuletzt erfasste Spiele</p>
+          </div>
+===== DASHBOARD STATE =====
+          <div className={styles.profilePanelHeader}>
+            <div><span className={styles.sectionEyebrow}>ERGEBNISSE</span><h3>Letzte Spiele</h3></div>
+          </div>
+          <div className={styles.teamResultsList}>
+            {selected.games.map((game, index) => (
+              <div className={styles.teamResultRow} key={`${game.date}-${game.opponentId}-${index}`}>
+                <div className={styles.teamResultDate}>
+                  {game.date ? new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(new Date(game.date)) : "–"}
+                </div>
+                <div className={styles.teamResultOpponent}>
+                  <TeamLogo abbreviation={game.opponentAbbreviation} size={29} />
+                  <div><strong>{game.opponentName}</strong><span>{game.homeAway === "home" ? "Heimspiel" : "Auswärtsspiel"}</span></div>
+                </div>
+                <div className={styles.teamResultScore}>
+                  <strong>{game.pointsScored} : {game.pointsAllowed}</strong>
+                  <span className={game.result === "W" ? styles.teamWin : styles.teamLoss}>{game.result === "W" ? "Sieg" : "Niederlage"}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.teamStatsGrid}>
+      {teams.map((item) => (
+        <button type="button" key={item.team.id} className={styles.teamStatsCard} onClick={() => setSelectedId(item.team.id)}>
+          <div className={styles.teamStatsCardTop}>
+            <TeamLogo abbreviation={item.team.abbreviation} size={54} />
+            <ChevronRight size={18} />
+          </div>
+          <strong className={styles.teamStatsName}>{item.team.name}</strong>
+          <span className={styles.teamStatsAbbr}>{item.team.abbreviation}</span>
+          <div className={styles.teamStatsNumbers}>
+            <div><span>Erzielt</span><b>{valueText(item.pointsScoredAverage)}</b></div>
+            <div><span>Zugelassen</span><b>{valueText(item.pointsAllowedAverage)}</b></div>
+          </div>
+          <span className={styles.teamStatsGames}>{item.games.length} Spiele ausgewertet</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* MAIN DASHBOARD */
+
+export default function CourtVisionDashboard({
+  data,
+}: {
+  data: DashboardData;
+}) {
+  const [activeView, setActiveView] = useState<View>("overview");
+  const [selectedGameId, setSelectedGameId] = useState("");
+
+  const demoMode = data.demoMode;
+  const playerStats = data.playerStats ?? [];
+
+  const selectedGame = useMemo(
+    () => data.games.find((game) => game.id === selectedGameId) ?? data.games[0],
+    [data.games, selectedGameId]
+  );
+
+  const forecastsByGame = useMemo(
+    () => new Map(data.forecasts.map((forecast) => [forecast.gameId, forecast])),
+    [data.forecasts]
+  );
+
+  const selectedForecast = selectedGame ? forecastsByGame.get(selectedGame.id) : undefined;
+
+  const activeLabel = NAV_ITEMS.find((item) => item.id === activeView)?.label ?? "Dashboard";
+
+  const totalProjections = data.forecasts.reduce(
+    (total, forecast) => total + forecast.playerProjections.length,
+    0
+  );
+
+  const allProjections = useMemo(
+    () => data.forecasts.flatMap((forecast) => forecast.playerProjections),
+    [data.forecasts]
+  );
+
+  return (
+    <div className={styles.dashboard}>
+      <div className={styles.shell}>
+        <aside className={styles.sidebar}>
+          <div className={styles.brand}>
+            <div className={styles.brandMark}><Activity size={23} strokeWidth={2.2} /></div>
+            <div className={styles.brandCopy}>
+              <span className={styles.brandName}>CourtVision</span>

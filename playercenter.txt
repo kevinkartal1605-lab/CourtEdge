@@ -1,0 +1,265 @@
+function PlayerCenter({
+  players,
+  projections,
+}: {
+  players: PlayerSeasonStat[];
+  projections: PlayerProjection[];
+}) {
+  const [search, setSearch] = useState("");
+  const [team, setTeam] = useState("Alle");
+  const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null);
+
+  const playerEntries = useMemo(() => {
+    const entries = new Map<string, PlayerEntry>();
+
+    players.forEach((player) => {
+      entries.set(player.id, {
+        id: player.id,
+        name: player.playerName,
+        team: player.teamAbbreviation,
+        season: player,
+      });
+    });
+
+    projections.forEach((projection) => {
+      const existing = entries.get(projection.id);
+      entries.set(projection.id, {
+        id: projection.id,
+        name: projection.playerName,
+        team: projection.teamAbbreviation || existing?.team || "",
+        season: existing?.season,
+        projection,
+      });
+    });
+
+    // SORTIERUNG: HÖCHSTE SAISON-PUNKTE ZUERST
+    return Array.from(entries.values()).sort((a, b) => {
+      const pointsA =
+        a.season?.pointsPerGame ??
+        a.projection?.seasonAverage ??
+        -1;
+
+      const pointsB =
+        b.season?.pointsPerGame ??
+        b.projection?.seasonAverage ??
+        -1;
+
+      return pointsB - pointsA;
+    });
+  }, [players, projections]);
+
+  const teams = useMemo(
+    () => Array.from(new Set(playerEntries.map((player) => player.team).filter(Boolean))).sort(),
+    [playerEntries]
+  );
+
+  const filteredPlayers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return playerEntries.filter((player) => {
+      const matchesSearch = !query || player.name.toLowerCase().includes(query) || player.team.toLowerCase().includes(query);
+      const matchesTeam = team === "Alle" || player.team === team;
+      return matchesSearch && matchesTeam;
+    });
+  }, [playerEntries, search, team]);
+
+  const selected = playerEntries.find((player) => player.id === selectedPlayer);
+
+  if (selected) {
+    return <PlayerProfile player={selected} onBack={() => setSelectedPlayer(null)} />;
+  }
+
+  return (
+    <section style={{ display: "grid", gap: 20 }}>
+      <div className={styles.statsPanel}>
+        <div className={styles.statsPanelHeader}>
+          <div>
+            <span className={styles.sectionEyebrow}>COURTVISION NBA</span>
+            <h2>Player Center</h2>
+            <p style={{ marginTop: 7, color: "#718071", fontSize: 14 }}>
+              Spieler finden, Saisonwerte vergleichen und individuelle Leistungen analysieren.
+            </p>
+          </div>
+          <span className={styles.countPill}>{filteredPlayers.length} Spieler</span>
+        </div>
+
+        <div className={styles.statsFilters}>
+          <label className={styles.searchBox}>
+            <Search size={17} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Spieler suchen ..." aria-label="Spieler suchen" />
+          </label>
+          <select value={team} onChange={(event) => setTeam(event.target.value)} aria-label="Team auswählen">
+            <option value="Alle">Alle Teams</option>
+            {teams.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {filteredPlayers.length === 0 ? (
+        <EmptyState title="Keine Spieler gefunden" description="Es wurden keine passenden Spielerdaten geladen. Ändere deine Suche oder prüfe die verfügbaren NBA-Daten." />
+      ) : (
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 245px), 1fr))",
+          gap: 14,
+        }}>
+          {filteredPlayers.map((player) => (
+            <PlayerOverviewCard key={player.id} player={player} onClick={() => setSelectedPlayer(player.id)} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PlayerOverviewCard({
+  player,
+  onClick,
+}: {
+  player: PlayerEntry;
+  onClick: () => void;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const season = player.season;
+  const projection = player.projection;
+
+  const pts = season?.pointsPerGame ?? projection?.seasonAverage;
+  const reb = season?.reboundsPerGame ?? projection?.reboundsSeasonAverage;
+  const ast = season?.assistsPerGame ?? projection?.assistsSeasonAverage;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        textAlign: "left", border: "1px solid #e3e9df",
+        borderRadius: 16, padding: 16, background: "#fff",
+        color: "#1d3025", cursor: "pointer", display: "grid",
+        gap: 13, minWidth: 0, boxShadow: "0 5px 18px rgba(25, 48, 31, 0.045)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{
+          width: 66, height: 66, flexShrink: 0, borderRadius: 14,
+          background: "#edf2e9", overflow: "hidden", display: "grid", placeItems: "center",
+        }}>
+          {!imageFailed ? (
+            <img
+              src={getPlayerImage(player.id)}
+              alt={player.name}
+              loading="lazy"
+              onError={() => setImageFailed(true)}
+              style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }}
+            />
+          ) : <UserRound size={28} color="#718071" />}
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <strong style={{ display: "block", fontSize: 15, lineHeight: 1.35 }}>{player.name}</strong>
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 5,
+            marginTop: 5, fontSize: 12, color: "#718071",
+          }}>
+            <TeamLogo abbreviation={player.team} size={20} />
+            {player.team || "Team nicht verfügbar"}
+          </span>
+        </div>
+        <ChevronRight size={18} color="#879486" />
+      </div>
+
+      <div style={{
+        display: "grid", gridTemplateColumns: "repeat(3, 1fr)",
+        gap: 7, paddingTop: 12, borderTop: "1px solid #edf0eb",
+      }}>
+        {[
+          { label: "PTS", value: pts },
+          { label: "REB", value: reb },
+          { label: "AST", value: ast },
+        ].map((metric) => (
+          <div key={metric.label} style={{ textAlign: "center" }}>
+            <span style={{ display: "block", fontSize: 10, fontWeight: 700, color: "#849080", letterSpacing: 1 }}>{metric.label}</span>
+            <strong style={{ display: "block", marginTop: 4, fontSize: 19 }}>
+              {metric.value === undefined ? "–" : valueText(metric.value)}
+            </strong>
+          </div>
+        ))}
+      </div>
+
+      <span style={{
+        fontSize: 12, color: "#54745b", fontWeight: 700,
+        display: "flex", alignItems: "center", gap: 5,
+      }}>
+        Spielerprofil öffnen <ChevronRight size={14} />
+      </span>
+    </button>
+  );
+}
+
+/* WURFSTATISTIKEN */
+
+function ShootingStatsPanel({
+  title,
+  games,
+}: {
+  title: string;
+  games: Array<{
+    fieldGoalsMadePerGame?: number;
+    fieldGoalsAttemptedPerGame?: number;
+    fieldGoalPercentage?: number;
+    threePointersMadePerGame?: number;
+    threePointersAttemptedPerGame?: number;
+    threePointPercentage?: number;
+    freeThrowsMadePerGame?: number;
+    freeThrowsAttemptedPerGame?: number;
+    freeThrowPercentage?: number;
+  }>;
+}) {
+  const averageOf = (values: Array<number | undefined>) => {
+    const valid = values.filter((value): value is number => value !== undefined && Number.isFinite(value));
+    return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : undefined;
+  };
+
+  const rows = [
+    {
+      label: "Feldwürfe",
+      made: averageOf(games.map((game) => game.fieldGoalsMadePerGame)),
+      attempted: averageOf(games.map((game) => game.fieldGoalsAttemptedPerGame)),
+      supplied: averageOf(games.map((game) => game.fieldGoalPercentage)),
+    },
+    {
+      label: "Dreier",
+      made: averageOf(games.map((game) => game.threePointersMadePerGame)),
+      attempted: averageOf(games.map((game) => game.threePointersAttemptedPerGame)),
+      supplied: averageOf(games.map((game) => game.threePointPercentage)),
+    },
+    {
+      label: "Freiwürfe",
+      made: averageOf(games.map((game) => game.freeThrowsMadePerGame)),
+      attempted: averageOf(games.map((game) => game.freeThrowsAttemptedPerGame)),
+      supplied: averageOf(games.map((game) => game.freeThrowPercentage)),
+    },
+  ];
+
+  return (
+    <div className={styles.profilePanel}>
+      <span className={styles.sectionEyebrow}>WURFSTATISTIKEN</span>
+      <h3>{title}</h3>
+      <div style={{ overflowX: "auto" }}>
+        <table className={styles.recentGamesTable}>
+          <thead><tr><th>Wurfart</th><th>Treffer / Versuche</th><th>Quote</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <td><strong>{row.label}</strong></td>
+                <td>{shootingLine(row.made, row.attempted)}</td>
+                <td>{shootingPercentage(row.made, row.attempted, row.supplied)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {games.length === 0 && <p className={styles.noChartData}>Keine Wurfstatistiken verfügbar.</p>}
+    </div>
+  );
+}
+
+/* SPIELERPROFIL */
+
