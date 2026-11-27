@@ -36,7 +36,8 @@ const fmt=(v:any)=>typeof v==="number"?v.toLocaleString("de-DE",{maximumFraction
 export default function OddsPanel(){
  const [loading,setLoading]=useState(false); const [result,setResult]=useState<Result|null>(null); const [market,setMarket]=useState("all");
  async function loadOdds(){setLoading(true);try{const r=await fetch("/api/odds",{cache:"no-store"});setResult(await r.json());}catch{setResult({error:"Verbindung zur Quoten-API fehlgeschlagen."});}finally{setLoading(false);}}
- const props=useMemo(()=>rowsFrom(result?.props?.data),[result]);\n const gameOdds=useMemo(()=>gameOddsRows(result?.games?.data),[result]);
+ const props=useMemo(()=>rowsFrom(result?.props?.data),[result]);
+ const gameOdds=useMemo(()=>gameOddsRows(result?.games?.data),[result]);
  const filtered=useMemo(()=>props.filter(p=>market==="all"||p.market_key===market).sort((a,b)=>(a.player??"").localeCompare(b.player??"")),[props,market]);
  const markets=Array.from(new Set(props.map(p=>p.market_key).filter(Boolean)));
  const card:React.CSSProperties={background:"#111b20",border:"1px solid #315443",borderRadius:14,padding:18,margin:"22px 0",color:"#eef4f1"};
