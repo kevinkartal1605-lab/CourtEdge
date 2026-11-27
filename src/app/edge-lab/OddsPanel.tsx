@@ -18,6 +18,13 @@ function rowsFrom(value:any):PropRow[] {
   }
   return [];
 }
+function gameOddsRows(value:any):any[] {
+ if(Array.isArray(value)) return value.flatMap(gameOddsRows);
+ if(!value||typeof value!=="object") return [];
+ if(Array.isArray(value.bookmakers)) return value.bookmakers.flatMap((b:any)=>(b.markets??[]).flatMap((m:any)=>(m.outcomes??[]).map((o:any)=>({event:value,bookmaker:b.title??b.key,market:m.key,outcome:o.name,line:o.point,price:o.price,updated:m.last_update??b.last_update}))));
+ for(const key of ["data","events","results"]) if(value[key]!==undefined){const found=gameOddsRows(value[key]);if(found.length)return found;}
+ return [];
+}
 function gameCount(value:any):number {
   if(Array.isArray(value)) return value.length;
   if(value && typeof value==="object") for(const key of ["data","events","results"]) if(value[key]!==undefined) return gameCount(value[key]);
@@ -29,7 +36,7 @@ const fmt=(v:any)=>typeof v==="number"?v.toLocaleString("de-DE",{maximumFraction
 export default function OddsPanel(){
  const [loading,setLoading]=useState(false); const [result,setResult]=useState<Result|null>(null); const [market,setMarket]=useState("all");
  async function loadOdds(){setLoading(true);try{const r=await fetch("/api/odds",{cache:"no-store"});setResult(await r.json());}catch{setResult({error:"Verbindung zur Quoten-API fehlgeschlagen."});}finally{setLoading(false);}}
- const props=useMemo(()=>rowsFrom(result?.props?.data),[result]);
+ const props=useMemo(()=>rowsFrom(result?.props?.data),[result]);\n const gameOdds=useMemo(()=>gameOddsRows(result?.games?.data),[result]);
  const filtered=useMemo(()=>props.filter(p=>market==="all"||p.market_key===market).sort((a,b)=>(a.player??"").localeCompare(b.player??"")),[props,market]);
  const markets=Array.from(new Set(props.map(p=>p.market_key).filter(Boolean)));
  const card:React.CSSProperties={background:"#111b20",border:"1px solid #315443",borderRadius:14,padding:18,margin:"22px 0",color:"#eef4f1"};
@@ -44,7 +51,7 @@ export default function OddsPanel(){
    {result.configured&&!result.error&&<>
     <p>Spiel-Datensätze: <b>{gameCount(result.games?.data)}</b> · Spieler-Props: <b>{props.length}</b></p>
     <p style={{color:"#a8b6b0"}}>Datenstand: {result.props?.asOf??result.fetchedAt??"nicht gemeldet"} · Props-Credits: {result.props?.credits??"Header nicht geliefert"} · Weitere Seiten: {result.props?.hasMore==="true"?"ja":"nein / nicht gemeldet"}</p>
-    <h3 style={{marginTop:20}}>Spieler-Props mit echten Linien</h3>
+    <h3 style={{marginTop:20}}>Spielquoten aus dem Buchmacher-Feed</h3>\n    {gameOdds.length>0?<div style={{overflowX:"auto",marginTop:10}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:620,textAlign:"left"}}><thead><tr style={{color:"#9eafa7"}}>{["Spiel","Markt","Auswahl","Quote","Buchmacher"].map(x=><th key={x} style={{padding:8}}>{x}</th>)}</tr></thead><tbody>{gameOdds.slice(0,80).map((o:any,i:number)=><tr key={i} style={{borderTop:"1px solid #263b32"}}><td style={{padding:8}}>{o.event?.away_team} @ {o.event?.home_team}</td><td style={{padding:8}}>{labels[o.market]??o.market}</td><td style={{padding:8}}>{o.outcome}{o.line!==undefined&&o.line!==null?" ("+o.line+")":""}</td><td style={{padding:8,color:"#83d5a0",fontWeight:800}}>{fmt(o.price)}</td><td style={{padding:8}}>{o.bookmaker}</td></tr>)}</tbody></table></div>:<p style={{color:"#9eafa7"}}>Keine Spielquoten-Zeilen im aktuellen Feed erkannt.</p>}\n    <h3 style={{marginTop:20}}>Spieler-Props mit echten Linien</h3>
     {props.length===0?<p style={{color:"#e6c98a"}}>Die Antwort enthält keine erkennbaren Spieler-Prop-Zeilen. Wir müssen dann das tatsächliche Antwortformat prüfen.</p>:<>
      <select value={market} onChange={e=>setMarket(e.target.value)} style={{background:"#18272c",color:"#fff",border:"1px solid #466357",borderRadius:8,padding:9,maxWidth:"100%"}}>
       <option value="all">Alle Märkte</option>{markets.map(m=><option key={m} value={m}>{labels[m]??m}</option>)}
