@@ -1837,6 +1837,29 @@ export default function CourtVisionDashboard({
   }, []);
   useEffect(() => {
     if (!savedSlipsLoaded) return;
+    try {
+      const raw = window.localStorage.getItem("courtedge-pending-slip-picks-v1");
+      if (!raw) return;
+      const pending = JSON.parse(raw) as Array<Pick & { probability?: number }>;
+      if (!Array.isArray(pending) || pending.length === 0) return;
+      setRestoredSlipPicks((current) => {
+        const merged = new Map(current.map((pick) => [pick.id, pick]));
+        pending.forEach((pick) => {
+          if (!pick || typeof pick.id !== "string") return;
+          merged.set(pick.id, { ...pick, quality: pick.quality ?? "unknown", gameLabel: pick.gameLabel ?? "", value: Number.isFinite(pick.value) ? pick.value : 0 });
+        });
+        return Array.from(merged.values());
+      });
+      setSlipSelectedIds((current) => Array.from(new Set([...current, ...pending.map((pick) => pick.id).filter((id): id is string => typeof id === "string")])));
+      setActiveView("combined");
+      window.localStorage.removeItem("courtedge-pending-slip-picks-v1");
+    } catch (error) {
+      console.warn("CourtEdge-Tipps konnten nicht in den Schein übernommen werden:", error);
+    }
+  }, [savedSlipsLoaded]);
+
+  useEffect(() => {
+    if (!savedSlipsLoaded) return;
     try { window.localStorage.setItem("courtvision-saved-slips-v1", JSON.stringify(savedSlips)); }
     catch (error) { console.warn("Scheine konnten nicht gespeichert werden", error); }
   }, [savedSlips, savedSlipsLoaded]);
