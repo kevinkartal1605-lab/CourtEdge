@@ -57,7 +57,7 @@ type Props = {
   onAddPick: (pick: Pick) => void;
 };
 
-const CACHE_KEY = "courtedge-bet365-betano-odds-v2";
+const CACHE_KEY = "courtedge-eu-all-markets-odds-v3";
 const CACHE_TTL = 45_000;
 
 const marketLabels: Record<string, string> = {
@@ -89,13 +89,12 @@ const marketLabels: Record<string, string> = {
 function normalizeBookmaker(value?: string): string {
   const normalized = (value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (normalized === "b365" || normalized === "bet365") return "bet365";
-  if (normalized === "betano") return "betano";
   return normalized;
 }
 
 function isAllowedBookmaker(value?: string): boolean {
-  const normalized = normalizeBookmaker(value);
-  return normalized === "bet365" || normalized === "betano";
+  // Nur echte, vom API-Register unterstützte EU-Bookmaker durchlassen.
+  return ["bet365", "unibet", "pmu", "bwin", "betclic", "winamax"].includes(normalizeBookmaker(value));
 }
 
 function isAllowedPropMarket(row: PropRow): boolean {
@@ -347,7 +346,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
     <section style={card}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div>
-          <div style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>LIVE QUOTEN · BET365 / BETANO</div>
+          <div style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>LIVE QUOTEN · EU-BOOKMAKER</div>
           <h2 style={{ margin: "4px 0", fontSize: 19 }}>Alle NBA-Märkte</h2>
           <div style={small}>{lastLoaded ? `Zuletzt geladen: ${lastLoaded}` : "Lade aktuelle Quoten …"}</div>
         </div>
@@ -372,9 +371,8 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
             </button>
           ))}
           <select value={bookFilter} onChange={(e) => setBookFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
-            <option value="all">Beide Buchmacher</option>
-            <option value="bet365">bet365</option>
-            <option value="betano">betano</option>
+            <option value="all">Alle verfügbaren Buchmacher</option>
+            {bookmakers.map((book) => <option key={book} value={book}>{book}</option>)}
           </select>
           <select value={marketFilter} onChange={(e) => setMarketFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
             <option value="all">Alle Märkte</option>
@@ -409,7 +407,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
         </div>}
 
         {(tab === "all" || tab === "players" || tab === "teams") && <div style={{ marginTop: 16 }}>
-          <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Spieler-Punkte & Team-Punkte</h3>
+          <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Spieler- und Team-Props</h3>
           {visibleProps.length === 0 ? <p style={small}>Für diese Auswahl sind aktuell keine Props verfügbar.</p> :
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 8 }}>
               {visibleProps.slice(0, 250).map((row, index) => {
