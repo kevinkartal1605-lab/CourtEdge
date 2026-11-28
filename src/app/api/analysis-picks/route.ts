@@ -89,7 +89,7 @@ export async function GET() {
       norm(item.key)===book && item.status==="active" && Array.isArray(item.endpoints) && item.endpoints.includes("props")
     ));
     const supportedGameBooks=requestedBooks.filter(book=>registryRows.some((item:any)=>
-      norm(item.key)===book && item.status==="active" && Array.isArray(item.endpoints) && item.endpoints.includes("odds")
+      norm(item.key)===book && item.status==="active" && Array.isArray(item.endpoints) && item.endpoints.includes("game_lines")
     ));
     if (!supportedPropBooks.length && !supportedGameBooks.length) throw new Error("ParlayAPI bietet aktuell weder bet365 noch betano für NBA-Märkte an.");
 
