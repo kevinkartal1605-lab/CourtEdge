@@ -57,7 +57,7 @@ type Props = {
   onAddPick: (pick: Pick) => void;
 };
 
-const CACHE_KEY = "courtedge-all-live-odds-v1";
+const CACHE_KEY = "courtedge-bet365-betano-odds-v2";
 const CACHE_TTL = 45_000;
 
 const marketLabels: Record<string, string> = {
@@ -85,6 +85,17 @@ const marketLabels: Record<string, string> = {
   player_triple_double: "Triple-Double",
   team_totals: "Team-Punkte",
 };
+
+function isAllowedBookmaker(value?: string): boolean {
+  const normalized = (value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return normalized === "bet365" || normalized === "b365" || normalized === "betano";
+}
+
+function isAllowedPropMarket(row: PropRow): boolean {
+  const market = (row.market_key ?? row.market ?? "").toLowerCase();
+  if (row.player) return market === "player_points" || market === "playerpoints" || market === "points";
+  return market === "team_totals" || market === "team_total" || market === "teamtotals";
+}
 
 function flattenProps(value: unknown): PropRow[] {
   if (Array.isArray(value)) return value.flatMap(flattenProps);
@@ -238,8 +249,17 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
 
   useEffect(() => { void loadOdds(false); }, [loadOdds]);
 
-  const gameOdds = useMemo(() => flattenGameOdds(result?.games?.data), [result]);
-  const props = useMemo(() => flattenProps(result?.props?.data), [result]);
+  const gameOdds = useMemo(
+    () => flattenGameOdds(result?.games?.data).filter((row) => isAllowedBookmaker(row.bookmaker)),
+    [result]
+  );
+  const props = useMemo(
+    () => flattenProps(result?.props?.data).filter((row) =>
+      isAllowedPropMarket(row) &&
+      (isAllowedBookmaker(row.bookmaker_title) || isAllowedBookmaker(row.bookmaker))
+    ),
+    [result]
+  );
   const bookmakers = useMemo(() => Array.from(new Set([
     ...gameOdds.map((row) => row.bookmaker),
     ...props.map((row) => row.bookmaker_title ?? row.bookmaker),
@@ -318,7 +338,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
     <section style={card}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div>
-          <div style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>LIVE QUOTEN · PARLAY API</div>
+          <div style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>LIVE QUOTEN · BET365 / BETANO</div>
           <h2 style={{ margin: "4px 0", fontSize: 19 }}>Alle NBA-Märkte</h2>
           <div style={small}>{lastLoaded ? `Zuletzt geladen: ${lastLoaded}` : "Lade aktuelle Quoten …"}</div>
         </div>
@@ -343,7 +363,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
             </button>
           ))}
           <select value={bookFilter} onChange={(e) => setBookFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
-            <option value="all">Alle Buchmacher</option>
+            <option value="all">Bet365 & betano</option>
             {bookmakers.map((book) => <option key={book} value={book}>{book}</option>)}
           </select>
           <select value={marketFilter} onChange={(e) => setMarketFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
@@ -368,7 +388,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
                         <div style={small}>{row.bookmaker}</div>
                       </div>
                       <strong style={{ color: "#83d5a0", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{fmtOdds(row.price)}</strong>
-                      <button aria-label={selected ? "Tipp aus Wettschein entfernen" : "Tipp zum Wettschein hinzufügen"} title={selected ? "Im Wettschein" : "Zum Wettschein"} onClick={() => addGamePick(row, gameLabel)} style={addButton(selected)}>
+                      <button aria-label={selected ? "Bereits im Wettschein" : "Tipp zum Wettschein hinzufügen"} title={selected ? "Bereits im Wettschein" : "Zum Wettschein"} onClick={() => addGamePick(row, gameLabel)} disabled={selected} style={{ ...addButton(selected), opacity: selected ? 0.85 : 1, cursor: selected ? "default" : "pointer" }}>
                         {selected ? <Check size={16} /> : <Plus size={17} />}
                       </button>
                     </div>;
@@ -379,7 +399,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
         </div>}
 
         {(tab === "all" || tab === "players" || tab === "teams") && <div style={{ marginTop: 16 }}>
-          <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Spieler- und Team-Props</h3>
+          <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Spieler-Punkte & Team-Punkte</h3>
           {visibleProps.length === 0 ? <p style={small}>Für diese Auswahl sind aktuell keine Props verfügbar.</p> :
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 8 }}>
               {visibleProps.slice(0, 250).map((row, index) => {
