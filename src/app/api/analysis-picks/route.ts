@@ -80,12 +80,12 @@ export async function GET() {
       for (const side of ["OVER","UNDER"] as const) {
         const oddsValue=side==="OVER"?over:under;
         const chance=probability(player,row.line,side);
-        if (chance===null || chance<85 || !oddsValue) continue;
+        if (chance===null || chance<80 || !oddsValue) continue;
         picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
-    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:85,picks,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("High-confidence picks failed:",error);
     return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});
