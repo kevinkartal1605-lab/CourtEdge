@@ -35,6 +35,7 @@ import type {
 
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
+import OddsPanel from "@/app/edge-lab/OddsPanel";
 
 type View = "overview" | "combined" | "statistics" | "players" | "slips";
 
@@ -2020,6 +2021,22 @@ export default function CourtVisionDashboard({
     // Der Tipp wird dem Wettschein hinzugefügt, ohne die aktuelle Ansicht zu wechseln.
   }
 
+  function addOddsPickToSlip(pick: Pick) {
+    const alreadyAdded = slipSelectedIds.includes(pick.id);
+    if (alreadyAdded) {
+      setSlipSelectedIds((current) => current.filter((id) => id !== pick.id));
+      setRestoredSlipPicks((current) => current.filter((item) => item.id !== pick.id));
+      setManualOdds((current) => {
+        const next = { ...current };
+        delete next[pick.id];
+        return next;
+      });
+      return;
+    }
+    setRestoredSlipPicks((current) => [...current.filter((item) => item.id !== pick.id), pick]);
+    setSlipSelectedIds((current) => current.includes(pick.id) ? current : [...current, pick.id]);
+  }
+
   function restoreSavedSlip(slip: (typeof savedSlips)[number]) {
     // Gespeicherte Pick-Snapshots vollständig wieder in den Builder laden.
     // Fehlende Felder älterer Scheine werden sicher ergänzt.
@@ -2161,6 +2178,7 @@ export default function CourtVisionDashboard({
 
           {activeView === "overview" && (
             <>
+              <OddsPanel selectedIds={slipSelectedIds} onAddPick={addOddsPickToSlip} />
               <MatchupStrip
                 games={data.games}
                 selectedGameId={selectedGame?.id ?? ""}
