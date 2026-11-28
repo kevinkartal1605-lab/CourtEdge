@@ -12,11 +12,13 @@ type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];bestCandidate?
 
 const fmt=(n:number)=>n.toLocaleString("de-DE",{maximumFractionDigits:1});
 const oddsFmt=(n:number)=>n.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
+const PENDING_KEY = "courtedge-pending-slip-picks-v1";
 
 export default function HighConfidencePicks(){
   const [data,setData]=useState<Payload|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
+  const [addedIds,setAddedIds]=useState<string[]>([]);
   async function load(){
     setLoading(true);setError("");
     try{
@@ -28,6 +30,39 @@ export default function HighConfidencePicks(){
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[]);
+  function addToSlip(p: Pick) {
+    try {
+      const raw = window.localStorage.getItem(PENDING_KEY);
+      const pending = raw ? JSON.parse(raw) as Array<Record<string, unknown>> : [];
+      if (pending.some((item) => item.id === p.id)) {
+        setAddedIds((current) => current.includes(p.id) ? current : [...current, p.id]);
+        return;
+      }
+      const gameLabel = p.homeTeam && p.awayTeam ? `${p.awayTeam} @ ${p.homeTeam}` : p.team ?? p.opponent ?? "NBA";
+      const market = p.marketLabel === "Sieger" ? "WINNER"
+        : p.marketLabel?.toLowerCase().includes("handicap") ? "HANDICAP"
+        : p.marketLabel === "Gesamtpunkte" || p.marketLabel === "Alternative Gesamtpunkte" ? "TOTAL"
+        : p.marketLabel === "Team-Punkte" ? "TEAM" : "PTS";
+      const direction = market === "WINNER" ? "SIEG" : market === "HANDICAP" ? "HANDICAP" : (p.selection ?? p.side ?? "OVER").toUpperCase();
+      const idParts = p.id.split("|");
+      const gameId = idParts[0] || p.id;
+      pending.push({
+        id: p.id, gameId, gameLabel,
+        type: market === "WINNER" || market === "HANDICAP" || market === "TOTAL" ? "Gesamtpunkte" : market === "TEAM" ? "Team" : "Spieler",
+        market, marketLabel: p.marketLabel ?? "NBA-Markt",
+        name: p.player ?? p.team ?? p.selection ?? "NBA-Tipp",
+        value: p.projection ?? 0, line: p.line ?? 0, direction,
+        quality: p.probability >= 80 ? "high" : p.probability >= 70 ? "medium" : "low",
+        hitRate: p.probability / 100, odds: p.odds, bookmaker: p.bookmaker,
+        probability: p.probability, selection: p.selection, period: p.period ?? "FULL",
+      });
+      window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+      setAddedIds((current) => [...current, p.id]);
+    } catch (err) {
+      console.error("Tipp konnte nicht vorgemerkt werden:", err);
+      setError("Der Tipp konnte nicht zum Schein hinzugefügt werden.");
+    }
+  }
   return <section style={{margin:"14px 0",padding:14,background:"#101a1e",border:"1px solid #315443",borderRadius:13,color:"#eef4f1"}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
       <div><div style={{color:"#83d5a0",fontSize:10,fontWeight:800,letterSpacing:1.3}}>COURTEDGE · EIGENSTÄNDIGE MODELLANALYSE</div><h2 style={{fontSize:21,margin:"5px 0"}}>Alle analysierten Tipps</h2><div style={{fontSize:11,color:"#9eafa7"}}>Sieger · Handicap · Gesamtpunkte · Team-Punkte · Spieler-Punkte · Bet365 & betano</div></div>
@@ -63,6 +98,7 @@ export default function HighConfidencePicks(){
         <div><div style={{fontSize:11,color:"#9eafa7"}}>{p.period==="FULL"?"Vollzeit":"Markt"} · {p.marketLabel}</div><strong style={{fontSize:18}}>{p.selection??p.side??""} {p.line!==null?fmt(p.line):""}</strong></div>
         <div style={{textAlign:"right"}}><div style={{fontSize:10,color:"#9eafa7"}}>Quote · {p.bookmaker}</div><strong style={{fontSize:17,color:"#83d5a0"}}>{oddsFmt(p.odds)}</strong></div>
       </div>
+      <button type="button" onClick={()=>addToSlip(p)} disabled={addedIds.includes(p.id)} aria-label="Tipp zum Wettschein hinzufügen" style={{marginTop:11,width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 12px",borderRadius:8,border:"1px solid #d58a45",background:addedIds.includes(p.id)?"#244b35":"linear-gradient(145deg,#e99a45,#c8752d)",color:"#fff",fontWeight:900,fontSize:13,cursor:addedIds.includes(p.id)?"default":"pointer",opacity:addedIds.includes(p.id)?.85:1}}>{addedIds.includes(p.id)?"✓ Im Schein vorgemerkt":"＋ Zum Schein hinzufügen"}</button>
       <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:6,marginTop:11}}>
         {[["Modell-Prognose",fmt(p.projection)],...(p.kind==="player"?[["Saison",fmt(p.seasonAverage??0)],["Letzte 10",fmt(p.recentAverage??0)],["Stichprobe",String(p.sample??0)]]:[])].map(([label,value])=><div key={label} style={{background:"#14211b",padding:7,borderRadius:7}}><div style={{fontSize:9,color:"#9eafa7"}}>{label}</div><strong style={{fontSize:12}}>{value}</strong></div>)}
       </div>
