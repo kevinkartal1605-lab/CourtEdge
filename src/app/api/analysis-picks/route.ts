@@ -96,6 +96,7 @@ export async function GET() {
       bookmakers:Array.from(new Set(odds.map(r=>r.bookmaker_title??r.bookmaker).filter(Boolean))),requestedBooks:supportedBooks
     };
     const picks:any[]=[];
+    let bestCandidate:any=null;
     for (const row of odds) {
       const market=norm(row.market_key??row.market);
       if (!(market==="playerpoints"||market==="player_points"||market==="points") || !row.player || typeof row.line!=="number") continue;
@@ -115,12 +116,14 @@ export async function GET() {
         const chance=probability(player,row.line,side);
         if (chance===null || !oddsValue) continue;
         if (chance>=80) diagnostics.rowsAtOrAboveThreshold++;
+        const candidate={id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null};
+        if (!bestCandidate || candidate.probability>bestCandidate.probability) bestCandidate=candidate;
         if (chance<80) continue;
-        picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
+        picks.push(candidate);
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
-    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,bestCandidate,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("High-confidence picks failed:",error);
     return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});
