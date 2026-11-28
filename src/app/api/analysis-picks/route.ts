@@ -68,19 +68,40 @@ export async function GET() {
     const payload=await response.json();
     const odds=flatten(payload);
     const projections=forecasts.flatMap(f=>f.playerProjections);
+    const diagnostics={
+      games:games.length,
+      rosterPlayers:players.length,
+      projections:projections.length,
+      oddsRows:odds.length,
+      pointsMarketRows:0,
+      allowedBookRows:0,
+      matchedPlayers:0,
+      rowsWithSample:0,
+      rowsWithPrice:0,
+      rowsAtOrAboveThreshold:0,
+      bookmakers:Array.from(new Set(odds.map(r=>r.bookmaker_title??r.bookmaker).filter(Boolean)))
+    };
     const picks:any[]=[];
     for (const row of odds) {
       const market=norm(row.market_key??row.market);
       if (!(market==="playerpoints"||market==="player_points"||market==="points") || !row.player || typeof row.line!=="number") continue;
+      diagnostics.pointsMarketRows++;
       const book=norm(row.bookmaker_title??row.bookmaker);
       if (!(book==="bet365"||book==="b365"||book==="betano")) continue;
+      diagnostics.allowedBookRows++;
       const player=projections.find(p=>norm(p.playerName)===norm(row.player));
-      if (!player || player.recentGames.length<8 || player.injury?.status==="OUT" || player.injury?.status==="DOUBTFUL" || player.injury?.status==="QUESTIONABLE" || player.injury?.status==="GTD") continue;
+      if (!player) continue;
+      diagnostics.matchedPlayers++;
+      if (player.recentGames.length<8 || player.injury?.status==="OUT" || player.injury?.status==="DOUBTFUL" || player.injury?.status==="QUESTIONABLE" || player.injury?.status==="GTD") continue;
+      diagnostics.rowsWithSample++;
       const over=decimalOdds(row.over_price), under=decimalOdds(row.under_price);
+      if (over || under) diagnostics.rowsWithPrice++;
       for (const side of ["OVER","UNDER"] as const) {
         const oddsValue=side==="OVER"?over:under;
         const chance=probability(player,row.line,side);
-        if (chance===null || chance<80 || !oddsValue) continue;
+        if (chance===null || !oddsValue) continue;
+        if (chance>=80) diagnostics.rowsAtOrAboveThreshold++;
+        if (chance<80) continue;
         picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
       }
     }
