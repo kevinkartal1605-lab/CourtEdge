@@ -1,0 +1,87 @@
+import { NextResponse } from "next/server";
+import { getUpcomingGames, getPlayerSeasonStats, getGameForecasts } from "@/lib/nba/provider";
+import type { PlayerProjection } from "@/lib/nba/types";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type OddsRow = {
+  event_id?: string; player?: string; team?: string; market_key?: string; market?: string;
+  bookmaker?: string; bookmaker_title?: string; line?: number; over_price?: number; under_price?: number;
+  age_seconds?: number; period?: string; home_team?: string; away_team?: string;
+};
+
+const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const mean = (xs: number[]) => xs.reduce((a,b)=>a+b,0)/xs.length;
+const sd = (xs: number[]) => {
+  if (xs.length < 2) return 0;
+  const m=mean(xs); return Math.sqrt(xs.reduce((s,x)=>s+(x-m)**2,0)/(xs.length-1));
+};
+function cdf(z: number) {
+  const sign=z<0?-1:1; z=Math.abs(z);
+  const t=1/(1+0.2316419*z);
+  const d=0.3989423*Math.exp(-z*z/2);
+  const p=1-d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return sign===1?p:1-p;
+}
+function decimalOdds(value: unknown): number | null {
+  const n=Number(value); if (!Number.isFinite(n) || n===0) return null;
+  return n>0 ? 1+n/100 : 1+100/Math.abs(n);
+}
+function flatten(value: any): OddsRow[] {
+  if (Array.isArray(value)) return value.flatMap(flatten);
+  if (!value || typeof value!=="object") return [];
+  if (value.player || value.market_key) {
+    if (Array.isArray(value.books)) return value.books.map((b:any)=>({...value,...b,bookmaker:b.bookmaker??b.key??b.title??value.bookmaker,bookmaker_title:b.bookmaker_title??b.title??value.bookmaker_title}));
+    return [value as OddsRow];
+  }
+  for (const k of ["data","results","rows","props","items"]) if (value[k]!==undefined) return flatten(value[k]);
+  return [];
+}
+function probability(projection: PlayerProjection, line: number, side: "OVER"|"UNDER") {
+  const values=projection.recentGames.slice(0,15).map(g=>g.points).filter(Number.isFinite);
+  if (values.length<8) return null;
+  const season=projection.seasonAverage;
+  const recent=values.slice(0,10);
+  const recentMean=mean(recent);
+  const mu=0.4*season+0.6*recentMean;
+  const sigma=Math.max(2.8,sd(values));
+  const z=(line+(side==="OVER"?0.5:-0.5)-mu)/sigma;
+  const p=side==="OVER"?1-cdf(z):cdf(z);
+  return Math.round(p*1000)/10;
+}
+export async function GET() {
+  try {
+    const key=process.env.PARLAY_API_KEY;
+    if (!key) return NextResponse.json({error:"PARLAY_API_KEY fehlt."},{status:503});
+    const games=await getUpcomingGames();
+    const players=await getPlayerSeasonStats(games);
+    const forecasts=await getGameForecasts(games,players);
+    const [response]=await Promise.all([fetch("https://parlay-api.com/v1/sports/basketball_nba/props?grouped=true&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"})]);
+    if (!response.ok) throw new Error("Quotenanbieter meldet HTTP "+response.status);
+    const payload=await response.json();
+    const odds=flatten(payload);
+    const projections=forecasts.flatMap(f=>f.playerProjections);
+    const picks:any[]=[];
+    for (const row of odds) {
+      const market=norm(row.market_key??row.market);
+      if (!(market==="playerpoints"||market==="player_points"||market==="points") || !row.player || typeof row.line!=="number") continue;
+      const book=norm(row.bookmaker_title??row.bookmaker);
+      if (!(book==="bet365"||book==="b365"||book==="betano")) continue;
+      const player=projections.find(p=>norm(p.playerName)===norm(row.player) && (!row.team || norm(p.teamAbbreviation)===norm(row.team)));
+      if (!player || player.recentGames.length<8 || player.injury?.status==="OUT" || player.injury?.status==="DOUBTFUL" || player.injury?.status==="QUESTIONABLE" || player.injury?.status==="GTD") continue;
+      const over=decimalOdds(row.over_price), under=decimalOdds(row.under_price);
+      for (const side of ["OVER","UNDER"] as const) {
+        const oddsValue=side==="OVER"?over:under;
+        const chance=probability(player,row.line,side);
+        if (chance===null || chance<85 || !oddsValue) continue;
+        picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:player.teamAbbreviation===forecasts.find(f=>f.playerProjections.some(p=>p.id===player.id))?.gameId?"":(row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA"),line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
+      }
+    }
+    picks.sort((a,b)=>b.probability-a.probability);
+    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:85,picks,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+  } catch(error) {
+    console.error("High-confidence picks failed:",error);
+    return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});
+  }
+}
