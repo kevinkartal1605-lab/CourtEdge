@@ -86,9 +86,16 @@ const marketLabels: Record<string, string> = {
   team_totals: "Team-Punkte",
 };
 
-function isAllowedBookmaker(value?: string): boolean {
+function normalizeBookmaker(value?: string): string {
   const normalized = (value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return normalized === "bet365" || normalized === "b365" || normalized === "betano";
+  if (normalized === "b365" || normalized === "bet365") return "bet365";
+  if (normalized === "betano") return "betano";
+  return normalized;
+}
+
+function isAllowedBookmaker(value?: string): boolean {
+  const normalized = normalizeBookmaker(value);
+  return normalized === "bet365" || normalized === "betano";
 }
 
 function isAllowedPropMarket(row: PropRow): boolean {
@@ -269,11 +276,11 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
   const propMarkets = useMemo(() => Array.from(new Set(props.map((p) => p.market_key).filter((x): x is string => Boolean(x)))).sort(), [props]);
 
   const visibleGameOdds = gameOdds.filter((row) =>
-    (bookFilter === "all" || row.bookmaker === bookFilter) &&
+    (bookFilter === "all" || normalizeBookmaker(row.bookmaker) === bookFilter) &&
     (marketFilter === "all" || row.market === marketFilter)
   );
   const visibleProps = props.filter((row) =>
-    (bookFilter === "all" || (row.bookmaker_title ?? row.bookmaker) === bookFilter) &&
+    (bookFilter === "all" || normalizeBookmaker(row.bookmaker_title ?? row.bookmaker) === bookFilter) &&
     (marketFilter === "all" || row.market_key === marketFilter) &&
     (tab === "all" || tab === "players" && Boolean(row.player) || tab === "teams" && (row.market_key === "team_totals" || Boolean(row.team || row.team_name)))
   );
@@ -365,8 +372,9 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
             </button>
           ))}
           <select value={bookFilter} onChange={(e) => setBookFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
-            <option value="all">Bet365 & betano</option>
-            {bookmakers.map((book) => <option key={book} value={book}>{book}</option>)}
+            <option value="all">Beide Buchmacher</option>
+            <option value="bet365">bet365</option>
+            <option value="betano">betano</option>
           </select>
           <select value={marketFilter} onChange={(e) => setMarketFilter(e.target.value)} style={{ background: "#18272c", color: "#fff", border: "1px solid #466357", borderRadius: 7, padding: "7px 8px", fontSize: 11 }}>
             <option value="all">Alle Märkte</option>
