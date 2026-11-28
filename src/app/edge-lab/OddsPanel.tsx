@@ -197,6 +197,18 @@ export default function OddsPanel() {
 
   const props = useMemo(() => rowsFrom(result?.props?.data), [result]);
   const gameOdds = useMemo(() => gameOddsRows(result?.games?.data), [result]);
+  const gameGroups = useMemo(() => {
+    const grouped = new Map<string, { key: string; home: string; away: string; rows: GameRow[] }>();
+    for (const row of gameOdds) {
+      const home = row.event?.home_team ?? "Heimteam";
+      const away = row.event?.away_team ?? "Auswärtsteam";
+      const key = `${away} @ ${home}`;
+      const group = grouped.get(key) ?? { key, home, away, rows: [] };
+      group.rows.push(row);
+      grouped.set(key, group);
+    }
+    return Array.from(grouped.values());
+  }, [gameOdds]);
   const markets = useMemo(
     () => Array.from(new Set(props.map((prop) => prop.market_key).filter((key): key is string => Boolean(key)))).sort(),
     [props]
@@ -242,18 +254,21 @@ export default function OddsPanel() {
           </div>
 
           <h3 style={{ fontSize: 16, margin: "16px 0 8px" }}>Spiele · Moneyline / Handicap / Over-Under</h3>
-          {gameOdds.length === 0 ? (
+          {gameGroups.length === 0 ? (
             <p style={{ color: "#e6c98a", fontSize: 13 }}>Der Feed hat aktuell keine Spiel-Linien geliefert.</p>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 8 }}>
-              {gameOdds.slice(0, 36).map((odd, index) => (
-                <article key={index} style={{ background: "#0b1317", border: "1px solid #263b32", borderRadius: 9, padding: 10 }}>
-                  <strong style={{ fontSize: 12 }}>{odd.event?.away_team} @ {odd.event?.home_team}</strong>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 7, fontSize: 12 }}>
-                    <span>{labels[odd.market ?? ""] ?? odd.market}</span>
-                    <b style={{ color: "#83d5a0" }}>{odd.outcome}{odd.line !== undefined ? ` ${fmt(odd.line)}` : ""} · {fmt(odd.price)}</b>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))", gap: 8 }}>
+              {gameGroups.map((game) => (
+                <article key={game.key} style={{ background: "#0b1317", border: "1px solid #263b32", borderRadius: 9, padding: 10 }}>
+                  <strong style={{ fontSize: 12 }}>{game.key}</strong>
+                  <div style={{ display: "grid", gap: 5, marginTop: 8 }}>
+                    {game.rows.map((odd, index) => (
+                      <div key={index} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, borderTop: "1px solid #1d3028", paddingTop: 5, fontSize: 11 }}>
+                        <span style={{ color: "#b8c7bf" }}>{labels[odd.market ?? ""] ?? odd.market}: {odd.outcome}{odd.line !== undefined ? ` ${fmt(odd.line)}` : ""}</span>
+                        <span style={{ textAlign: "right" }}><b style={{ color: "#83d5a0" }}>{fmt(odd.price)}</b><small style={{ display: "block", ...smallLabel }}>{odd.bookmaker}</small></span>
+                      </div>
+                    ))}
                   </div>
-                  <div style={smallLabel}>{odd.bookmaker}</div>
                 </article>
               ))}
             </div>
