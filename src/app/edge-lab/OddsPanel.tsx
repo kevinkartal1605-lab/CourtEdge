@@ -99,9 +99,9 @@ function isAllowedBookmaker(value?: string): boolean {
 
 function isAllowedPropMarket(row: PropRow): boolean {
   const market = (row.market_key ?? row.market ?? "").toLowerCase();
-  // Alle vom NBA-Feed gelieferten Spieler-Props zulassen, nicht nur Punkte.
-  if (row.player) return market.startsWith("player_") || market === "playerpoints" || market === "points";
-  // Team-Total-Linien werden von ParlayAPI ebenfalls über /props geliefert.
+  // Bei Spielerwetten ausschließlich Punkte anzeigen.
+  if (row.player) return market === "player_points" || market === "playerpoints" || market === "points";
+  // Team-Punkte bleiben als eigener Markt verfügbar.
   return market === "team_totals" || market === "team_total" || market === "teamtotals";
 }
 
