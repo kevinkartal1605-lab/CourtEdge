@@ -7,7 +7,7 @@ type Pick = {
   probability:number; projection:number; odds:number; bookmaker:string; sample:number;
   seasonAverage:number; recentAverage:number; minutes:number; period:string; ageSeconds:number|null;
 };
-type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];method?:string;error?:string;diagnostics?:{games:number;rosterPlayers:number;projections:number;oddsRows:number;pointsMarketRows:number;allowedBookRows:number;matchedPlayers:number;rowsWithSample:number;rowsWithPrice:number;rowsAtOrAboveThreshold:number;bookmakers:string[]}};
+type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];bestCandidate?:Pick|null;method?:string;error?:string;diagnostics?:{games:number;rosterPlayers:number;projections:number;oddsRows:number;pointsMarketRows:number;allowedBookRows:number;matchedPlayers:number;rowsWithSample:number;rowsWithPrice:number;rowsAtOrAboveThreshold:number;bookmakers:string[]}};
 
 const fmt=(n:number)=>n.toLocaleString("de-DE",{maximumFractionDigits:1});
 const oddsFmt=(n:number)=>n.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -36,6 +36,18 @@ export default function HighConfidencePicks(){
     {error&&<p style={{fontSize:12,color:"#e6c98a"}}>{error}</p>}
     {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>
       Aktuell werden keine Tipps mit mindestens {data?.threshold ?? 80} % angezeigt. Die Diagnose darunter zeigt, an welcher Stelle Daten fehlen.
+      {data.bestCandidate&&<div style={{marginTop:12,padding:11,border:"1px solid #665b36",borderRadius:9,background:"#19180f"}}>
+        <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:"#e5c879"}}>STÄRKSTER KANDIDAT · NOCH KEIN QUALIFIZIERTER TIPP</div>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginTop:7}}>
+          <div><strong>{data.bestCandidate.player}</strong><div style={{fontSize:11,color:"#a9aaa0",marginTop:3}}>{data.bestCandidate.team} · {data.bestCandidate.opponent}</div></div>
+          <strong style={{fontSize:18,color:"#e5c879"}}>{fmt(data.bestCandidate.probability)} %</strong>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,marginTop:8,fontSize:12}}>
+          <span>{data.bestCandidate.side} {fmt(data.bestCandidate.line)} Punkte</span>
+          <span>{oddsFmt(data.bestCandidate.odds)} · {data.bestCandidate.bookmaker}</span>
+        </div>
+        <div style={{fontSize:10,color:"#a9aaa0",marginTop:7}}>Dieser Kandidat liegt unter der Mindestgrenze und wird ausdrücklich nicht als Tipp empfohlen.</div>
+      </div>}
       {data.diagnostics&&<div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7,marginTop:12}}>
         {[[ "Spiele",data.diagnostics.games ],[ "Spieler im Kader",data.diagnostics.rosterPlayers ],[ "Spieler-Prognosen",data.diagnostics.projections ],[ "Quoten-Zeilen",data.diagnostics.oddsRows ],[ "Punkte-Linien",data.diagnostics.pointsMarketRows ],[ "Bet365/betano-Linien",data.diagnostics.allowedBookRows ],[ "Spieler zugeordnet",data.diagnostics.matchedPlayers ],[ "Ausreichende Stichprobe",data.diagnostics.rowsWithSample ],[ "Mit Quote",data.diagnostics.rowsWithPrice ],[ "Über 80 %",data.diagnostics.rowsAtOrAboveThreshold ]].map(([label,value])=><div key={label} style={{padding:7,background:"#14211b",borderRadius:7}}><div style={{fontSize:9,color:"#9eafa7"}}>{label}</div><strong style={{fontSize:13}}>{value}</strong></div>)}
         <div style={{gridColumn:"1 / -1",fontSize:10,color:"#9eafa7"}}>Gefundene Buchmacher: {data.diagnostics.bookmakers.join(", ")||"keine"}</div>
