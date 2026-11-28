@@ -99,7 +99,7 @@ export async function GET() {
       {headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"}
     ));
     if (supportedGameBooks.length) requests.push(fetch(
-      "https://parlay-api.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals&bookmakers="+supportedGameBooks.join(",")+"&oddsFormat=american",
+      "https://parlay-api.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals,alternate_spreads,alternate_totals&bookmakers="+supportedGameBooks.join(",")+"&oddsFormat=american",
       {headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"}
     ));
     const responses=await Promise.all(requests);
@@ -165,12 +165,12 @@ export async function GET() {
             if (marketKey==="h2h") {
               marketLabel="Sieger";
               chance=teamNameMatches(selection,game.homeTeam.name)?Math.round((1-cdf(-margin/13.5))*1000)/10:teamNameMatches(selection,game.awayTeam.name)?Math.round(cdf(-margin/13.5)*1000)/10:null;
-            } else if (marketKey==="spreads" && line!==null) {
-              marketLabel="Handicap";
+            } else if ((marketKey==="spreads"||marketKey==="alternatespreads") && line!==null) {
+              marketLabel=marketKey==="alternate_spreads"?"Alternatives Handicap":"Handicap";
               const expected=teamNameMatches(selection,game.homeTeam.name)?margin:teamNameMatches(selection,game.awayTeam.name)?-margin:NaN;
               if (Number.isFinite(expected)) chance=probabilityCover(expected,line);
-            } else if (marketKey==="totals" && line!==null) {
-              marketLabel="Gesamtpunkte";
+            } else if ((marketKey==="totals"||marketKey==="alternatetotals") && line!==null) {
+              marketLabel=marketKey==="alternatetotals"?"Alternative Gesamtpunkte":"Gesamtpunkte";
               chance=probabilityFromMean(totalMean,line,selection.toLowerCase()==="over"?"OVER":"UNDER",17.5);
             }
             if (chance===null) continue;
