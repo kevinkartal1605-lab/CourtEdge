@@ -54,7 +54,7 @@ export async function GET() {
   try {
     const key=process.env.PARLAY_API_KEY;
     if (!key) return NextResponse.json({error:"PARLAY_API_KEY fehlt."},{status:503});
-    const games=await getUpcomingGames();
+    const games=(await getUpcomingGames()).filter(game=>game.status==="scheduled");
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
     const [response]=await Promise.all([fetch("https://parlay-api.com/v1/sports/basketball_nba/props?grouped=true&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"})]);
@@ -68,7 +68,7 @@ export async function GET() {
       if (!(market==="playerpoints"||market==="player_points"||market==="points") || !row.player || typeof row.line!=="number") continue;
       const book=norm(row.bookmaker_title??row.bookmaker);
       if (!(book==="bet365"||book==="b365"||book==="betano")) continue;
-      const player=projections.find(p=>norm(p.playerName)===norm(row.player) && (!row.team || norm(p.teamAbbreviation)===norm(row.team)));
+      const player=projections.find(p=>norm(p.playerName)===norm(row.player));
       if (!player || player.recentGames.length<8 || player.injury?.status==="OUT" || player.injury?.status==="DOUBTFUL" || player.injury?.status==="QUESTIONABLE" || player.injury?.status==="GTD") continue;
       const over=decimalOdds(row.over_price), under=decimalOdds(row.under_price);
       for (const side of ["OVER","UNDER"] as const) {
