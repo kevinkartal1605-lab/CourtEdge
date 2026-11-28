@@ -1020,7 +1020,7 @@ export default function CombinedPicks({
               : pick.market === "TD"
                 ? "Triple-Double"
                 : pick.market === "WINNER"
-                  ? `Siegwahrscheinlichkeit: ${pick.value.toFixed(1)}%`
+                  ? (pick.bookmaker ? (pick.marketLabel ?? "Moneyline") : `Siegwahrscheinlichkeit: ${pick.value.toFixed(1)}%`)
                   : pick.market === "HANDICAP"
                     ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1)}`
                     : `Linie: ${pick.line.toFixed(1)} ${pick.marketLabel ?? (pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market === "3PM" ? "Dreier" : pick.market === "TOTAL" ? "Gesamtpunkte" : pick.market === "TEAM" ? "Team-Punkte" : "Punkte")}` }
@@ -1028,11 +1028,13 @@ export default function CombinedPicks({
         </div>
 
         <small style={{ color: "#a8b7ae" }}>
-          {pick.market === "WINNER"
-            ? `Modellprognose: ${pick.value.toFixed(1)}% Siegchance`
-            : pick.market === "HANDICAP"
-              ? `Erwartete Punktedifferenz: ${pick.value.toFixed(1)}`
-              : `Modellprognose: ${pick.value.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : "Punkte"}`}
+          {pick.bookmaker
+            ? "Originalquote vom Buchmacher · keine Modellprognose hinterlegt"
+            : pick.market === "WINNER"
+              ? `Modellprognose: ${pick.value.toFixed(1)}% Siegchance`
+              : pick.market === "HANDICAP"
+                ? `Erwartete Punktedifferenz: ${pick.value.toFixed(1)}`
+                : `Modellprognose: ${pick.value.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : "Punkte"}`}
         </small>
         {pick.bookmaker && pick.odds !== undefined && (
           <div style={{ color: "#75d99c", fontSize: 11, marginTop: 4 }}>
