@@ -63,8 +63,22 @@ export async function GET() {
     const games=nextDate ? scheduled.filter(game=>game.date && new Date(game.date).toISOString().slice(0,10)===nextDate) : [];
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
-    const response=await fetch("https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points&bookmakers=bet365,betano&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"});
-    if (!response.ok) throw new Error("Quotenanbieter meldet HTTP "+response.status);
+    // Erst die offizielle Buchmacher-Registry lesen: unbekannte Keys verursachen bei /props HTTP 400.
+    const registryResponse=await fetch("https://parlay-api.com/v1/bookmakers",{headers:{Accept:"application/json"},cache:"no-store"});
+    if (!registryResponse.ok) throw new Error("ParlayAPI-Buchmacherliste meldet HTTP "+registryResponse.status);
+    const registry=await registryResponse.json();
+    const registryRows=Array.isArray(registry)?registry:Array.isArray(registry?.data)?registry.data:[];
+    const requestedBooks=["bet365","betano"];
+    const supportedBooks=requestedBooks.filter(book=>registryRows.some((item:any)=>
+      norm(item.key)===book && item.status==="active" && Array.isArray(item.endpoints) && item.endpoints.includes("props")
+    ));
+    if (!supportedBooks.length) throw new Error("ParlayAPI bietet aktuell weder bet365 noch betano für Spieler-Props an.");
+    const propsUrl="https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points&bookmakers="+supportedBooks.join(",")+"&limit=10000&offset=0";
+    const response=await fetch(propsUrl,{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"});
+    if (!response.ok) {
+      const errorBody=await response.text();
+      throw new Error("ParlayAPI /props HTTP "+response.status+": "+errorBody.slice(0,500));
+    }
     const payload=await response.json();
     const odds=flatten(payload);
     const projections=forecasts.flatMap(f=>f.playerProjections);
@@ -79,7 +93,7 @@ export async function GET() {
       rowsWithSample:0,
       rowsWithPrice:0,
       rowsAtOrAboveThreshold:0,
-      bookmakers:Array.from(new Set(odds.map(r=>r.bookmaker_title??r.bookmaker).filter(Boolean)))
+      bookmakers:Array.from(new Set(odds.map(r=>r.bookmaker_title??r.bookmaker).filter(Boolean))),requestedBooks:supportedBooks
     };
     const picks:any[]=[];
     for (const row of odds) {
