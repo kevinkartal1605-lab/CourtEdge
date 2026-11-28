@@ -42,7 +42,7 @@ export async function GET() {
   try {
     const [games, props] = await Promise.all([
       request(`/sports/${SPORT}/odds?regions=eu&markets=h2h,spreads,totals&oddsFormat=decimal`),
-      request(`/sports/${SPORT}/props?grouped=true&limit=5000&offset=0`),
+      request(`/sports/${SPORT}/props?markets=player_points,player_rebounds,player_assists,player_threes,player_pra,player_pts_rebs,player_pts_asts,player_rebs_asts&grouped=true&limit=5000&offset=0`),
     ]);
 
     return NextResponse.json({
