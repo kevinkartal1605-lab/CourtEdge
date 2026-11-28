@@ -41,13 +41,14 @@ export async function GET() {
 
   try {
     const [games, props] = await Promise.all([
-      request(`/sports/${SPORT}/odds?bookmakers=bet365,betano&markets=h2h,spreads,totals,alternate_spreads,alternate_totals&oddsFormat=decimal`),
-      request(`/sports/${SPORT}/props?bookmakers=bet365,betano&grouped=true&limit=10000&offset=0`),
+      request(`/sports/${SPORT}/odds?regions=eu&markets=h2h,spreads,totals,alternate_spreads,alternate_totals&oddsFormat=decimal`),
+      request(`/sports/${SPORT}/props?bookmakers=bet365&grouped=true&limit=10000&offset=0`),
     ]);
 
     return NextResponse.json({
       configured: true,
-      bookmakers: ["bet365", "betano"],
+      region: "eu",
+      propBookmakers: ["bet365"],
       sport: SPORT,
       fetchedAt: new Date().toISOString(),
       games,
