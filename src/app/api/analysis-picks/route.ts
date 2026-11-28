@@ -166,7 +166,7 @@ export async function GET() {
               marketLabel="Sieger";
               chance=teamNameMatches(selection,game.homeTeam.name)?Math.round((1-cdf(-margin/13.5))*1000)/10:teamNameMatches(selection,game.awayTeam.name)?Math.round(cdf(-margin/13.5)*1000)/10:null;
             } else if ((marketKey==="spreads"||marketKey==="alternatespreads") && line!==null) {
-              marketLabel=marketKey==="alternate_spreads"?"Alternatives Handicap":"Handicap";
+              marketLabel=marketKey==="alternatespreads"?"Alternatives Handicap":"Handicap";
               const expected=teamNameMatches(selection,game.homeTeam.name)?margin:teamNameMatches(selection,game.awayTeam.name)?-margin:NaN;
               if (Number.isFinite(expected)) chance=probabilityCover(expected,line);
             } else if ((marketKey==="totals"||marketKey==="alternatetotals") && line!==null) {
