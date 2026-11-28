@@ -63,7 +63,7 @@ export async function GET() {
     const games=nextDate ? scheduled.filter(game=>game.date && new Date(game.date).toISOString().slice(0,10)===nextDate) : [];
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
-    const [response]=await Promise.all([fetch("https://parlay-api.com/v1/sports/basketball_nba/props?grouped=true&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"})]);
+    const response=await fetch("https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points&bookmakers=bet365,betano&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"});
     if (!response.ok) throw new Error("Quotenanbieter meldet HTTP "+response.status);
     const payload=await response.json();
     const odds=flatten(payload);
@@ -85,7 +85,7 @@ export async function GET() {
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
-    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung aus Saison-Punktewert, letzten 10 Spielen und Streuung der letzten 15 Spiele; Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("High-confidence picks failed:",error);
     return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});
