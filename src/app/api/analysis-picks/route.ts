@@ -177,7 +177,7 @@ export async function GET() {
             diagnostics.gameMarkets++;
             const candidate={id:[event.id,bookKey,marketKey,selection,line??"na"].join("|"),kind:"game",marketLabel,selection,line,probability:chance,odds:price,bookmaker:bookKey==="b365"?"bet365":bookKey,homeTeam:game.homeTeam.name,awayTeam:game.awayTeam.name,projection:Math.round(totalMean*10)/10,period:"FULL"};
             if (!bestCandidate || candidate.probability>bestCandidate.probability) bestCandidate=candidate;
-            if (chance>=80) picks.push(candidate);
+            picks.push(candidate);
           }
         }
       }
@@ -204,7 +204,7 @@ export async function GET() {
           const chance=probabilityFromMean(teamProjection.projectedPoints,row.line,side,12.5);
           const candidate={id:[row.event_id,row.team,row.line,side,book].join("|"),kind:"team",marketLabel:"Team-Punkte",selection:side,line:row.line,probability:chance,odds:price,bookmaker:book==="b365"?"bet365":book,team:row.team,homeTeam:row.home_team,awayTeam:row.away_team,projection:teamProjection.projectedPoints,period:row.period??"FULL"};
           if (!bestCandidate || candidate.probability>bestCandidate.probability) bestCandidate=candidate;
-          if (chance>=80) picks.push(candidate);
+          picks.push(candidate);
         }
         continue;
       }
@@ -225,7 +225,6 @@ export async function GET() {
         if (chance>=80) diagnostics.rowsAtOrAboveThreshold++;
         const candidate={id:[row.event_id,row.player,row.line,side,book].join("|"),kind:"player",marketLabel:"Spieler-Punkte",player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,selection:side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null};
         if (!bestCandidate || candidate.probability>bestCandidate.probability) bestCandidate=candidate;
-        if (chance<80) continue;
         picks.push(candidate);
       }
     }
