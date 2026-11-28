@@ -35,7 +35,8 @@ export type Pick = {
   teamAbbreviation?: string;
   gameLabel: string;
   type: "Spieler" | "Team" | "Gesamtpunkte";
-  market?: "PTS" | "REB" | "AST" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
+  market?: "PTS" | "REB" | "AST" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP" | "3PM" | "OTHER";
+  marketLabel?: string;
   name: string;
   value: number;
   line: number;
@@ -900,7 +901,7 @@ export default function CombinedPicks({
   // Automatische Anbieter-/Modellquoten werden weder vorausgefüllt noch übernommen.
   const chosen = candidates
     .filter((pick) => selected.includes(pick.id) && pick.direction !== "KEIN TIPP")
-    .map((pick) => ({ ...pick, odds: manualOdds[pick.id] }));
+    .map((pick) => ({ ...pick, odds: manualOdds[pick.id] ?? pick.odds }));
 
   function togglePick(id: string) {
     updateSelected((current) =>
@@ -1022,7 +1023,7 @@ export default function CombinedPicks({
                   ? `Siegwahrscheinlichkeit: ${pick.value.toFixed(1)}%`
                   : pick.market === "HANDICAP"
                     ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1)}`
-                    : `Linie: ${pick.line.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : "Punkte"}`}
+                    : `Linie: ${pick.line.toFixed(1)} ${pick.marketLabel ?? (pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market === "3PM" ? "Dreier" : pick.market === "TOTAL" ? "Gesamtpunkte" : pick.market === "TEAM" ? "Team-Punkte" : "Punkte")}` }
           </span>
         </div>
 
@@ -1307,7 +1308,7 @@ export default function CombinedPicks({
                   </strong>
 
                   <div style={styles.muted}>
-                    {pick.type}{pick.market ? ` · ${pick.market}` : ""} · {pick.gameLabel}
+                    {pick.type}{pick.marketLabel ? ` · ${pick.marketLabel}` : pick.market ? ` · ${pick.market}` : ""} · {pick.gameLabel}
                   </div>
 
                   {renderPickDetails(pick)}
@@ -1324,7 +1325,9 @@ export default function CombinedPicks({
                         ? oddsInput[pick.id]
                         : manualOdds[pick.id] !== undefined
                           ? String(manualOdds[pick.id]).replace(".", ",")
-                          : ""}
+                          : pick.odds !== undefined
+                            ? String(pick.odds).replace(".", ",")
+                            : ""}
                       onChange={(event) => {
                         // Den Texteingabewert separat halten, damit Zwischenstände
                         // wie "1," beim Tippen nicht zu "1" normalisiert werden.
