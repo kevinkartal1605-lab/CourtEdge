@@ -426,11 +426,11 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginTop: 8 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 5, background: "#122019", borderRadius: 7, padding: "6px 7px" }}>
                       <span style={{ fontSize: 11 }}>OVER <b style={{ color: "#83d5a0" }}>{fmtOdds(over)}</b></span>
-                      {over !== undefined && <button onClick={() => addPropPick(row, "OVER", over)} style={addButton(overSelected)} aria-label="Over zum Wettschein hinzufügen">{overSelected ? <Check size={15} /> : <Plus size={16} />}</button>}
+                      {over !== undefined && <button onClick={() => addPropPick(row, "OVER", over)} disabled={overSelected} style={{ ...addButton(overSelected), cursor: overSelected ? "default" : "pointer" }} aria-label={overSelected ? "Over bereits im Wettschein" : "Over zum Wettschein hinzufügen"}>{overSelected ? <Check size={15} /> : <Plus size={16} />}</button>}
                     </div>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 5, background: "#122019", borderRadius: 7, padding: "6px 7px" }}>
                       <span style={{ fontSize: 11 }}>UNDER <b style={{ color: "#83d5a0" }}>{fmtOdds(under)}</b></span>
-                      {under !== undefined && <button onClick={() => addPropPick(row, "UNDER", under)} style={addButton(underSelected)} aria-label="Under zum Wettschein hinzufügen">{underSelected ? <Check size={15} /> : <Plus size={16} />}</button>}
+                      {under !== undefined && <button onClick={() => addPropPick(row, "UNDER", under)} disabled={underSelected} style={{ ...addButton(underSelected), cursor: underSelected ? "default" : "pointer" }} aria-label={underSelected ? "Under bereits im Wettschein" : "Under zum Wettschein hinzufügen"}>{underSelected ? <Check size={15} /> : <Plus size={16} />}</button>}
                     </div>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 7, ...small }}>
