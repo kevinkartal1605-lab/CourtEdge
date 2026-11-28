@@ -93,7 +93,9 @@ function isAllowedBookmaker(value?: string): boolean {
 
 function isAllowedPropMarket(row: PropRow): boolean {
   const market = (row.market_key ?? row.market ?? "").toLowerCase();
-  if (row.player) return market === "player_points" || market === "playerpoints" || market === "points";
+  // Alle vom NBA-Feed gelieferten Spieler-Props zulassen, nicht nur Punkte.
+  if (row.player) return market.startsWith("player_") || market === "playerpoints" || market === "points";
+  // Team-Total-Linien werden von ParlayAPI ebenfalls über /props geliefert.
   return market === "team_totals" || market === "team_total" || market === "teamtotals";
 }
 
@@ -319,7 +321,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
 
   function addPropPick(row: PropRow, direction: "OVER" | "UNDER", odds: number) {
     const marketKey = row.market_key ?? "other";
-    const label = marketLabels[marketKey] ?? row.market ?? marketKey;
+    const label = marketLabels[marketKey] ?? (row.market || marketKey).replace(/^player_/, "").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
     const teamMarket = marketKey === "team_totals" || Boolean(row.team || row.team_name);
     const playerName = row.player ?? row.team_name ?? row.team ?? "Markt";
     const gameLabel = row.away_team && row.home_team ? `${row.away_team} @ ${row.home_team}` : "NBA";
