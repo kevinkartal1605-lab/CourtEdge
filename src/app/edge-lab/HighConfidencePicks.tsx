@@ -19,11 +19,11 @@ export default function HighConfidencePicks(){
   async function load(){
     setLoading(true);setError("");
     try{
-      const response=await fetch("/api/analysis-picks",{cache:"no-store"});
+      const response=await fetch("/api/analysis-picks",{cache:"no-store",signal:AbortSignal.timeout(90000)});
       const json=await response.json();
       if(!response.ok)throw new Error(json.error??"Analyse konnte nicht geladen werden.");
       setData(json);
-    }catch(e){setError(e instanceof Error?e.message:"Analyse fehlgeschlagen.");}
+    }catch(e){setError(e instanceof DOMException && e.name==="TimeoutError" ? "Die Analyse dauert zu lange. Bitte erneut versuchen." : e instanceof Error?e.message:"Analyse fehlgeschlagen.");}
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[]);
