@@ -1,5 +1,4 @@
 import Link from "next/link";
-import OddsPanel from "./OddsPanel";
 import { getUpcomingGames, getPlayerSeasonStats, getGameForecasts } from "@/lib/nba/provider";
 import { buildEdgeAnalysis } from "@/lib/nba/edge-engine";
 
@@ -36,7 +35,6 @@ export default async function EdgeLabPage() {
           <Link href="/" style={{ color: "#91cfa9", textDecoration: "none", fontSize: 12 }}>← CourtEdge</Link>
           <span style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.2 }}>NBA ANALYSIS LAB</span>
         </div>
-        <OddsPanel />
         {!data ? (
           <section style={{ padding: 14, background: "#111b20", border: "1px solid #33443b", borderRadius: 12, fontSize: 13 }}>
             Die statistische Prognose ist momentan nicht verfügbar. Bitte später erneut laden.
