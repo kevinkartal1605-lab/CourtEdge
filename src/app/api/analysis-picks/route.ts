@@ -42,6 +42,23 @@ function flatten(value: any): OddsRow[] {
   for (const k of ["data","results","rows","props","items"]) if (value[k]!==undefined) return flatten(value[k]);
   return [];
 }
+function flattenGameOdds(value:any): GameOddsEvent[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(item => {
+      if (item && typeof item==="object" && (item.home_team || item.homeTeam) && Array.isArray(item.bookmakers)) return [item as GameOddsEvent];
+      return flattenGameOdds(item);
+    });
+  }
+  if (!value || typeof value!=="object") return [];
+  for (const key of ["data","events","results","odds","items"]) {
+    if (value[key]!==undefined) {
+      const found=flattenGameOdds(value[key]);
+      if (found.length) return found;
+    }
+  }
+  if ((value.home_team || value.homeTeam) && Array.isArray(value.bookmakers)) return [value as GameOddsEvent];
+  return [];
+}
 function probabilityFromMean(mu:number,line:number,side:"OVER"|"UNDER",sigma:number) {
   const z=(line+(side==="OVER"?0.5:-0.5)-mu)/Math.max(1,sigma);
   const p=side==="OVER"?1-cdf(z):cdf(z);
@@ -113,7 +130,7 @@ export async function GET() {
     const propsPayload=supportedPropBooks.length?payloads[payloadIndex++]:[];
     const gameOddsPayload=supportedGameBooks.length?payloads[payloadIndex++]:[];
     const odds=flatten(propsPayload);
-    const gameOdds=Array.isArray(gameOddsPayload)?gameOddsPayload as GameOddsEvent[]:[];
+    const gameOdds=flattenGameOdds(gameOddsPayload);
     const projections=forecasts.flatMap(f=>f.playerProjections);
     const diagnostics={
       games:games.length,
