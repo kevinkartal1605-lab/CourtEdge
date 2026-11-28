@@ -54,7 +54,13 @@ export async function GET() {
   try {
     const key=process.env.PARLAY_API_KEY;
     if (!key) return NextResponse.json({error:"PARLAY_API_KEY fehlt."},{status:503});
-    const games=(await getUpcomingGames()).filter(game=>game.status==="scheduled");
+    const scheduled=(await getUpcomingGames()).filter(game=>game.status==="scheduled");
+    // Nur den nächsten anstehenden NBA-Spieltag laden, nicht die komplette 7-Tage-Vorschau.
+    const nextDate=scheduled
+      .map(game=>game.date ? new Date(game.date).toISOString().slice(0,10) : "")
+      .filter(Boolean)
+      .sort()[0];
+    const games=nextDate ? scheduled.filter(game=>game.date && new Date(game.date).toISOString().slice(0,10)===nextDate) : [];
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
     const [response]=await Promise.all([fetch("https://parlay-api.com/v1/sports/basketball_nba/props?grouped=true&limit=10000&offset=0",{headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"})]);
