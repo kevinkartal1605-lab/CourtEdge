@@ -7,7 +7,7 @@ type Pick = {
   probability:number; projection:number; odds:number; bookmaker:string; sample:number;
   seasonAverage:number; recentAverage:number; minutes:number; period:string; ageSeconds:number|null;
 };
-type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];method?:string;error?:string};
+type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];method?:string;error?:string;diagnostics?:{games:number;rosterPlayers:number;projections:number;oddsRows:number;pointsMarketRows:number;allowedBookRows:number;matchedPlayers:number;rowsWithSample:number;rowsWithPrice:number;rowsAtOrAboveThreshold:number;bookmakers:string[]}};
 
 const fmt=(n:number)=>n.toLocaleString("de-DE",{maximumFractionDigits:1});
 const oddsFmt=(n:number)=>n.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -34,7 +34,13 @@ export default function HighConfidencePicks(){
     </div>
     {loading&&!data&&<p style={{fontSize:12,color:"#aab8b0"}}>Spiele, Spielerwerte und verfügbare Punkte-Linien werden analysiert …</p>}
     {error&&<p style={{fontSize:12,color:"#e6c98a"}}>{error}</p>}
-    {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>Aktuell gibt es keine Tipps, die unsere Mindestwahrscheinlichkeit von {data?.threshold ?? 80} % erreichen.</div>}
+    {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>
+      Aktuell werden keine Tipps mit mindestens {data?.threshold ?? 80} % angezeigt. Die Diagnose darunter zeigt, an welcher Stelle Daten fehlen.
+      {data.diagnostics&&<div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7,marginTop:12}}>
+        {[[ "Spiele",data.diagnostics.games ],[ "Spieler im Kader",data.diagnostics.rosterPlayers ],[ "Spieler-Prognosen",data.diagnostics.projections ],[ "Quoten-Zeilen",data.diagnostics.oddsRows ],[ "Punkte-Linien",data.diagnostics.pointsMarketRows ],[ "Bet365/betano-Linien",data.diagnostics.allowedBookRows ],[ "Spieler zugeordnet",data.diagnostics.matchedPlayers ],[ "Ausreichende Stichprobe",data.diagnostics.rowsWithSample ],[ "Mit Quote",data.diagnostics.rowsWithPrice ],[ "Über 80 %",data.diagnostics.rowsAtOrAboveThreshold ]].map(([label,value])=><div key={label} style={{padding:7,background:"#14211b",borderRadius:7}}><div style={{fontSize:9,color:"#9eafa7"}}>{label}</div><strong style={{fontSize:13}}>{value}</strong></div>)}
+        <div style={{gridColumn:"1 / -1",fontSize:10,color:"#9eafa7"}}>Gefundene Buchmacher: {data.diagnostics.bookmakers.join(", ")||"keine"}</div>
+      </div>}
+    </div>}
     {data?.picks?.map(p=><article key={p.id} style={{marginTop:10,padding:12,borderRadius:10,background:"#0b1317",border:"1px solid #294437"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
         <div><strong style={{fontSize:14}}>{p.player}</strong><div style={{fontSize:11,color:"#9eafa7",marginTop:3}}>{p.team} · {p.opponent}</div></div>
