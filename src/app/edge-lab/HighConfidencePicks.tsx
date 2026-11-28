@@ -30,13 +30,13 @@ export default function HighConfidencePicks(){
   useEffect(()=>{void load();},[]);
   return <section style={{margin:"14px 0",padding:14,background:"#101a1e",border:"1px solid #315443",borderRadius:13,color:"#eef4f1"}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-      <div><div style={{color:"#83d5a0",fontSize:10,fontWeight:800,letterSpacing:1.3}}>COURTEDGE · EIGENSTÄNDIGE MODELLANALYSE</div><h2 style={{fontSize:21,margin:"5px 0"}}>Top Picks ab {data?.threshold ?? 80} %</h2><div style={{fontSize:11,color:"#9eafa7"}}>Sieger · Handicap · Gesamtpunkte · Team-Punkte · Spieler-Punkte · Bet365 & betano</div></div>
+      <div><div style={{color:"#83d5a0",fontSize:10,fontWeight:800,letterSpacing:1.3}}>COURTEDGE · EIGENSTÄNDIGE MODELLANALYSE</div><h2 style={{fontSize:21,margin:"5px 0"}}>Alle analysierten Tipps</h2><div style={{fontSize:11,color:"#9eafa7"}}>Sieger · Handicap · Gesamtpunkte · Team-Punkte · Spieler-Punkte · Bet365 & betano</div></div>
       <button onClick={()=>void load()} disabled={loading} style={{border:0,borderRadius:8,padding:"9px 12px",background:"#83d5a0",color:"#07110c",fontWeight:800}}>{loading?"Analysiert …":"Neu analysieren"}</button>
     </div>
     {loading&&!data&&<p style={{fontSize:12,color:"#aab8b0"}}>Spiele, Spielerwerte und verfügbare Punkte-Linien werden analysiert …</p>}
     {error&&<p style={{fontSize:12,color:"#e6c98a"}}>{error}</p>}
     {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>
-      Aktuell werden keine Tipps mit mindestens {data?.threshold ?? 80} % angezeigt. Die Diagnose darunter zeigt, an welcher Stelle Daten fehlen.
+      Es wurden aktuell keine auswertbaren Tipps mit verfügbaren Quoten gefunden. Die Diagnose darunter zeigt, an welcher Stelle Daten fehlen.
       {data.bestCandidate&&<div style={{marginTop:12,padding:11,border:"1px solid #665b36",borderRadius:9,background:"#19180f"}}>
         <div style={{fontSize:10,fontWeight:800,letterSpacing:1,color:"#e5c879"}}>STÄRKSTER KANDIDAT · NOCH KEIN QUALIFIZIERTER TIPP</div>
         <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginTop:7}}>
@@ -54,10 +54,10 @@ export default function HighConfidencePicks(){
         <div style={{gridColumn:"1 / -1",fontSize:10,color:"#9eafa7"}}>Gefundene Buchmacher: {data.diagnostics.bookmakers.join(", ")||"keine"}</div>
       </div>}
     </div>}
-    {data?.picks?.map(p=><article key={p.id} style={{marginTop:10,padding:12,borderRadius:10,background:"#0b1317",border:"1px solid #294437"}}>
+    {data?.picks?.map(p=><article key={p.id} style={{marginTop:10,padding:12,borderRadius:10,background:"#0b1317",border:p.probability>=80?"1px solid #315b43":p.probability>=70?"1px solid #665b36":"1px solid #633d3d"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
         <div><div style={{fontSize:10,color:"#83d5a0",fontWeight:800}}>{p.marketLabel??"NBA-Markt"}</div><strong style={{fontSize:14}}>{p.player??p.team??p.selection}</strong><div style={{fontSize:11,color:"#9eafa7",marginTop:3}}>{p.homeTeam&&p.awayTeam?p.awayTeam+" @ "+p.homeTeam:p.team&&p.opponent?p.team+" · "+p.opponent:""}</div></div>
-        <strong style={{fontSize:18,color:"#83d5a0"}}>{fmt(p.probability)} %</strong>
+        <div style={{textAlign:"right"}}><strong style={{fontSize:18,color:p.probability>=80?"#83d5a0":p.probability>=70?"#e5c879":"#e59a9a"}}>{fmt(p.probability)} %</strong><div style={{fontSize:9,fontWeight:800,color:p.probability>=80?"#83d5a0":p.probability>=70?"#e5c879":"#e59a9a"}}>{p.probability>=80?"EMPFEHLUNG":p.probability>=70?"INTERESSANT":"RISIKANT"}</div></div>
       </div>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginTop:12}}>
         <div><div style={{fontSize:11,color:"#9eafa7"}}>{p.period==="FULL"?"Vollzeit":"Markt"} · {p.marketLabel}</div><strong style={{fontSize:18}}>{p.selection??p.side??""} {p.line!==null?fmt(p.line):""}</strong></div>
@@ -68,7 +68,7 @@ export default function HighConfidencePicks(){
       </div>
       {p.kind==="player"&&<div style={{fontSize:10,color:"#9eafa7",marginTop:8}}>Erwartete Minuten: {fmt(p.minutes??0)} · Quote und Linie laut Quotenfeed</div>}
     </article>)}
-    {data?.method&&<p style={{fontSize:10,lineHeight:1.5,color:"#899b92",marginTop:12}}>Modell: {data.method} Die {data?.threshold ?? 80} % sind eine unkalibrierte statistische Schätzung, keine Garantie. Bitte Trefferquote durch Backtesting prüfen.</p>}
+    {data?.method&&<p style={{fontSize:10,lineHeight:1.5,color:"#899b92",marginTop:12}}>Modell: {data.method} Ab 80 % = Empfehlung, 70–79,9 % = interessant, unter 70 % = riskant. Die Wahrscheinlichkeiten sind unkalibrierte statistische Schätzungen, keine Garantie. Bitte Trefferquote durch Backtesting prüfen.</p>}
     {data?.generatedAt&&<div style={{fontSize:9,color:"#71847a",marginTop:5}}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE")}</div>}
   </section>;
 }
