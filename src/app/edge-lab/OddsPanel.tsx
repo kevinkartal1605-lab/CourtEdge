@@ -39,7 +39,7 @@ export default function OddsPanel(){
  const props=useMemo(()=>rowsFrom(result?.props?.data),[result]);
  const gameOdds=useMemo(()=>gameOddsRows(result?.games?.data),[result]);
  const filtered=useMemo(()=>props.filter(p=>market==="all"||p.market_key===market).sort((a,b)=>(a.player??"").localeCompare(b.player??"")),[props,market]);
- const markets=Array.from(new Set(props.map(p=>p.market_key).filter(Boolean)));
+ const markets=Array.from(new Set(props.map(p=>p.market_key).filter((m): m is string => Boolean(m))));
  const card:React.CSSProperties={background:"#111b20",border:"1px solid #315443",borderRadius:14,padding:18,margin:"22px 0",color:"#eef4f1"};
  return <section style={card}>
   <div style={{color:"#83d5a0",fontSize:11,fontWeight:800,letterSpacing:2}}>LIVE QUOTEN · PARLAYAPI</div>
