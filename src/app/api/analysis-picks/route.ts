@@ -75,7 +75,7 @@ export async function GET() {
         const oddsValue=side==="OVER"?over:under;
         const chance=probability(player,row.line,side);
         if (chance===null || chance<85 || !oddsValue) continue;
-        picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:player.teamAbbreviation===forecasts.find(f=>f.playerProjections.some(p=>p.id===player.id))?.gameId?"":(row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA"),line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
+        picks.push({id:[row.event_id,row.player,row.line,side,book].join("|"),player:player.playerName,team:player.teamAbbreviation,opponent:row.away_team&&row.home_team?row.away_team+" @ "+row.home_team:"NBA",line:row.line,side,probability:chance,projection:Math.round((.4*player.seasonAverage+.6*mean(player.recentGames.slice(0,10).map(g=>g.points)))*10)/10,odds:oddsValue,bookmaker:book==="b365"?"bet365":book, sample:player.recentGames.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(player.recentGames.slice(0,10).map(g=>g.points))*10)/10,minutes:player.expectedMinutes,period:row.period??"FULL",ageSeconds:row.age_seconds??null});
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
