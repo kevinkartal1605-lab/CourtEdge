@@ -31,6 +31,29 @@ async function request(path: string) {
   };
 }
 
+function onlyBet365Points(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(onlyBet365Points).filter(Boolean);
+  if (!value || typeof value !== "object") return value;
+  const row = value as Record<string, unknown>;
+  if (Array.isArray(row.books)) {
+    const books = row.books.filter((book) => {
+      if (!book || typeof book !== "object") return false;
+      const b = book as Record<string, unknown>;
+      return String(b.bookmaker ?? b.key ?? b.title ?? "").toLowerCase() === "bet365";
+    });
+    return books.length ? { ...row, books } : null;
+  }
+  if (row.player || row.market_key) {
+    const book = String(row.bookmaker ?? row.bookmaker_title ?? "").toLowerCase();
+    return book === "bet365" && row.market_key === "player_points" ? row : null;
+  }
+  const copy: Record<string, unknown> = { ...row };
+  for (const key of ["data", "results", "rows", "props", "items"]) {
+    if (Array.isArray(row[key])) copy[key] = onlyBet365Points(row[key]);
+  }
+  return copy;
+}
+
 export async function GET() {
   if (!process.env.PARLAY_API_KEY) {
     return NextResponse.json({
@@ -40,25 +63,23 @@ export async function GET() {
   }
 
   try {
-    const [games, props] = await Promise.all([
-      request(`/sports/${SPORT}/odds?regions=eu&markets=h2h,spreads,totals&oddsFormat=decimal`),
-      request(`/sports/${SPORT}/props?markets=player_points,player_rebounds,player_assists,player_threes,player_pra,player_pts_rebs,player_pts_asts,player_rebs_asts&grouped=true&limit=5000&offset=0`),
-    ]);
+    const props = await request(`/sports/${SPORT}/props?markets=player_points&grouped=true&limit=5000&offset=0`);
+    props.data = onlyBet365Points(props.data);
 
     return NextResponse.json({
       configured: true,
-      region: "eu",
       sport: SPORT,
+      bookmaker: "bet365",
+      markets: ["player_points"],
       fetchedAt: new Date().toISOString(),
-      games,
       props,
-      disclaimer: "EU-Region ist keine Garantie für deutsche Zulassung oder persönliche Verfügbarkeit. Buchmacher und Aktualität müssen je Quelle geprüft werden.",
+      disclaimer: "Angezeigt werden ausschließlich bet365-Quoten für Spielerpunkte. Verfügbarkeit und Aktualität richten sich nach dem API-Feed.",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("CourtEdge odds fetch failed:", error);
+    console.error("CourtEdge bet365 player points fetch failed:", error);
     return NextResponse.json({
       configured: true,
-      error: error instanceof Error ? error.message : "Quoten konnten nicht geladen werden.",
+      error: error instanceof Error ? error.message : "Spielerpunkte-Quoten konnten nicht geladen werden.",
     }, { status: 502 });
   }
 }
