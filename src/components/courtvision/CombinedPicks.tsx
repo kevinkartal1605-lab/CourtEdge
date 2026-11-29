@@ -654,6 +654,8 @@ export default function CombinedPicks({
   const [stake, setStake] = useState("10");
   const [oddsInput, setOddsInput] = useState<Record<string, string>>({});
   const [handicapDrafts, setHandicapDrafts] = useState<Record<string, string>>({});
+  // Eigene Gesamtpunkte-Linien je Spiel (z. B. die Betano-Linie 228,5)
+  const [totalDrafts, setTotalDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!restoredPicks.length) return;
@@ -812,6 +814,42 @@ export default function CombinedPicks({
       if (teamProjections.length >= 2) {
         result.push(calculateTotalPick(teamProjections[0], teamProjections[1], forecast.gameId, gameLabel));
       }
+    });
+
+    // Manuelle Gesamtpunkte-Linien: Über und Unter werden als Auswahl angeboten.
+    relevantGames.forEach((game) => {
+      const rawTotal = totalDrafts[game.id] ?? "";
+      if (!rawTotal.trim()) return;
+      const line = Number(rawTotal.replace(",", "."));
+      if (!Number.isFinite(line) || line <= 0) return;
+      const forecast = forecasts.find((item) => item.gameId === game.id);
+      const teams = forecast?.teamPointsProjections ?? [];
+      const projected = teams.length >= 2
+        ? teams[0].projectedPoints + teams[1].projectedPoints
+        : forecast?.projectedTotalPoints ?? 0;
+      const history = teams.length >= 2
+        ? (teams[0].recentPoints ?? []).slice(0, 15)
+            .map((points, index) => points + (teams[1].recentPoints?.[index] ?? 0))
+            .filter((value) => value > 0)
+        : [];
+      (["OVER", "UNDER"] as const).forEach((direction) => {
+        const hits = history.filter((value) => direction === "OVER" ? value >= line : value <= line).length;
+        result.push({
+          id: `total-manual-${game.id}-${direction}-${line}`,
+          gameId: game.id,
+          gameLabel: `${game.awayTeam.abbreviation} vs. ${game.homeTeam.abbreviation}`,
+          type: "Gesamtpunkte",
+          market: "TOTAL",
+          name: "Spiel Gesamtpunkte",
+          value: projected,
+          line,
+          direction,
+          quality: history.length >= 12 ? "high" : history.length >= 7 ? "medium" : history.length >= 5 ? "low" : "unknown",
+          hitRate: history.length ? hits / history.length : undefined,
+          sampleSize: history.length,
+          recentValues: history,
+        });
+      });
     });
 
     // Manuelle Handicap-Linien werden nur erzeugt, wenn der Nutzer eine Linie eingibt.
@@ -974,7 +1012,7 @@ export default function CombinedPicks({
     });
 
     return Array.from(mergedPicks.values());
-  }, [games, relevantGames, forecasts, manualPicks, manualTeamPicks, restoredPicks, handicapDrafts]);
+  }, [games, relevantGames, forecasts, manualPicks, manualTeamPicks, restoredPicks, handicapDrafts, totalDrafts]);
 
   const filtered = useMemo(() => {
     return candidates.filter((pick) => {
@@ -1681,6 +1719,84 @@ export default function CombinedPicks({
           wird KEIN TIPP angezeigt.
         </p>
       </div>
+
+      <section style={styles.panel}>
+        <div style={styles.row}>
+          <div>
+            <span style={styles.eyebrow}>MANUELLE LINIEN</span>
+            <h3 style={{ margin: "6px 0" }}>Gesamtpunkte</h3>
+            <p style={styles.muted}>Trag die Linie von Betano ein (z. B. 228,5) und wähl Über oder Unter.</p>
+          </div>
+        </div>
+        <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+          {relevantGames.map((game) => {
+            const raw = totalDrafts[game.id] ?? "";
+            const line = Number(raw.replace(",", "."));
+            const valid = raw.trim() !== "" && Number.isFinite(line) && line > 0;
+            const forecast = forecasts.find((item) => item.gameId === game.id);
+            const teams = forecast?.teamPointsProjections ?? [];
+            const projected = teams.length >= 2 ? teams[0].projectedPoints + teams[1].projectedPoints : forecast?.projectedTotalPoints;
+            return (
+              <div key={`total-entry-${game.id}`} style={{ border: "1px solid #30413b", borderRadius: 10, padding: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+                  <strong style={{ fontSize: 13 }}>{game.awayTeam.abbreviation} vs. {game.homeTeam.abbreviation}</strong>
+                  {projected !== undefined && Number.isFinite(projected) && (
+                    <span style={{ fontSize: 11, color: "#aab8b1" }}>Prognose {projected.toFixed(1).replace(".", ",")}</span>
+                  )}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 9 }}>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="z. B. 228,5"
+                    value={raw}
+                    aria-label={`Gesamtpunkte-Linie ${game.awayTeam.abbreviation} vs. ${game.homeTeam.abbreviation}`}
+                    onChange={(event) => {
+                      const value = event.target.value.replace(/[^0-9,.]/g, "").replace(/([,.].*)[,.]/g, "$1");
+                      setTotalDrafts((current) => ({ ...current, [game.id]: value }));
+                    }}
+                    style={{ width: "100%", boxSizing: "border-box", border: "1px solid #344a42", borderRadius: 8, padding: "9px 8px", background: "#101b18", color: "#edf3f0" }}
+                  />
+                  {(["OVER", "UNDER"] as const).map((direction) => {
+                    const pickId = `total-manual-${game.id}-${direction}-${line}`;
+                    const otherId = `total-manual-${game.id}-${direction === "OVER" ? "UNDER" : "OVER"}-${line}`;
+                    const isSelected = valid && selected.includes(pickId);
+                    const candidate = valid ? candidates.find((pick) => pick.id === pickId) : undefined;
+                    const rate = candidate?.hitRate;
+                    return (
+                      <button
+                        key={direction}
+                        type="button"
+                        disabled={!valid}
+                        onClick={() => updateSelected((current) =>
+                          current.includes(pickId)
+                            ? current.filter((id) => id !== pickId)
+                            : [...current.filter((id) => id !== otherId), pickId]
+                        )}
+                        style={{
+                          ...styles.button,
+                          ...(isSelected ? styles.activeButton : {}),
+                          opacity: valid ? 1 : 0.45,
+                          display: "grid",
+                          gap: 2,
+                          padding: "6px 8px",
+                        }}
+                      >
+                        <span>{isSelected ? "✓ " : ""}{direction === "OVER" ? "Über" : "Unter"}</span>
+                        {rate !== undefined && (
+                          <span style={{ fontSize: 10, fontWeight: 600, color: rate >= 0.6 ? "#4fca83" : rate >= 0.45 ? "#f2a34b" : "#d65d5d" }}>
+                            {Math.round(rate * 100)} % in {candidate?.sampleSize}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <section style={styles.panel}>
         <div style={styles.row}>
