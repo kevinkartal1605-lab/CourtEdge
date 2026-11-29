@@ -84,10 +84,78 @@ function probability(projection: PlayerProjection, line: number, side: "OVER"|"U
   const p=side==="OVER"?1-cdf(z):cdf(z);
   return Math.round(p*1000)/10;
 }
+/* ANALYSE OHNE QUOTEN-ABO
+ * Wenn ParlayAPI nicht verfügbar ist (keine Credits / kein Key), rechnet das Lab
+ * mit den kostenlosen ESPN-Daten eigene, setzbare Linien:
+ * Spieler-Punktemarken (10+, 15+, …), Double-Double, Team-Punkte, Gesamtpunkte, Sieger.
+ */
+const MODEL_MIN=75;
+function halfLine(x:number){return Math.floor(x)+0.5;}
+function buildModelOnlyPicks(games:any[],forecasts:any[]){
+  const picks:any[]=[];
+  for (const forecast of forecasts) {
+    const game=games.find((g:any)=>g.id===forecast.gameId);
+    if (!game) continue;
+    const homeTeam=game.homeTeam.name, awayTeam=game.awayTeam.name;
+    const teamPoints=forecast.teamPointsProjections??[];
+    const home=teamPoints.find((t:any)=>norm(t.teamAbbreviation)===norm(game.homeTeam.abbreviation));
+    const away=teamPoints.find((t:any)=>norm(t.teamAbbreviation)===norm(game.awayTeam.abbreviation));
+    const base={homeTeam,awayTeam,odds:0,bookmaker:"Eigene Linie",period:"FULL"};
+
+    if (home && away) {
+      const margin=home.projectedPoints-away.projectedPoints;
+      const totalMean=home.projectedPoints+away.projectedPoints;
+      // Sieger
+      const homeChance=Math.round((1-cdf(-margin/13.5))*1000)/10;
+      const fav=homeChance>=50?{name:homeTeam,chance:homeChance}:{name:awayTeam,chance:Math.round((100-homeChance)*10)/10};
+      picks.push({...base,id:[game.id,"model","h2h",fav.name].join("|"),kind:"game",marketLabel:"Sieger",selection:fav.name,line:null,probability:fav.chance,projection:Math.round(Math.abs(margin)*10)/10});
+      // Gesamtpunkte: sichere Über-Linie (Alternative Gesamtpunkte)
+      let totalLine=halfLine(totalMean-0.85*17.5);
+      picks.push({...base,id:[game.id,"model","total",totalLine].join("|"),kind:"game",marketLabel:"Alternative Gesamtpunkte",selection:"Over",side:"OVER",line:totalLine,probability:probabilityFromMean(totalMean,totalLine,"OVER",17.5),projection:Math.round(totalMean*10)/10});
+      // Team-Punkte: sichere Über-Linie je Team
+      for (const [team,proj,opp] of [[game.homeTeam,home,awayTeam],[game.awayTeam,away,homeTeam]] as const) {
+        const line=halfLine(proj.projectedPoints-0.85*12.5);
+        picks.push({...base,id:[game.id,"model","team",team.abbreviation,line].join("|"),kind:"team",marketLabel:"Team-Punkte",selection:"OVER",side:"OVER",line,team:team.name,opponent:opp,probability:probabilityFromMean(proj.projectedPoints,line,"OVER",12.5),projection:proj.projectedPoints});
+      }
+    }
+
+    for (const player of forecast.playerProjections??[]) {
+      const status=player.injury?.status;
+      if (status==="OUT"||status==="DOUBTFUL"||status==="QUESTIONABLE"||status==="GTD") continue;
+      const recent=(player.recentGames??[]).slice(0,15);
+      if (recent.length<8 || (player.expectedMinutes??0)<22) continue;
+      const recent10=recent.slice(0,10).map((g:any)=>g.points);
+      const mu=.4*player.seasonAverage+.6*mean(recent10);
+      if (!Number.isFinite(mu) || mu<10) continue;
+      const playerBase={...base,kind:"player",player:player.playerName,team:player.teamAbbreviation,opponent:awayTeam+" @ "+homeTeam,sample:recent.length,seasonAverage:player.seasonAverage,recentAverage:Math.round(mean(recent10)*10)/10,minutes:player.expectedMinutes};
+      // Höchste Punktemarke (10+, 15+, 20+ …) mit genug Wahrscheinlichkeit – gibt's bei Betano als Spieler-Punkte.
+      let best:any=null;
+      for (const mark of [10,15,20,25,30,35,40]) {
+        const line=mark-0.5;
+        const chance=probability(player,line,"OVER");
+        if (chance!==null && chance>=MODEL_MIN) best={mark,line,chance};
+      }
+      if (best) picks.push({...playerBase,id:[game.id,"model","pts",player.id,best.line].join("|"),marketLabel:"Spieler-Punkte",selection:"OVER",side:"OVER",line:best.line,probability:best.chance,projection:Math.round(mu*10)/10});
+      // Double-Double aus den letzten Spielen
+      const dd=recent.filter((g:any)=>[g.points,g.rebounds,g.assists].filter((v:number)=>v>=10).length>=2).length/recent.length;
+      if (dd>=0.6) picks.push({...playerBase,id:[game.id,"model","dd",player.id].join("|"),marketLabel:"Double-Double",selection:"JA",line:null,probability:Math.round(dd*1000)/10,projection:Math.round(mu*10)/10});
+    }
+  }
+  return picks.filter(p=>p.probability>=60).sort((a,b)=>b.probability-a.probability);
+}
+
+function modelOnlyResponse(games:any[],players:any[],forecasts:any[],reason:string){
+  const picks=buildModelOnlyPicks(games,forecasts);
+  return NextResponse.json({
+    generatedAt:new Date().toISOString(),mode:"model",notice:reason,threshold:80,picks,bestCandidate:picks[0]??null,
+    diagnostics:{games:games.length,rosterPlayers:players.length,projections:forecasts.reduce((n:number,f:any)=>n+f.playerProjections.length,0),oddsRows:0,gameOddsEvents:0,gameMarkets:0,teamTotalRows:0,pointsMarketRows:0,allowedBookRows:0,matchedPlayers:0,rowsWithSample:0,rowsWithPrice:0,rowsAtOrAboveThreshold:picks.filter(p=>p.probability>=80).length,bookmakers:[]},
+    method:"Eigene Linien ohne Buchmacher-Quoten: Spieler-Punktemarken aus Saisonwert und letzten 10 Spielen (Normalverteilung, Streuung der letzten 15), Double-Double aus den letzten 15 Spielen, Team-/Gesamtpunkte und Sieger aus den Team-Punkteprognosen.",
+  },{headers:{"Cache-Control":"no-store"}});
+}
+
 export async function GET() {
   try {
     const key=process.env.PARLAY_API_KEY;
-    if (!key) return NextResponse.json({error:"PARLAY_API_KEY fehlt."},{status:503});
     const scheduled=(await getUpcomingGames()).filter(game=>game.status==="scheduled");
     // Nur den nächsten anstehenden NBA-Spieltag laden, nicht die komplette 7-Tage-Vorschau.
     const nextDate=scheduled
@@ -97,6 +165,9 @@ export async function GET() {
     const games=nextDate ? scheduled.filter(game=>game.date && new Date(game.date).toISOString().slice(0,10)===nextDate) : [];
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
+    if (!key) return modelOnlyResponse(games,players,forecasts,"Kein Quoten-Zugang eingerichtet – Analyse mit eigenen Linien.");
+    let parlayData:{propsResult:any;gameOddsResult:any;supportedPropBooks:string[];supportedGameBooks:string[]};
+    try {
     // Erst die offizielle Buchmacher-Registry lesen: unbekannte Keys verursachen bei /props HTTP 400.
     // Buchmacherliste ändert sich kaum: 6 Stunden zwischenspeichern
     const registry=(await parlayGet("https://parlay-api.com/v1/bookmakers",{withKey:false,ttlMs:6*60*60*1000})).data as any;
@@ -115,6 +186,16 @@ export async function GET() {
       supportedPropBooks.length?parlayGet("https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points,team_totals&bookmakers="+supportedPropBooks.join(",")+"&limit=10000&offset=0"):Promise.resolve(null),
       supportedGameBooks.length?parlayGet("https://parlay-api.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals,alternate_spreads,alternate_totals&bookmakers="+supportedGameBooks.join(",")+"&oddsFormat=american"):Promise.resolve(null),
     ]);
+    parlayData={propsResult,gameOddsResult,supportedPropBooks,supportedGameBooks};
+    } catch (parlayError) {
+      console.error("ParlayAPI nicht verfügbar, Lab nutzt eigene Linien:",parlayError);
+      const msg=String(parlayError instanceof Error?parlayError.message:parlayError);
+      const reason=/credit|kontingent|403/i.test(msg)
+        ?"ParlayAPI-Credits sind aufgebraucht – Analyse mit eigenen Linien. Quoten bitte bei Betano prüfen."
+        :"Quoten gerade nicht abrufbar – Analyse mit eigenen Linien.";
+      return modelOnlyResponse(games,players,forecasts,reason);
+    }
+    const {propsResult,gameOddsResult,supportedPropBooks,supportedGameBooks}=parlayData;
     const propsPayload:any=propsResult?.data??[];
     const gameOddsPayload:any=gameOddsResult?.data??[];
     const creditsRemaining=[propsResult?.remaining,gameOddsResult?.remaining].filter((x):x is string=>Boolean(x)).map(Number).filter(Number.isFinite);
