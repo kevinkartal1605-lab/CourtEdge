@@ -261,11 +261,10 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
     try {
       const cached = localStorage.getItem(CACHE_KEY);
       if (!cached) return;
+      // Letzte Quoten bleiben sichtbar, bis du neu lädst
       const parsed = JSON.parse(cached) as { savedAt: number; result: Result };
-      if (Date.now() - parsed.savedAt < CACHE_TTL) {
-        setResult(parsed.result);
-        setLastLoaded(new Date(parsed.savedAt).toLocaleTimeString("de-DE"));
-      }
+      setResult(parsed.result);
+      setLastLoaded(new Date(parsed.savedAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
     } catch { /* optional cache */ }
   }, []);
   const creditsLeft = result?.props?.remaining ?? result?.games?.remaining ?? null;
