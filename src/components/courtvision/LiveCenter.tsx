@@ -9,7 +9,7 @@ type SlipPick = Pick & { result?: string };
 type Slip = { id: string; createdAt: string; stake: number; status: string; picks: SlipPick[] };
 
 type LiveTeam = { abbreviation: string; name: string; logo?: string; score?: number; homeAway: "home" | "away" };
-type LiveGame = { id: string; state: "pre" | "in" | "post" | "unknown"; detail?: string; startTime?: string; teams: LiveTeam[] };
+export type LiveGame = { id: string; state: "pre" | "in" | "post" | "unknown"; detail?: string; startTime?: string; teams: LiveTeam[] };
 type LivePick = {
   pickId: string; gameId: string;
   status: "pre" | "running" | "hit" | "lost" | "won" | "void" | "unknown";
@@ -243,4 +243,28 @@ export default function LiveCenter({ slips, active }: Props) {
       </section>
     </div>
   );
+}
+
+/** Live-Spielstände für das Dashboard (ESPN, alle 30 Sek., nur im Vordergrund). */
+export function useLiveScoreboard(enabled = true) {
+  const [games, setGames] = useState<Record<string, LiveGame>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"picks":[]}', cache: "no-store" });
+        if (!response.ok) return;
+        const json = await response.json();
+        if (cancelled || !Array.isArray(json.games)) return;
+        setGames(Object.fromEntries((json.games as LiveGame[]).map((game) => [game.id, game])));
+      } catch { /* Live ist optional */ }
+    };
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, REFRESH_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [enabled]);
+  return games;
 }

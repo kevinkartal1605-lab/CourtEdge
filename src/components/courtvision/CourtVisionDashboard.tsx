@@ -37,7 +37,7 @@ import type {
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
 import BilanzPanel from "./BilanzPanel";
-import LiveCenter from "./LiveCenter";
+import LiveCenter, { useLiveScoreboard } from "./LiveCenter";
 import OddsPanel from "@/app/edge-lab/OddsPanel";
 
 type View = "overview" | "live" | "combined" | "statistics" | "players" | "slips";
@@ -294,6 +294,7 @@ function MatchupStrip({
   selectedGameId: string;
   onSelect: (id: string) => void;
 }) {
+  const live = useLiveScoreboard(games.length > 0);
   if (games.length === 0) return null;
 
   return (
@@ -311,6 +312,12 @@ function MatchupStrip({
       <div className={styles.matchupStrip}>
         {games.map((game) => {
           const active = game.id === selectedGameId;
+          const liveGame = live[game.id];
+          const isLive = liveGame?.state === "in";
+          const isFinal = liveGame?.state === "post";
+          const awayScore = liveGame?.teams.find((t) => t.abbreviation === game.awayTeam.abbreviation.toUpperCase() || t.homeAway === "away")?.score;
+          const homeScore = liveGame?.teams.find((t) => t.abbreviation === game.homeTeam.abbreviation.toUpperCase() || t.homeAway === "home")?.score;
+          const showScore = (isLive || isFinal) && awayScore !== undefined && homeScore !== undefined;
 
           return (
             <button
@@ -337,7 +344,15 @@ function MatchupStrip({
                 {game.awayTeam.abbreviation}
               </span>
 
-              <span className={styles.tileVs}>VS</span>
+              {showScore ? (
+                <span className={styles.tileVs} style={{ fontSize: 17, fontWeight: 900, color: "inherit", letterSpacing: 0.5 }}>
+                  <span style={{ opacity: (awayScore as number) >= (homeScore as number) ? 1 : 0.55 }}>{awayScore}</span>
+                  <span style={{ opacity: 0.5, margin: "0 4px" }}>:</span>
+                  <span style={{ opacity: (homeScore as number) >= (awayScore as number) ? 1 : 0.55 }}>{homeScore}</span>
+                </span>
+              ) : (
+                <span className={styles.tileVs}>VS</span>
+              )}
 
               <span
                 className={styles.tileTeam}
@@ -378,8 +393,12 @@ function MatchupStrip({
                 {formatGameDateTime(game.date)}
               </span>
 
-              <span className={styles.tileStatus}>
-                {game.status === "live"
+              <span className={styles.tileStatus} style={isLive ? { color: "#ff6b6b", fontWeight: 800 } : undefined}>
+                {isLive
+                  ? `● LIVE · ${liveGame?.detail ?? ""}`
+                  : isFinal
+                    ? "BEENDET"
+                    : game.status === "live"
                   ? "LIVE"
                   : game.status === "completed"
                     ? "BEENDET"
