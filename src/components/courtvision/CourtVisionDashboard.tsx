@@ -21,6 +21,7 @@ import {
   UserRound,
   Undo2,
   BrainCircuit,
+  Radio,
 } from "lucide-react";
 
 import type {
@@ -36,12 +37,14 @@ import type {
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
 import BilanzPanel from "./BilanzPanel";
+import LiveCenter from "./LiveCenter";
 import OddsPanel from "@/app/edge-lab/OddsPanel";
 
-type View = "overview" | "combined" | "statistics" | "players" | "slips";
+type View = "overview" | "live" | "combined" | "statistics" | "players" | "slips";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+  { id: "live", label: "Live", icon: Radio },
   { id: "players", label: "Spieler", icon: Users },
   { id: "statistics", label: "Teams", icon: BarChart3 },
   { id: "combined", label: "Kombis", icon: Layers3 },
@@ -2294,6 +2297,12 @@ export default function CourtVisionDashboard({
                 <EmptyState title="Noch keine Teamstatistiken" description="Die Teamdaten konnten aktuell nicht geladen werden. Bitte später erneut versuchen." />
               )}
           </section>
+          {activeView === "live" && (
+            <section className={styles.fullView}>
+              <LiveCenter slips={savedSlips} active={activeView === "live"} />
+            </section>
+          )}
+
           {activeView === "slips" && (
             <section className={`${styles.fullView} ${styles.slipsView}`}>
               {evaluationSlip ? (

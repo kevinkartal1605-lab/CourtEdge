@@ -1,0 +1,106 @@
+// ESPN-Spieldaten (Spielstand, Status, Boxscore) – genutzt von Abrechnung und Live-Ansicht.
+export const ESPN_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
+
+export type PlayerBox = { playerId: string; playerName?: string; stats: Record<string, number>; didNotPlay: boolean };
+export type GameResult = {
+  gameId: string; state: "pre" | "in" | "post" | "unknown";
+  completed: boolean; cancelled: boolean; postponed: boolean;
+  teamScores: Record<string, number>; gameTotal?: number;
+  players: PlayerBox[];
+  /** z. B. "Q3 5:21", "Halftime", "Final" oder Anwurfzeit */
+  detail?: string;
+  startTime?: string;
+  teams?: LiveTeam[];
+};
+export type LiveTeam = { abbreviation: string; name: string; logo?: string; score?: number; homeAway: "home" | "away" };
+
+export function asArray(value: unknown): any[] { return Array.isArray(value) ? value : []; }
+export function norm(value: unknown): string { return String(value ?? "").toLowerCase().replace(/[^a-z]/g, ""); }
+export function statNumber(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+export async function getGame(gameId: string): Promise<GameResult> {
+  const response = await fetch(`${ESPN_API}/summary?event=${encodeURIComponent(gameId)}`, {
+    headers: { accept: "application/json" }, cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`ESPN ${response.status} für Spiel ${gameId}`);
+  const data: any = await response.json();
+  const competition = data?.header?.competitions?.[0] ?? data?.gamepackageJSON?.header?.competitions?.[0];
+  const status = competition?.status ?? data?.header?.competitions?.[0]?.status;
+  const stateText = String(status?.type?.state ?? "unknown").toLowerCase();
+  const completed = Boolean(status?.type?.completed) || stateText === "post";
+  const statusName = norm(status?.type?.name ?? status?.type?.description);
+  const cancelled = statusName.includes("cancel");
+  const postponed = statusName.includes("postpon");
+  const teamScores: Record<string, number> = {};
+  const teams: LiveTeam[] = [];
+  for (const competitor of asArray(competition?.competitors)) {
+    const abbreviation = String(competitor?.team?.abbreviation ?? "").toUpperCase();
+    const score = statNumber(competitor?.score);
+    if (abbreviation && score !== undefined) teamScores[abbreviation] = score;
+    if (abbreviation) teams.push({
+      abbreviation,
+      name: String(competitor?.team?.displayName ?? competitor?.team?.name ?? abbreviation),
+      logo: competitor?.team?.logos?.[0]?.href ?? competitor?.team?.logo,
+      score,
+      homeAway: competitor?.homeAway === "home" ? "home" : "away",
+    });
+  }
+
+  const players: PlayerBox[] = [];
+  for (const teamBlock of asArray(data?.boxscore?.players)) {
+    for (const category of asArray(teamBlock?.statistics)) {
+      const labels = asArray(category?.labels).map((v) => norm(v));
+      for (const athlete of asArray(category?.athletes)) {
+        const playerId = String(athlete?.athlete?.id ?? athlete?.id ?? "");
+        const playerName = String(athlete?.athlete?.displayName ?? athlete?.athlete?.fullName ?? athlete?.displayName ?? athlete?.fullName ?? "");
+        if (!playerId && !playerName) continue;
+        const values = asArray(athlete?.stats);
+        const stats: Record<string, number> = {};
+        // VOID nur bei einem ausdrücklichen ESPN-DNP-Status setzen.
+        // Fehlende/fehlerhaft zugeordnete Minutenwerte sind kein Beweis für DNP.
+        const statusText = norm(athlete?.status?.type?.name ?? athlete?.status?.type?.description ?? athlete?.status?.name ?? athlete?.status);
+        const didNotPlay = Boolean(
+          athlete?.didNotPlay === true ||
+          athlete?.played === false ||
+          statusText.includes("didnotplay") ||
+          statusText.includes("notplayed") ||
+          statusText.includes("inactive")
+        );
+        const aliases: Record<string, string[]> = {
+          PTS: ["pts", "points"], REB: ["reb", "rebounds"], AST: ["ast", "assists"],
+          BLK: ["blk", "blocks"], STL: ["stl", "steals"],
+        };
+        for (const [key, names] of Object.entries(aliases)) {
+          const index = labels.findIndex((label) => names.includes(label));
+          const value = index >= 0 ? statNumber(values[index]) : undefined;
+          if (value !== undefined) stats[key] = value;
+        }
+        const existing = players.find((item) => playerId && item.playerId === playerId);
+        if (existing) {
+          Object.assign(existing.stats, stats);
+          const hasRecordedProduction = Object.values(existing.stats).some((value) => value > 0);
+          existing.didNotPlay = hasRecordedProduction ? false : existing.didNotPlay || didNotPlay;
+        } else {
+          players.push({
+            playerId,
+            playerName,
+            stats,
+            didNotPlay: didNotPlay && !Object.values(stats).some((value) => value > 0),
+          });
+        }
+      }
+    }
+  }
+  const gameTotal = Object.values(teamScores).length >= 2
+    ? Object.values(teamScores).reduce((sum, value) => sum + value, 0) : undefined;
+  return {
+    gameId, state: stateText === "pre" || stateText === "in" || stateText === "post" ? stateText : "unknown",
+    completed, cancelled, postponed, teamScores, gameTotal, players,
+    detail: status?.type?.shortDetail ?? status?.type?.detail,
+    startTime: competition?.date,
+    teams,
+  };
+}
