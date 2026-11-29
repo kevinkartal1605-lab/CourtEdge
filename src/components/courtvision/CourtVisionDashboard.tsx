@@ -1023,9 +1023,12 @@ function PlayerCenter({
   players,
   projections,
   onAddToSlip,
+  focus,
 }: {
   players: PlayerSeasonStat[];
   projections: PlayerProjection[];
+  /** Von außen gewünschtes Spielerprofil (z. B. Klick auf einen Namen im Schein) */
+  focus?: { id?: string; name: string; key: number } | null;
   onAddToSlip: (playerId: string, market: "points" | "rebounds" | "assists" | "double-double" | "triple-double", direction: "OVER" | "UNDER", line: number, venue: "all" | "home" | "away") => void;
 }) {
   const [search, setSearch] = useState("");
@@ -1086,6 +1089,21 @@ function PlayerCenter({
   }, [playerEntries, search, team]);
 
   const selected = playerEntries.find((player) => player.id === selectedPlayer);
+
+  // Profil öffnen, wenn ein Name in den Picks angetippt wurde: erst per ID, sonst per Name
+  useEffect(() => {
+    if (!focus) return;
+    const simple = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+    const byId = focus.id ? playerEntries.find((player) => player.id === focus.id) : undefined;
+    const byName = byId ?? playerEntries.find((player) => simple(player.name) === simple(focus.name));
+    if (byName) {
+      setSelectedPlayer(byName.id);
+    } else {
+      setSelectedPlayer(null);
+      setSearch(focus.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.key]);
 
   if (selected) {
     return (
@@ -1810,6 +1828,7 @@ export default function CourtVisionDashboard({
   data: DashboardData;
 }) {
   const [activeView, setActiveView] = useState<View>("overview");
+  const [playerFocus, setPlayerFocus] = useState<{ id?: string; name: string; key: number } | null>(null);
   const [selectedGameId, setSelectedGameId] = useState("");
   const [slipSelectedIds, setSlipSelectedIds] = useState<string[]>([]);
   const [manualSlipPicks, setManualSlipPicks] = useState<Array<{ id: string; gameId: string; playerId: string; playerName: string; market: "PTS" | "REB" | "AST" | "DD" | "TD"; direction: "OVER" | "UNDER"; line: number; venue?: "all" | "home" | "away" }>>([]);
@@ -2196,6 +2215,7 @@ export default function CourtVisionDashboard({
               players={playerStats}
               projections={allProjections}
               onAddToSlip={addPlayerPickToSlip}
+              focus={playerFocus}
             />
           </div>
 
@@ -2236,6 +2256,11 @@ export default function CourtVisionDashboard({
                 manualTeamPicks={manualTeamSlipPicks}
                 manualOdds={manualOdds}
                 restoredPicks={restoredSlipPicks}
+                onOpenPlayer={(player) => {
+                  setPlayerFocus({ ...player, key: Date.now() });
+                  setActiveView("players");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
                 onManualOddsChange={(id, odds) => setManualOdds((current) => {
                   const next = { ...current };
                   if (odds === undefined) delete next[id]; else next[id] = odds;

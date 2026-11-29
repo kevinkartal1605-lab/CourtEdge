@@ -89,6 +89,8 @@ type Props = {
   onManualOddsChange?: (id: string, odds: number | undefined) => void;
   restoredPicks?: Pick[];
   onSaveSlip?: (picks: Pick[], stake: number) => void;
+  /** Öffnet das Spielerprofil im Player Center */
+  onOpenPlayer?: (player: { id?: string; name: string }) => void;
 };
 
 const MIN_HIT_RATE = 0.65;
@@ -611,7 +613,25 @@ export default function CombinedPicks({
   onManualOddsChange,
   restoredPicks = [],
   onSaveSlip,
+  onOpenPlayer,
 }: Props) {
+  // Spielername als Link zum Profil (nur für Spieler-Tipps)
+  const playerName = (pick: Pick, fontSize: number) =>
+    pick.type === "Spieler" && onOpenPlayer ? (
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenPlayer({ id: pick.playerId, name: pick.name });
+        }}
+        title={`Spielerprofil von ${pick.name} öffnen`}
+        style={{ all: "unset", cursor: "pointer", fontSize, fontWeight: 800, textDecoration: "underline", textDecorationColor: "rgba(237,243,240,.35)", textUnderlineOffset: 3 }}
+      >
+        {pick.name}
+      </button>
+    ) : (
+      <strong style={{ fontSize }}>{pick.name}</strong>
+    );
   const [localSelected, setLocalSelected] = useState<string[]>([]);
   const selected = selectedIds ?? localSelected;
 
@@ -1205,7 +1225,7 @@ export default function CombinedPicks({
                         <div style={{ color: "#91a99d", fontSize: 10, fontWeight: 800, letterSpacing: 1 }}>
                           TIPP {index + 1} · {pick.type.toUpperCase()}
                         </div>
-                        <strong style={{ fontSize: 16 }}>{pick.name}</strong>
+                        {playerName(pick, 16)}
                         <div style={styles.muted}>
                           {pick.market ?? "MARKT"} · {pick.gameLabel}
                         </div>
@@ -1396,9 +1416,7 @@ export default function CombinedPicks({
                 }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <strong style={{ fontSize: 14 }}>
-                    {pick.name}
-                  </strong>
+                  {playerName(pick, 14)}
 
                   <div style={styles.muted}>
                     {pick.type}{pick.marketLabel ? ` · ${pick.marketLabel}` : pick.market ? ` · ${pick.market}` : ""} · {pick.gameLabel}
@@ -1785,9 +1803,7 @@ export default function CombinedPicks({
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: 13 }}>
-                    {pick.name}
-                  </strong>
+                  {playerName(pick, 13)}
 
                   <div style={styles.muted}>
                     {pick.type}{pick.market ? ` · ${pick.market}` : ""} · {pick.gameLabel}
