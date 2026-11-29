@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parlayErrorMessage } from "@/lib/parlay-errors";
+import { parlayCacheMinutes, parlayGet } from "@/lib/parlay-client";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -8,30 +8,22 @@ const BASE = "https://parlay-api.com/v1";
 const SPORT = "basketball_nba";
 
 async function request(path: string) {
-  const key = process.env.PARLAY_API_KEY;
-  if (!key) throw new Error("PARLAY_API_KEY_MISSING");
-  const response = await fetch(`${BASE}${path}`, {
-    headers: { "X-API-Key": key, Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body = await response.text();
-  if (!response.ok) {
-    console.error(`ParlayAPI HTTP ${response.status}: ${body.slice(0, 300)}`);
-    throw new Error(parlayErrorMessage(response.status, body));
-  }
+  // Zwischengespeichert in parlayGet: innerhalb des Zeitfensters keine neuen Credits
+  const result = await parlayGet(`${BASE}${path}`);
+  const h = result.headers;
   return {
-    data: body ? JSON.parse(body) : [],
-    credits: response.headers.get("x-credits-cost"),
-    remaining: response.headers.get("x-credits-remaining"),
-    updated: response.headers.get("date"),
-    completeness: response.headers.get("x-result-completeness"),
-    asOf: response.headers.get("x-data-as-of"),
-    nextOffset: response.headers.get("x-next-offset"),
-    hasMore: response.headers.get("x-result-has-more"),
-    truncated: response.headers.get("x-result-truncated"),
-    degraded: response.headers.get("x-result-degraded"),
-    marketsServed: response.headers.get("x-markets-served"),
-    marketsUnservable: response.headers.get("x-markets-unservable"),
+    data: result.data,
+    credits: result.credits,
+    remaining: result.remaining,
+    updated: result.fetchedAt,
+    completeness: h.get("x-result-completeness"),
+    asOf: h.get("x-data-as-of"),
+    nextOffset: h.get("x-next-offset"),
+    hasMore: h.get("x-result-has-more"),
+    truncated: h.get("x-result-truncated"),
+    degraded: h.get("x-result-degraded"),
+    marketsServed: h.get("x-markets-served"),
+    marketsUnservable: h.get("x-markets-unservable"),
   };
 }
 
@@ -55,6 +47,7 @@ export async function GET() {
       propBookmakers: ["bet365"],
       sport: SPORT,
       fetchedAt: new Date().toISOString(),
+      cacheMinutes: parlayCacheMinutes(),
       games,
       props,
       disclaimer: "Es werden ausschließlich tatsächlich vom Feed gelieferte Quoten angezeigt. Nicht verfügbare Märkte oder Buchmacher werden nicht ergänzt oder geschätzt. Die EU-Region garantiert keine deutsche Zulassung oder persönliche Verfügbarkeit.",

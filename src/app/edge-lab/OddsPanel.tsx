@@ -58,7 +58,8 @@ type Props = {
 };
 
 const CACHE_KEY = "courtedge-eu-all-markets-odds-v3";
-const CACHE_TTL = 45_000;
+// Quoten kosten ParlayAPI-Credits: 20 Minuten auf dem Gerät merken (der Server cacht zusätzlich)
+const CACHE_TTL = 20 * 60_000;
 
 const marketLabels: Record<string, string> = {
   h2h: "Moneyline",
@@ -231,7 +232,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
   const loadOdds = useCallback(async (force = false) => {
     if (!force) {
       try {
-        const cached = sessionStorage.getItem(CACHE_KEY);
+        const cached = localStorage.getItem(CACHE_KEY);
         if (cached) {
           const parsed = JSON.parse(cached) as { savedAt: number; result: Result };
           if (Date.now() - parsed.savedAt < CACHE_TTL) {
@@ -240,7 +241,7 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
             return;
           }
         }
-      } catch { sessionStorage.removeItem(CACHE_KEY); }
+      } catch { localStorage.removeItem(CACHE_KEY); }
     }
     setLoading(true);
     try {
@@ -249,13 +250,25 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
       setResult(data);
       const now = Date.now();
       setLastLoaded(new Date(now).toLocaleTimeString("de-DE"));
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: now, result: data })); } catch { /* optional cache */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: now, result: data })); } catch { /* optional cache */ }
     } catch {
       setResult({ error: "Verbindung zur Quoten-API fehlgeschlagen." });
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void loadOdds(false); }, [loadOdds]);
+  // Beim Öffnen nur gespeicherte Quoten zeigen, keine neue Abfrage
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (!cached) return;
+      const parsed = JSON.parse(cached) as { savedAt: number; result: Result };
+      if (Date.now() - parsed.savedAt < CACHE_TTL) {
+        setResult(parsed.result);
+        setLastLoaded(new Date(parsed.savedAt).toLocaleTimeString("de-DE"));
+      }
+    } catch { /* optional cache */ }
+  }, []);
+  const creditsLeft = result?.props?.remaining ?? result?.games?.remaining ?? null;
 
   const gameOdds = useMemo(
     () => flattenGameOdds(result?.games?.data).filter((row) => isAllowedBookmaker(row.bookmaker)),
@@ -348,10 +361,10 @@ export default function OddsPanel({ selectedIds, onAddPick }: Props) {
         <div>
           <div style={{ color: "#83d5a0", fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>LIVE QUOTEN · EU-BOOKMAKER</div>
           <h2 style={{ margin: "4px 0", fontSize: 19 }}>Alle NBA-Märkte</h2>
-          <div style={small}>{lastLoaded ? `Zuletzt geladen: ${lastLoaded}` : "Lade aktuelle Quoten …"}</div>
+          <div style={small}>{lastLoaded ? `Zuletzt geladen: ${lastLoaded}${creditsLeft ? ` · noch ${creditsLeft} ParlayAPI-Credits` : ""}` : loading ? "Lade aktuelle Quoten …" : "Quoten werden nur auf Knopfdruck geladen, das spart Credits."}</div>
         </div>
         <button onClick={() => void loadOdds(true)} disabled={loading} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#83d5a0", color: "#07110c", border: 0, borderRadius: 8, padding: "8px 11px", fontWeight: 800, cursor: loading ? "wait" : "pointer" }}>
-          <RefreshCw size={14} />{loading ? "Lädt …" : "Aktualisieren"}
+          <RefreshCw size={14} />{loading ? "Lädt …" : result ? "Aktualisieren" : "Quoten laden"}
         </button>
       </div>
       {loading && !result && <p style={{ color: "#a8b6b0", fontSize: 12 }}>Spiel-, Team- und Spielerquoten werden geladen …</p>}

@@ -8,15 +8,18 @@ type Pick = {
   probability:number; projection:number; odds:number; bookmaker:string; sample?:number;
   seasonAverage?:number; recentAverage?:number; minutes?:number; period:string; ageSeconds?:number|null;
 };
-type Payload={generatedAt?:string;threshold?:number;picks?:Pick[];bestCandidate?:Pick|null;method?:string;error?:string;diagnostics?:{games:number;rosterPlayers:number;projections:number;oddsRows:number;gameOddsEvents:number;gameMarkets:number;teamTotalRows:number;pointsMarketRows:number;allowedBookRows:number;matchedPlayers:number;rowsWithSample:number;rowsWithPrice:number;rowsAtOrAboveThreshold:number;bookmakers:string[]}};
+type Payload={generatedAt?:string;cacheMinutes?:number;creditsRemaining?:number|null;threshold?:number;picks?:Pick[];bestCandidate?:Pick|null;method?:string;error?:string;diagnostics?:{games:number;rosterPlayers:number;projections:number;oddsRows:number;gameOddsEvents:number;gameMarkets:number;teamTotalRows:number;pointsMarketRows:number;allowedBookRows:number;matchedPlayers:number;rowsWithSample:number;rowsWithPrice:number;rowsAtOrAboveThreshold:number;bookmakers:string[]}};
 
 const fmt=(n:number)=>n.toLocaleString("de-DE",{maximumFractionDigits:1});
 const oddsFmt=(n:number)=>n.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
 const PENDING_KEY = "courtedge-pending-slip-picks-v1";
+// Analyse kostet ParlayAPI-Credits: Ergebnis 20 Minuten auf dem Gerät merken
+const RESULT_KEY = "courtedge-analysis-result-v1";
+const RESULT_TTL = 20 * 60_000;
 
 export default function HighConfidencePicks(){
   const [data,setData]=useState<Payload|null>(null);
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [addedIds,setAddedIds]=useState<string[]>([]);
   async function load(){
@@ -26,10 +29,19 @@ export default function HighConfidencePicks(){
       const json=await response.json();
       if(!response.ok)throw new Error(json.error??"Analyse konnte nicht geladen werden.");
       setData(json);
+      try{window.localStorage.setItem(RESULT_KEY,JSON.stringify({savedAt:Date.now(),data:json}));}catch{}
     }catch(e){setError(e instanceof DOMException && e.name==="TimeoutError" ? "Die Analyse dauert zu lange. Bitte erneut versuchen." : e instanceof Error?e.message:"Analyse fehlgeschlagen.");}
     finally{setLoading(false);}
   }
-  useEffect(()=>{void load();},[]);
+  // Beim Öffnen nur die letzte Analyse zeigen, keine neue Abfrage
+  useEffect(()=>{
+    try{
+      const raw=window.localStorage.getItem(RESULT_KEY);
+      if(!raw)return;
+      const parsed=JSON.parse(raw) as {savedAt:number;data:Payload};
+      if(Date.now()-parsed.savedAt<RESULT_TTL)setData(parsed.data);
+    }catch{}
+  },[]);
   function addToSlip(p: Pick) {
     try {
       const raw = window.localStorage.getItem(PENDING_KEY);
@@ -67,8 +79,9 @@ export default function HighConfidencePicks(){
   return <section style={{margin:"14px 0",padding:14,background:"#101a1e",border:"1px solid #315443",borderRadius:13,color:"#eef4f1"}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
       <div><div style={{color:"#83d5a0",fontSize:10,fontWeight:800,letterSpacing:1.3}}>COURTEDGE · EIGENSTÄNDIGE MODELLANALYSE</div><h2 style={{fontSize:21,margin:"5px 0"}}>Alle analysierten Tipps</h2><div style={{fontSize:11,color:"#9eafa7"}}>Sieger · Handicap · Gesamtpunkte · Team-Punkte · Spieler-Punkte · Bet365 & betano</div></div>
-      <button onClick={()=>void load()} disabled={loading} style={{border:0,borderRadius:8,padding:"9px 12px",background:"#83d5a0",color:"#07110c",fontWeight:800}}>{loading?"Analysiert …":"Neu analysieren"}</button>
+      <button onClick={()=>void load()} disabled={loading} style={{border:0,borderRadius:8,padding:"9px 12px",background:"#83d5a0",color:"#07110c",fontWeight:800}}>{loading?"Analysiert …":data?"Neu analysieren":"Analyse starten"}</button>
     </div>
+    {!loading&&!data&&!error&&<p style={{fontSize:12,color:"#aab8b0"}}>Die Analyse startet nur auf Knopfdruck, weil jede Abfrage ParlayAPI-Credits kostet. Ergebnisse bleiben 20 Minuten gespeichert.</p>}
     {loading&&!data&&<p style={{fontSize:12,color:"#aab8b0"}}>Spiele, Spielerwerte und verfügbare Punkte-Linien werden analysiert …</p>}
     {error&&<p style={{fontSize:12,color:"#e6c98a"}}>{error}</p>}
     {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>
@@ -106,6 +119,6 @@ export default function HighConfidencePicks(){
       {p.kind==="player"&&<div style={{fontSize:10,color:"#9eafa7",marginTop:8}}>Erwartete Minuten: {fmt(p.minutes??0)} · Quote und Linie laut Quotenfeed</div>}
     </article>)}
     {data?.method&&<p style={{fontSize:10,lineHeight:1.5,color:"#899b92",marginTop:12}}>Modell: {data.method} Ab 80 % = Empfehlung, 70–79,9 % = interessant, unter 70 % = riskant. Die Wahrscheinlichkeiten sind unkalibrierte statistische Schätzungen, keine Garantie. Bitte Trefferquote durch Backtesting prüfen.</p>}
-    {data?.generatedAt&&<div style={{fontSize:9,color:"#71847a",marginTop:5}}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE")}</div>}
+    {data?.generatedAt&&<div style={{fontSize:9,color:"#71847a",marginTop:5}}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE")}{typeof data.creditsRemaining==="number"?` · noch ${data.creditsRemaining} ParlayAPI-Credits`:""}{data.cacheMinutes?` · Quoten bis zu ${data.cacheMinutes} Min. zwischengespeichert`:""}</div>}
   </section>;
 }
