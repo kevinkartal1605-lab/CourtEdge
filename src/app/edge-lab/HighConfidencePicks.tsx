@@ -38,7 +38,7 @@ export default function HighConfidencePicks(){
         setAddedIds((current) => current.includes(p.id) ? current : [...current, p.id]);
         return;
       }
-      const gameLabel = p.homeTeam && p.awayTeam ? `${p.awayTeam} @ ${p.homeTeam}` : p.team ?? p.opponent ?? "NBA";
+      const gameLabel = p.homeTeam && p.awayTeam ? `${p.awayTeam} @ ${p.homeTeam}` : p.team && p.opponent ? `${p.team} vs. ${p.opponent}` : p.team ?? p.opponent ?? "NBA";
       const market = p.marketLabel === "Sieger" ? "WINNER"
         : p.marketLabel?.toLowerCase().includes("handicap") ? "HANDICAP"
         : p.marketLabel === "Gesamtpunkte" || p.marketLabel === "Alternative Gesamtpunkte" ? "TOTAL"
@@ -53,7 +53,8 @@ export default function HighConfidencePicks(){
         name: p.player ?? p.team ?? p.selection ?? "NBA-Tipp",
         value: p.projection ?? 0, line: p.line ?? 0, direction,
         quality: p.probability >= 80 ? "high" : p.probability >= 70 ? "medium" : "low",
-        hitRate: p.probability / 100, odds: p.odds, bookmaker: p.bookmaker,
+        // Modellwahrscheinlichkeit ist keine historische Trefferquote; die echte Quote berechnet der Schein aus den letzten Spielen
+        odds: p.odds, bookmaker: p.bookmaker,
         probability: p.probability, selection: p.selection, period: p.period ?? "FULL",
       });
       window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
