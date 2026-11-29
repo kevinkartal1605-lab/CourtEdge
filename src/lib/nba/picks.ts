@@ -648,5 +648,5 @@ export function describePick(pick: Pick): string {
   const market = MARKET_LABELS[pick.market ?? ""] ?? (pick.type === "Gesamtpunkte" ? "Gesamtpunkte" : "Punkte");
   const dir = pick.direction === "UNDER" ? "Unter" : "Über";
   const subject = pick.type === "Gesamtpunkte" ? pick.gameLabel : pick.name;
-  return `${subject} ${dir} ${pick.line.toFixed(1)} ${market}`;
+  return `${subject} ${dir} ${pick.line.toFixed(1).replace(".", ",")} ${market}`;
 }
