@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parlayErrorMessage } from "@/lib/parlay-errors";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,7 +15,10 @@ async function request(path: string) {
     cache: "no-store",
   });
   const body = await response.text();
-  if (!response.ok) throw new Error(`PARLAY_API_${response.status}: ${body.slice(0, 300)}`);
+  if (!response.ok) {
+    console.error(`ParlayAPI HTTP ${response.status}: ${body.slice(0, 300)}`);
+    throw new Error(parlayErrorMessage(response.status, body));
+  }
   return {
     data: body ? JSON.parse(body) : [],
     credits: response.headers.get("x-credits-cost"),

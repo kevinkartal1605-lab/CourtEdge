@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parlayErrorMessage } from "@/lib/parlay-errors";
 import { getUpcomingGames, getPlayerSeasonStats, getGameForecasts } from "@/lib/nba/provider";
 import type { PlayerProjection } from "@/lib/nba/types";
 
@@ -98,7 +99,7 @@ export async function GET() {
     const forecasts=await getGameForecasts(games,players);
     // Erst die offizielle Buchmacher-Registry lesen: unbekannte Keys verursachen bei /props HTTP 400.
     const registryResponse=await fetch("https://parlay-api.com/v1/bookmakers",{headers:{Accept:"application/json"},cache:"no-store"});
-    if (!registryResponse.ok) throw new Error("ParlayAPI-Buchmacherliste meldet HTTP "+registryResponse.status);
+    if (!registryResponse.ok) throw new Error(parlayErrorMessage(registryResponse.status,await registryResponse.text().catch(()=>"")));
     const registry=await registryResponse.json();
     const registryRows=Array.isArray(registry)?registry:Array.isArray(registry?.data)?registry.data:[];
     const requestedBooks=["bet365","betano"];
@@ -123,7 +124,8 @@ export async function GET() {
     const failed=responses.find(r=>!r.ok);
     if (failed) {
       const errorBody=await failed.text();
-      throw new Error("ParlayAPI NBA-Märkte HTTP "+failed.status+": "+errorBody.slice(0,500));
+      console.error("ParlayAPI NBA-Märkte HTTP "+failed.status+": "+errorBody.slice(0,300));
+      throw new Error(parlayErrorMessage(failed.status,errorBody));
     }
     const payloads=await Promise.all(responses.map(r=>r.json()));
     let payloadIndex=0;
