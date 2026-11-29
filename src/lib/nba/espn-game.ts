@@ -1,7 +1,7 @@
 // ESPN-Spieldaten (Spielstand, Status, Boxscore) – genutzt von Abrechnung und Live-Ansicht.
 export const ESPN_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 
-export type PlayerBox = { playerId: string; playerName?: string; stats: Record<string, number>; didNotPlay: boolean };
+export type PlayerBox = { playerId: string; playerName?: string; stats: Record<string, number>; didNotPlay: boolean; teamAbbreviation?: string; starter?: boolean };
 export type GameResult = {
   gameId: string; state: "pre" | "in" | "post" | "unknown";
   completed: boolean; cancelled: boolean; postponed: boolean;
@@ -51,6 +51,7 @@ export async function getGame(gameId: string): Promise<GameResult> {
 
   const players: PlayerBox[] = [];
   for (const teamBlock of asArray(data?.boxscore?.players)) {
+    const teamAbbreviation = String(teamBlock?.team?.abbreviation ?? "").toUpperCase() || undefined;
     for (const category of asArray(teamBlock?.statistics)) {
       const labels = asArray(category?.labels).map((v) => norm(v));
       for (const athlete of asArray(category?.athletes)) {
@@ -71,12 +72,18 @@ export async function getGame(gameId: string): Promise<GameResult> {
         );
         const aliases: Record<string, string[]> = {
           PTS: ["pts", "points"], REB: ["reb", "rebounds"], AST: ["ast", "assists"],
-          BLK: ["blk", "blocks"], STL: ["stl", "steals"],
+          BLK: ["blk", "blocks"], STL: ["stl", "steals"], MIN: ["min", "minutes"],
         };
         for (const [key, names] of Object.entries(aliases)) {
           const index = labels.findIndex((label) => names.includes(label));
           const value = index >= 0 ? statNumber(values[index]) : undefined;
           if (value !== undefined) stats[key] = value;
+        }
+        // Dreier kommen als "made-attempted" (z. B. "3-7").
+        const threeIndex = labels.findIndex((label) => label === "pt" || label === "threepointfieldgoalsmadethreepointfieldgoalsattempted");
+        if (threeIndex >= 0) {
+          const made = statNumber(String(values[threeIndex] ?? "").split("-")[0]);
+          if (made !== undefined) stats["3PM"] = made;
         }
         const existing = players.find((item) => playerId && item.playerId === playerId);
         if (existing) {
@@ -87,6 +94,8 @@ export async function getGame(gameId: string): Promise<GameResult> {
           players.push({
             playerId,
             playerName,
+            teamAbbreviation,
+            starter: athlete?.starter === true,
             stats,
             didNotPlay: didNotPlay && !Object.values(stats).some((value) => value > 0),
           });

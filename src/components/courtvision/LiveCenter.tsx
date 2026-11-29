@@ -268,3 +268,96 @@ export function useLiveScoreboard(enabled = true) {
   }, [enabled]);
   return games;
 }
+
+type BoxPlayer = { id: string; name?: string; team?: string; starter?: boolean; MIN?: number; PTS?: number; REB?: number; AST?: number; "3PM"?: number };
+type Boxscore = { gameId: string; state: LiveGame["state"]; detail?: string; teams: LiveTeam[]; players: BoxPlayer[] };
+
+/** Live-Spielerstatistiken für das ausgewählte Spiel im Dashboard. */
+export function LiveBoxscore({ gameId }: { gameId?: string }) {
+  const [box, setBox] = useState<Boxscore | null>(null);
+  const [team, setTeam] = useState<string>("");
+
+  useEffect(() => {
+    setBox(null);
+    setTeam("");
+    if (!gameId) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/live", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ picks: [], boxscore: gameId }), cache: "no-store",
+        });
+        if (!response.ok) return;
+        const json = await response.json();
+        if (!cancelled) setBox(json.boxscore ?? null);
+      } catch { /* optional */ }
+    };
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, REFRESH_MS);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [gameId]);
+
+  if (!box || box.state === "pre" || box.players.length === 0) return null;
+
+  const away = box.teams.find((t) => t.homeAway === "away");
+  const home = box.teams.find((t) => t.homeAway === "home");
+  const activeTeam = team || away?.abbreviation || box.players[0]?.team || "";
+  const rows = box.players
+    .filter((player) => !activeTeam || player.team === activeTeam)
+    .sort((a, b) => (b.PTS ?? 0) - (a.PTS ?? 0) || (b.MIN ?? 0) - (a.MIN ?? 0));
+  const isLive = box.state === "in";
+  const cols: Array<[keyof BoxPlayer, string]> = [["MIN", "MIN"], ["PTS", "PTS"], ["REB", "REB"], ["AST", "AST"], ["3PM", "3P"]];
+
+  return (
+    <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 18, padding: 14, margin: "0 0 16px", color: C.text }}>
+      <style>{`@keyframes cvPulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}`}</style>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          {isLive && <span style={{ width: 8, height: 8, borderRadius: "50%", background: C.red, animation: "cvPulse 1.4s infinite" }} />}
+          <strong style={{ fontSize: 15 }}>{isLive ? "Live-Statistiken" : "Spielerstatistiken"}</strong>
+        </div>
+        <span style={{ fontSize: 11, fontWeight: 800, color: isLive ? C.red : C.muted }}>{isLive ? box.detail : "Endstand"}</span>
+      </div>
+
+      <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+        {[away, home].filter((t): t is LiveTeam => Boolean(t)).map((t) => {
+          const selected = t.abbreviation === activeTeam;
+          return (
+            <button key={t.abbreviation} type="button" onClick={() => setTeam(t.abbreviation)}
+              style={{
+                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "7px 8px", borderRadius: 10, cursor: "pointer",
+                border: `1px solid ${selected ? C.orange : C.border}`, background: selected ? "rgba(243,155,69,.12)" : C.soft, color: C.text, fontWeight: 800, fontSize: 13,
+              }}>
+              {t.logo && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={t.logo} alt="" width={18} height={18} style={{ objectFit: "contain" }} />
+              )}
+              {t.abbreviation}
+              <span style={{ color: selected ? C.orange : C.muted }}>{t.score ?? ""}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ marginTop: 10, fontSize: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, color: C.muted, fontSize: 10, fontWeight: 800, padding: "0 0 6px", borderBottom: `1px solid ${C.border}` }}>
+          <span>SPIELER</span>
+          {cols.map(([, label]) => <span key={label} style={{ textAlign: "right" }}>{label}</span>)}
+        </div>
+        {rows.map((player) => (
+          <div key={player.id || player.name} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, padding: "7px 0", borderBottom: `1px solid ${C.border}`, alignItems: "center" }}>
+            <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: player.starter ? 700 : 500, color: player.starter ? C.text : "#c3d3cb" }}>
+              {player.name}
+            </span>
+            {cols.map(([key, label]) => (
+              <span key={label} style={{ textAlign: "right", fontWeight: key === "PTS" ? 900 : 600, color: key === "PTS" ? C.text : "#c3d3cb" }}>
+                {player[key] ?? 0}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

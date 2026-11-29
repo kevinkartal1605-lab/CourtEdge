@@ -100,10 +100,11 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const picks = asArray(body?.picks) as LivePickInput[];
+    const boxscoreId = typeof body?.boxscore === "string" && body.boxscore ? body.boxscore : null;
     const [games, details] = await Promise.all([
       loadScoreboard().catch((error) => { console.warn("Live-Scoreboard nicht verfügbar:", error); return [] as LiveGame[]; }),
       Promise.allSettled(
-        Array.from(new Set(picks.map((pick) => String(pick.gameId ?? "")).filter(Boolean)))
+        Array.from(new Set([...picks.map((pick) => String(pick.gameId ?? "")), ...(boxscoreId ? [boxscoreId] : [])].filter(Boolean)))
           .map(async (id) => [id, await getGame(id)] as const)
       ),
     ]);
@@ -113,7 +114,14 @@ export async function POST(request: Request) {
       const game = byGame.get(String(pick.gameId));
       return game ? liveStatus(pick, game) : { pickId: pick.id, gameId: pick.gameId, status: "unknown", note: "Spiel bei ESPN nicht gefunden" };
     });
-    return NextResponse.json({ games, picks: pickStatus, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
+    const boxGame = boxscoreId ? byGame.get(boxscoreId) : undefined;
+    const boxscore = boxGame ? {
+      gameId: boxGame.gameId, state: boxGame.state, detail: boxGame.detail, teams: boxGame.teams ?? [],
+      players: boxGame.players
+        .filter((player) => !player.didNotPlay && ((player.stats.MIN ?? 0) > 0 || (player.stats.PTS ?? 0) + (player.stats.REB ?? 0) + (player.stats.AST ?? 0) > 0))
+        .map((player) => ({ id: player.playerId, name: player.playerName, team: player.teamAbbreviation, starter: player.starter, ...player.stats })),
+    } : null;
+    return NextResponse.json({ games, picks: pickStatus, boxscore, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Live-Daten fehlgeschlagen:", error);
     return NextResponse.json({ error: "Live-Daten konnten nicht geladen werden." }, { status: 502 });

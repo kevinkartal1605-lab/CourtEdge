@@ -37,7 +37,7 @@ import type {
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
 import BilanzPanel from "./BilanzPanel";
-import LiveCenter, { useLiveScoreboard } from "./LiveCenter";
+import LiveCenter, { LiveBoxscore, useLiveScoreboard } from "./LiveCenter";
 import OddsPanel from "@/app/edge-lab/OddsPanel";
 
 type View = "overview" | "live" | "combined" | "statistics" | "players" | "slips";
@@ -2249,6 +2249,8 @@ export default function CourtVisionDashboard({
                 selectedGameId={selectedGame?.id ?? ""}
                 onSelect={setSelectedGameId}
               />
+
+              <LiveBoxscore gameId={selectedGame?.id} />
 
               {selectedGame ? (
                 <div className={styles.dashboardGrid}>
