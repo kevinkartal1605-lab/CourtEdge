@@ -51,6 +51,8 @@ export type Pick = {
   venue?: "all" | "home" | "away";
   odds?: number;
   bookmaker?: string;
+  /** Modellwahrscheinlichkeit in Prozent aus der Edge-Lab-Analyse (keine historische Trefferquote) */
+  probability?: number;
 };
 
 type ManualPick = {
@@ -162,6 +164,76 @@ function qualityScore(pick: Pick) {
 
 function roundLine(value: number) {
   return Math.round(value * 2) / 2;
+}
+
+function normalizePlayerName(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z ]+/g, " ")
+    .replace(/\b(jr|sr|ii|iii|iv)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Tipps aus der Edge-Lab-Analyse kommen ohne Spielhistorie in den Schein.
+ * Hier wird der Spieler in den aktuellen Prognosen gesucht und die echten
+ * letzten Spiele für genau diese Linie und Richtung ausgewertet.
+ * Ohne Treffer bleibt die Modellwahrscheinlichkeit getrennt von der historischen Trefferquote.
+ */
+function enrichImportedPlayerPick(
+  saved: Pick,
+  forecasts: GameForecast[],
+  gamesById: Map<string, NbaGame>
+): Pick {
+  const isStatMarket = saved.market === "PTS" || saved.market === "REB" || saved.market === "AST";
+  const hasHistory = (saved.recentValues?.length ?? 0) > 0;
+  const imported = typeof saved.probability === "number";
+  // Ältere Importe haben die Modellwahrscheinlichkeit fälschlich als Trefferquote gespeichert
+  const base: Pick = imported && !hasHistory ? { ...saved, hitRate: undefined } : saved;
+  if (saved.type !== "Spieler" || !isStatMarket || hasHistory) return base;
+
+  const target = normalizePlayerName(saved.name);
+  if (!target) return base;
+  const matches = forecasts.flatMap((forecast) =>
+    forecast.playerProjections
+      .filter((player) => normalizePlayerName(player.playerName) === target)
+      .map((player) => ({ forecast, player }))
+  );
+  const match = matches.find((item) => item.forecast.gameId === saved.gameId) ?? matches[0];
+  if (!match) return base;
+
+  const { forecast, player } = match;
+  const values = (player.recentGames ?? [])
+    .map((game) => saved.market === "PTS" ? game.points : saved.market === "REB" ? game.rebounds : game.assists)
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .slice(0, 15);
+  const hits = values.filter((value) => saved.direction === "UNDER" ? value <= saved.line : value >= saved.line).length;
+  const game = gamesById.get(forecast.gameId);
+  const projection = saved.market === "PTS" ? player.pointsLine : saved.market === "REB" ? player.reboundsLast15Average : player.assistsLast15Average;
+
+  return {
+    ...base,
+    gameId: forecast.gameId,
+    gameLabel: game ? `${game.awayTeam.abbreviation} vs. ${game.homeTeam.abbreviation}` : base.gameLabel,
+    playerId: String(player.id),
+    playerImage: base.playerImage || getPlayerImage(player),
+    value: Number.isFinite(base.value) && base.value > 0 ? base.value : projection,
+    recentValues: values,
+    sampleSize: values.length,
+    hitRate: values.length ? hits / values.length : undefined,
+    quality: player.dataQuality ?? base.quality,
+    uncertainty: base.uncertainty ?? player.uncertaintyRange,
+    trend: base.trend ?? player.trend,
+  };
+}
+
+/** Schlüssel, um denselben Spieler im selben Markt zu erkennen */
+function playerMarketKey(pick: Pick): string | null {
+  if (pick.type !== "Spieler") return null;
+  return `${pick.playerId ?? normalizePlayerName(pick.name)}|${pick.market ?? ""}`;
 }
 
 function getPlayerImage(player: PlayerProjection): string {
@@ -851,7 +923,7 @@ export default function CombinedPicks({
     restoredPicks.forEach((savedPick) => {
       const calculatedPick = mergedPicks.get(savedPick.id);
       if (!calculatedPick) {
-        mergedPicks.set(savedPick.id, savedPick);
+        mergedPicks.set(savedPick.id, enrichImportedPlayerPick(savedPick, forecasts, allGamesMap));
         return;
       }
 
@@ -1151,6 +1223,16 @@ export default function CombinedPicks({
                     </div>
                   </div>
 
+                  {(() => {
+                    const key = playerMarketKey(pick);
+                    const twins = key ? chosen.filter((other) => playerMarketKey(other) === key) : [];
+                    if (twins.length < 2) return null;
+                    return (
+                      <p style={{ margin: "12px 0 0", padding: "8px 10px", borderRadius: 8, background: "#2a2112", border: "1px solid #6b5426", color: "#f0c674", fontSize: 12 }}>
+                        Achtung: {pick.name} steht {twins.length}× mit {pick.market} im Schein (Linien {twins.map((other) => other.line.toFixed(1)).join(" und ")}). Diese Tipps hängen direkt voneinander ab, behalte am besten nur einen.
+                      </p>
+                    );
+                  })()}
                   <div
                     style={{
                       display: "grid",
@@ -1164,12 +1246,21 @@ export default function CombinedPicks({
                       <strong style={{ fontSize: 19 }}>{pick.value.toFixed(1)}</strong>
                     </div>
                     <div style={{ background: "#101b18", borderRadius: 9, padding: 11 }}>
-                      <div style={styles.muted}>Historische Trefferquote</div>
-                      <strong style={{ fontSize: 19, color: pick.hitRate !== undefined ? "#4fca83" : "#e7a34e" }}>
-                        {pick.hitRate !== undefined
-                          ? `${(pick.hitRate * 100).toFixed(0)}%`
-                          : "Keine Angabe"}
-                      </strong>
+                      {pick.hitRate === undefined && typeof pick.probability === "number" ? (
+                        <>
+                          <div style={styles.muted}>Modellwahrscheinlichkeit</div>
+                          <strong style={{ fontSize: 19, color: "#56b9f2" }}>{pick.probability.toFixed(0)}%</strong>
+                        </>
+                      ) : (
+                        <>
+                          <div style={styles.muted}>Historische Trefferquote</div>
+                          <strong style={{ fontSize: 19, color: pick.hitRate !== undefined ? "#4fca83" : "#e7a34e" }}>
+                            {pick.hitRate !== undefined
+                              ? `${(pick.hitRate * 100).toFixed(0)}%`
+                              : "Keine Angabe"}
+                          </strong>
+                        </>
+                      )}
                     </div>
                     <div style={{ background: "#101b18", borderRadius: 9, padding: 11 }}>
                       <div style={styles.muted}>Stichprobe</div>
