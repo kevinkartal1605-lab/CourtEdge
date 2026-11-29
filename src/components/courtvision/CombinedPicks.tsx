@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import AnalysisBoard from "./AnalysisBoard";
 import {
   Check,
   Plus,
@@ -648,6 +649,7 @@ export default function CombinedPicks({
   const [lastComboSize, setLastComboSize] = useState(2);
   const [suggestionRound, setSuggestionRound] = useState(0);
   const [isAnalysisOpen, setIsAnalysisOpen] = useState(false);
+  const [analysisDetailId, setAnalysisDetailId] = useState<string | null>(null);
   const [stake, setStake] = useState("10");
   const [oddsInput, setOddsInput] = useState<Record<string, string>>({});
   const [handicapDrafts, setHandicapDrafts] = useState<Record<string, string>>({});
@@ -1173,7 +1175,7 @@ export default function CombinedPicks({
           <button
             type="button"
             style={styles.button}
-            onClick={() => setIsAnalysisOpen(false)}
+            onClick={() => { setIsAnalysisOpen(false); setAnalysisDetailId(null); }}
           >
             Zurück zur Kombi
           </button>
@@ -1193,9 +1195,14 @@ export default function CombinedPicks({
           </div>
           {chosen.length === 0 ? (
             <p style={styles.muted}>Es sind aktuell keine Tipps ausgewählt.</p>
+          ) : !analysisDetailId || !chosen.some((pick) => pick.id === analysisDetailId) ? (
+            <AnalysisBoard picks={chosen} onOpenPick={setAnalysisDetailId} />
           ) : (
             <div style={{ display: "grid", gap: 12, marginTop: 15 }}>
-              {chosen.map((pick, index) => (
+              <button type="button" style={{ ...styles.button, justifySelf: "start" }} onClick={() => setAnalysisDetailId(null)}>
+                ← Zurück zur Übersicht
+              </button>
+              {chosen.filter((pick) => pick.id === analysisDetailId).map((pick) => { const index = chosen.indexOf(pick); return (
                 <article
                   key={pick.id}
                   style={{
@@ -1336,7 +1343,7 @@ export default function CombinedPicks({
                     </p>
                   )}
                 </article>
-              ))}
+              ); })}
             </div>
           )}
           <p style={{ ...styles.muted, marginBottom: 0, marginTop: 15 }}>
