@@ -61,7 +61,7 @@ function Logo({ abbr, size = 26 }: { abbr: string; size?: number }) {
 
 function Card({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
-    <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 }}>
+    <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, minWidth: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <strong style={{ fontSize: 14 }}>{title}</strong>
         {right}
@@ -111,6 +111,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
     [games]
   );
   const [selectedId, setSelectedId] = useState<string>("");
+  const [showAllDays, setShowAllDays] = useState(false);
   const game = sorted.find((g) => g.id === selectedId) ?? sorted[0];
   const forecast = forecasts.find((f) => f.gameId === game?.id);
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
@@ -143,6 +144,9 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
     if (group) group.items.push(g); else groups.push({ label, items: [g] });
   });
 
+  // Standard: nur Heute und Morgen (bzw. die nächsten zwei Spieltage), Rest aufklappbar.
+  const visibleGroups = showAllDays ? groups : groups.slice(0, 2);
+
   const statFor = (abbr: string) => teamStats.find((s) => s.team.abbreviation.toUpperCase() === abbr.toUpperCase());
   const away = game.awayTeam;
   const home = game.homeTeam;
@@ -165,10 +169,10 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   const newTips = canAdd ? tips.filter((tip) => !selectedIds.includes(tip.id)) : [];
 
   return (
-    <div style={{ display: "grid", gap: 14, color: C.text }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, color: C.text, width: "100%", maxWidth: "100%", minWidth: 0, overflow: "hidden" }}>
       {/* Spielliste */}
-      <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "6px 12px" }}>
-        {groups.map((group) => (
+      <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "6px 12px", minWidth: 0 }}>
+        {visibleGroups.map((group) => (
           <div key={group.label}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1, color: C.muted, padding: "10px 2px 4px", textTransform: "uppercase" }}>{group.label}</div>
             {group.items.map((g) => {
@@ -181,7 +185,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
               return (
                 <button key={g.id} type="button" onClick={() => setSelectedId(g.id)}
                   style={{
-                    width: "100%", display: "grid", gridTemplateColumns: "1fr 84px 1fr", alignItems: "center", gap: 6, padding: "9px 8px", margin: "2px 0",
+                    width: "100%", boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px minmax(0,1fr)", alignItems: "center", gap: 6, padding: "9px 8px", margin: "2px 0",
                     borderRadius: 10, border: `1px solid ${active ? C.orange : "transparent"}`, background: active ? "rgba(243,155,69,.10)" : "transparent",
                     color: C.text, cursor: "pointer",
                   }}>
@@ -197,11 +201,17 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             })}
           </div>
         ))}
+        {groups.length > visibleGroups.length || showAllDays ? (
+          <button type="button" onClick={() => setShowAllDays((v) => !v)}
+            style={{ width: "100%", margin: "6px 0 8px", padding: "9px 0", borderRadius: 10, border: `1px solid ${C.border}`, background: C.soft, color: C.text, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
+            {showAllDays ? "Weniger anzeigen" : `Weitere Tage anzeigen (${sorted.length - visibleGroups.reduce((n, g) => n + g.items.length, 0)} Spiele)`}
+          </button>
+        ) : null}
       </section>
 
       {/* Kopf des ausgewählten Spiels */}
       <section style={{ background: "linear-gradient(145deg,#132622,#0b1718)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 8 }}>
           <div style={{ display: "grid", justifyItems: "center", gap: 5 }}>
             <Logo abbr={away.abbreviation} size={48} />
             <strong style={{ fontSize: 13, textAlign: "center" }}>{away.name}</strong>
@@ -241,7 +251,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             </div>
           </>
         )}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: hasWin ? 12 : 0 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8, marginTop: hasWin ? 12 : 0 }}>
           {[
             [`${away.abbreviation} Punkte`, projAway?.projectedPoints],
             ["Gesamt", total],
@@ -271,7 +281,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
         ) : meetings.length === 0 ? (
           <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>Keine Duelle in dieser oder der letzten Saison.</p>
         ) : meetings.map((m) => (
-          <div key={m.date} style={{ display: "grid", gridTemplateColumns: "70px 1fr auto 1fr", alignItems: "center", gap: 6, padding: "7px 0", borderTop: `1px solid ${C.border}`, fontSize: 12 }}>
+          <div key={m.date} style={{ display: "grid", gridTemplateColumns: "70px minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 6, padding: "7px 0", borderTop: `1px solid ${C.border}`, fontSize: 12 }}>
             <span style={{ color: C.muted }}>{new Date(m.date).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" })}</span>
             <span style={{ fontWeight: m.winner === m.awayAbbreviation ? 900 : 500, color: m.winner === m.awayAbbreviation ? C.text : C.muted }}>{m.awayAbbreviation}</span>
             <span style={{ fontWeight: 900 }}>{m.awayScore} : {m.homeScore}</span>
@@ -291,8 +301,8 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             <div key={abbr} style={{ marginBottom: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 800, margin: "4px 0" }}><Logo abbr={abbr} size={16} />{abbr}</div>
               {list.map((item) => (
-                <div key={`${item.playerId}-${item.playerName}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", fontSize: 12 }}>
-                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div key={`${item.playerId}-${item.playerName}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", fontSize: 12, minWidth: 0 }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {item.playerName}{item.reason ? <span style={{ color: C.muted }}> · {item.reason}</span> : null}
                   </span>
                   <span style={{ fontWeight: 800, fontSize: 10, padding: "2px 7px", borderRadius: 99, flexShrink: 0,
