@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parlayErrorMessage } from "@/lib/parlay-errors";
+import { parlayCacheMinutes, parlayGet } from "@/lib/parlay-client";
 import { getUpcomingGames, getPlayerSeasonStats, getGameForecasts } from "@/lib/nba/provider";
 import type { PlayerProjection } from "@/lib/nba/types";
 
@@ -98,9 +98,8 @@ export async function GET() {
     const players=await getPlayerSeasonStats(games);
     const forecasts=await getGameForecasts(games,players);
     // Erst die offizielle Buchmacher-Registry lesen: unbekannte Keys verursachen bei /props HTTP 400.
-    const registryResponse=await fetch("https://parlay-api.com/v1/bookmakers",{headers:{Accept:"application/json"},cache:"no-store"});
-    if (!registryResponse.ok) throw new Error(parlayErrorMessage(registryResponse.status,await registryResponse.text().catch(()=>"")));
-    const registry=await registryResponse.json();
+    // Buchmacherliste ändert sich kaum: 6 Stunden zwischenspeichern
+    const registry=(await parlayGet("https://parlay-api.com/v1/bookmakers",{withKey:false,ttlMs:6*60*60*1000})).data as any;
     const registryRows=Array.isArray(registry)?registry:Array.isArray(registry?.data)?registry.data:[];
     const requestedBooks=["bet365","betano"];
     const supportedPropBooks=requestedBooks.filter(book=>registryRows.some((item:any)=>
@@ -111,26 +110,14 @@ export async function GET() {
     ));
     if (!supportedPropBooks.length && !supportedGameBooks.length) throw new Error("ParlayAPI bietet aktuell weder bet365 noch betano für NBA-Märkte an.");
 
-    const requests:Promise<Response>[]=[];
-    if (supportedPropBooks.length) requests.push(fetch(
-      "https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points,team_totals&bookmakers="+supportedPropBooks.join(",")+"&limit=10000&offset=0",
-      {headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"}
-    ));
-    if (supportedGameBooks.length) requests.push(fetch(
-      "https://parlay-api.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals,alternate_spreads,alternate_totals&bookmakers="+supportedGameBooks.join(",")+"&oddsFormat=american",
-      {headers:{"X-API-Key":key,Accept:"application/json"},cache:"no-store"}
-    ));
-    const responses=await Promise.all(requests);
-    const failed=responses.find(r=>!r.ok);
-    if (failed) {
-      const errorBody=await failed.text();
-      console.error("ParlayAPI NBA-Märkte HTTP "+failed.status+": "+errorBody.slice(0,300));
-      throw new Error(parlayErrorMessage(failed.status,errorBody));
-    }
-    const payloads=await Promise.all(responses.map(r=>r.json()));
-    let payloadIndex=0;
-    const propsPayload=supportedPropBooks.length?payloads[payloadIndex++]:[];
-    const gameOddsPayload=supportedGameBooks.length?payloads[payloadIndex++]:[];
+    // Beide Abfragen laufen über den Zwischenspeicher: innerhalb des Zeitfensters keine neuen Credits
+    const [propsResult,gameOddsResult]=await Promise.all([
+      supportedPropBooks.length?parlayGet("https://parlay-api.com/v1/sports/basketball_nba/props?markets=player_points,team_totals&bookmakers="+supportedPropBooks.join(",")+"&limit=10000&offset=0"):Promise.resolve(null),
+      supportedGameBooks.length?parlayGet("https://parlay-api.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals,alternate_spreads,alternate_totals&bookmakers="+supportedGameBooks.join(",")+"&oddsFormat=american"):Promise.resolve(null),
+    ]);
+    const propsPayload:any=propsResult?.data??[];
+    const gameOddsPayload:any=gameOddsResult?.data??[];
+    const creditsRemaining=[propsResult?.remaining,gameOddsResult?.remaining].filter((x):x is string=>Boolean(x)).map(Number).filter(Number.isFinite);
     const odds=flatten(propsPayload);
     const gameOdds=flattenGameOdds(gameOddsPayload);
     const projections=forecasts.flatMap(f=>f.playerProjections);
@@ -248,7 +235,7 @@ export async function GET() {
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
-    return NextResponse.json({generatedAt:new Date().toISOString(),threshold:80,picks,bestCandidate,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung: Sieger/Handicap/Gesamtpunkte aus Team-Punkteprognosen und Streuungsannahmen; Team-Punkte aus Teamform; Spieler-Punkte aus Saisonwert, letzten 10 Spielen und Streuung der letzten 15 Spiele. Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({generatedAt:new Date().toISOString(),cacheMinutes:parlayCacheMinutes(),creditsRemaining:creditsRemaining.length?Math.min(...creditsRemaining):null,threshold:80,picks,bestCandidate,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung: Sieger/Handicap/Gesamtpunkte aus Team-Punkteprognosen und Streuungsannahmen; Team-Punkte aus Teamform; Spieler-Punkte aus Saisonwert, letzten 10 Spielen und Streuung der letzten 15 Spiele. Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("High-confidence picks failed:",error);
     return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});
