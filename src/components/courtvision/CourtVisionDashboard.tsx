@@ -35,6 +35,7 @@ import type {
 
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
+import BilanzPanel from "./BilanzPanel";
 import OddsPanel from "@/app/edge-lab/OddsPanel";
 
 type View = "overview" | "combined" | "statistics" | "players" | "slips";
@@ -2430,6 +2431,7 @@ export default function CourtVisionDashboard({
                   <div className={styles.slipSummaryCard} style={{ gridColumn: "span 2" }}><span className={styles.slipSummaryIcon} style={{ color: "#ff8585", background: "rgba(220,75,75,.15)" }}><Activity size={20} /></span><div><small>Verloren</small><strong>{savedSlips.filter((slip) => slip.status.toLowerCase() === "verloren").length}</strong></div></div>
                 </div>
               )}
+              {savedSlips.length > 0 && <div style={{ marginTop: 16 }}><BilanzPanel slips={savedSlips} /></div>}
               <div className={styles.slipsSectionHeading}>
                 <div><span>DEINE WETTSCHEINE</span><h3>Gespeicherte Scheine</h3><p>Lokale Speicherung mit optionaler Synchronisierung zwischen deinen Geräten.</p></div>
                 <span className={styles.slipsCount}>{savedSlips.length} {savedSlips.length === 1 ? "Schein" : "Scheine"}</span>

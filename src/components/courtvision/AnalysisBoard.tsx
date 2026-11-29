@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Pick } from "./CombinedPicks";
+import { adjustHitRate } from "../../lib/nba/hit-rate";
 
 /* Teamfarben (Primärfarbe) für den Kartenverlauf */
 const TEAM_COLORS: Record<string, string> = {
@@ -65,13 +66,14 @@ function buildRow(pick: Pick): Row {
   let rate: number | undefined;
   let rateSource: Row["rateSource"] = "none";
   if (pick.hitRate !== undefined) {
-    rate = pick.hitRate;
+    // Kleine Stichproben Richtung 50 % ziehen (siehe hit-rate.ts)
+    rate = adjustHitRate(pick.hitRate, pick.sampleSize ?? sample);
     rateSource = "hist";
   } else if (typeof pick.probability === "number") {
     rate = pick.probability / 100;
     rateSource = "model";
   } else if (sample > 0) {
-    rate = hits / sample;
+    rate = adjustHitRate(hits / sample, sample);
     rateSource = "hist";
   }
 
@@ -185,7 +187,7 @@ function Tile({ row, onOpen }: { row: Row; onOpen: () => void }) {
         <span>Quote <b style={{ color: C.text }}>{pick.odds && pick.odds >= 1 ? de(pick.odds) : "–"}</b></span>
       </div>
       <div style={{ marginTop: 7, textAlign: "center", border: `1.5px solid ${g}`, borderRadius: 7, padding: 4, fontWeight: 800, fontSize: 13, background: "#0009" }}>
-        {row.rateSource === "model" ? "Modell" : "Trefferquote"}: <span style={{ color: g }}>{rate !== undefined ? pct(rate) : "–"}</span>
+        {row.rateSource === "model" ? "Modell" : "Bereinigt"}: <span style={{ color: g }}>{rate !== undefined ? pct(rate) : "–"}</span>
       </div>
       <div style={{ marginTop: 6 }}><MiniChart row={row} height={38} /></div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginTop: 6 }}>
@@ -256,7 +258,7 @@ function ComboSummary({ rows }: { rows: Row[] }) {
         <div>EV<b style={{ display: "block", fontSize: 19, color: ev === undefined ? C.muted : ev >= 0 ? C.hit : C.miss }}>{ev === undefined ? "–" : `${ev >= 0 ? "+" : ""}${Math.round(ev * 100)}%`}</b></div>
       </div>
       {rows.length >= 5 && <p style={{ margin: "10px 0 0", fontSize: 11, color: C.warn }}>⚠ Ab 5 Legs sinkt die Chance stark – jeder Leg multipliziert das Risiko.</p>}
-      <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Chance = Trefferquoten multipliziert (ohne Korrelation). EV = Chance × Quote − 1.</p>
+      <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Chance = bereinigte Trefferquoten multipliziert (ohne Korrelation). EV = Chance × Quote − 1. Bereinigt heißt: kleine Stichproben werden Richtung 50 % gezogen, z. B. 7/8 → 75 %.</p>
     </div>
   );
 }

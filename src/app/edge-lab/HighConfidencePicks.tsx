@@ -21,6 +21,10 @@ export default function HighConfidencePicks(){
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [addedIds,setAddedIds]=useState<string[]>([]);
+  // Sortierung: nach Wahrscheinlichkeit oder nach Value (EV = Chance × Quote − 1)
+  const [sortBy,setSortBy]=useState<"probability"|"value">("value");
+  const evOf=(p:Pick)=>p.probability/100*p.odds-1;
+  const sortedPicks=data?.picks?[...data.picks].sort((a,b)=>sortBy==="value"?evOf(b)-evOf(a):b.probability-a.probability):undefined;
   async function load(){
     setLoading(true);setError("");
     try{
@@ -103,14 +107,21 @@ export default function HighConfidencePicks(){
         <div style={{gridColumn:"1 / -1",fontSize:10,color:"#9eafa7"}}>Gefundene Buchmacher: {data.diagnostics.bookmakers.join(", ")||"keine"}</div>
       </div>}
     </div>}
-    {data?.picks?.map(p=><article key={p.id} style={{marginTop:10,padding:12,borderRadius:10,background:"#0b1317",border:p.probability>=80?"1px solid #315b43":p.probability>=70?"1px solid #665b36":"1px solid #633d3d"}}>
+    {!!data?.picks?.length&&<div style={{display:"flex",gap:6,marginTop:12,alignItems:"center",flexWrap:"wrap"}}>
+      <span style={{fontSize:11,color:"#9eafa7"}}>Sortieren:</span>
+      {([["value","Value (EV)"],["probability","Wahrscheinlichkeit"]] as const).map(([key,label])=><button key={key} type="button" onClick={()=>setSortBy(key)} style={{padding:"5px 10px",borderRadius:999,border:sortBy===key?"1px solid #83d5a0":"1px solid #2a4236",background:sortBy===key?"#83d5a0":"#14211b",color:sortBy===key?"#07110c":"#cfe3d9",fontWeight:800,fontSize:12,cursor:"pointer"}}>{label}</button>)}
+    </div>}
+    {sortedPicks?.map(p=><article key={p.id} style={{marginTop:10,padding:12,borderRadius:10,background:"#0b1317",border:p.probability>=80?"1px solid #315b43":p.probability>=70?"1px solid #665b36":"1px solid #633d3d"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
         <div><div style={{fontSize:10,color:"#83d5a0",fontWeight:800}}>{p.marketLabel??"NBA-Markt"}</div><strong style={{fontSize:14}}>{p.player??p.team??p.selection}</strong><div style={{fontSize:11,color:"#9eafa7",marginTop:3}}>{p.homeTeam&&p.awayTeam?p.awayTeam+" @ "+p.homeTeam:p.team&&p.opponent?p.team+" · "+p.opponent:""}</div></div>
         <div style={{textAlign:"right"}}><strong style={{fontSize:18,color:p.probability>=80?"#83d5a0":p.probability>=70?"#e5c879":"#e59a9a"}}>{fmt(p.probability)} %</strong><div style={{fontSize:9,fontWeight:800,color:p.probability>=80?"#83d5a0":p.probability>=70?"#e5c879":"#e59a9a"}}>{p.probability>=80?"EMPFEHLUNG":p.probability>=70?"INTERESSANT":"RISIKANT"}</div></div>
       </div>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginTop:12}}>
         <div><div style={{fontSize:11,color:"#9eafa7"}}>{p.period==="FULL"?"Vollzeit":"Markt"} · {p.marketLabel}</div><strong style={{fontSize:18}}>{p.selection??p.side??""} {p.line!==null?fmt(p.line):""}</strong></div>
-        <div style={{textAlign:"right"}}><div style={{fontSize:10,color:"#9eafa7"}}>Quote · {p.bookmaker}</div><strong style={{fontSize:17,color:"#83d5a0"}}>{oddsFmt(p.odds)}</strong></div>
+        <div style={{textAlign:"right"}}><div style={{fontSize:10,color:"#9eafa7"}}>Quote · {p.bookmaker}</div><strong style={{fontSize:17,color:"#83d5a0"}}>{oddsFmt(p.odds)}</strong>
+          <div style={{marginTop:4,display:"inline-block",fontSize:11,fontWeight:800,padding:"2px 7px",borderRadius:5,background:evOf(p)>=0?"#14532d":"#450a0a",color:evOf(p)>=0?"#86efac":"#fca5a5"}}>EV {evOf(p)>=0?"+":""}{Math.round(evOf(p)*100)} %</div>
+          <div style={{fontSize:10,color:"#9eafa7",marginTop:3}}>faire Quote {p.probability>0?oddsFmt(100/p.probability):"–"}</div>
+        </div>
       </div>
       <button type="button" onClick={()=>addToSlip(p)} disabled={addedIds.includes(p.id)} aria-label="Tipp zum Wettschein hinzufügen" style={{marginTop:11,width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 12px",borderRadius:8,border:"1px solid #d58a45",background:addedIds.includes(p.id)?"#244b35":"linear-gradient(145deg,#e99a45,#c8752d)",color:"#fff",fontWeight:900,fontSize:13,cursor:addedIds.includes(p.id)?"default":"pointer",opacity:addedIds.includes(p.id)?.85:1}}>{addedIds.includes(p.id)?"✓ Im Schein vorgemerkt":"＋ Zum Schein hinzufügen"}</button>
       <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:6,marginTop:11}}>
@@ -118,7 +129,7 @@ export default function HighConfidencePicks(){
       </div>
       {p.kind==="player"&&<div style={{fontSize:10,color:"#9eafa7",marginTop:8}}>Erwartete Minuten: {fmt(p.minutes??0)} · Quote und Linie laut Quotenfeed</div>}
     </article>)}
-    {data?.method&&<p style={{fontSize:10,lineHeight:1.5,color:"#899b92",marginTop:12}}>Modell: {data.method} Ab 80 % = Empfehlung, 70–79,9 % = interessant, unter 70 % = riskant. Die Wahrscheinlichkeiten sind unkalibrierte statistische Schätzungen, keine Garantie. Bitte Trefferquote durch Backtesting prüfen.</p>}
+    {data?.method&&<p style={{fontSize:10,lineHeight:1.5,color:"#899b92",marginTop:12}}>Modell: {data.method} Ab 80 % = Empfehlung, 70–79,9 % = interessant, unter 70 % = riskant. EV = Wahrscheinlichkeit × Quote − 1: positiv heißt, die Quote ist höher als die faire Quote (100 ÷ Wahrscheinlichkeit). Die Wahrscheinlichkeiten sind unkalibrierte statistische Schätzungen, keine Garantie. Bitte Trefferquote durch Backtesting prüfen.</p>}
     {data?.generatedAt&&<div style={{fontSize:9,color:"#71847a",marginTop:5}}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE")}{typeof data.creditsRemaining==="number"?` · noch ${data.creditsRemaining} ParlayAPI-Credits`:""}{data.cacheMinutes?` · Quoten bis zu ${data.cacheMinutes} Min. zwischengespeichert`:""}</div>}
   </section>;
 }
