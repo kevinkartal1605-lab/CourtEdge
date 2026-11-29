@@ -2221,7 +2221,6 @@ export default function CourtVisionDashboard({
 
           {activeView === "overview" && (
             <>
-              <OddsPanel selectedIds={slipSelectedIds} onAddPick={addOddsPickToSlip} />
               <MatchupStrip
                 games={data.games}
                 selectedGameId={selectedGame?.id ?? ""}
@@ -2243,6 +2242,9 @@ export default function CourtVisionDashboard({
                 <div><Activity size={16} /><span>{data.forecasts.length} Spielprognosen</span></div>
                 <div><Users size={16} /><span>{totalProjections} Spieler-Schätzungen</span></div>
               </div>
+
+              {/* Quoten erst unter dem Dashboard, sie laden nur auf Knopfdruck */}
+              <OddsPanel selectedIds={slipSelectedIds} onAddPick={addOddsPickToSlip} />
             </>
           )}
 

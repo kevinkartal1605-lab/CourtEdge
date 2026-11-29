@@ -13,9 +13,8 @@ type Payload={generatedAt?:string;cacheMinutes?:number;creditsRemaining?:number|
 const fmt=(n:number)=>n.toLocaleString("de-DE",{maximumFractionDigits:1});
 const oddsFmt=(n:number)=>n.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
 const PENDING_KEY = "courtedge-pending-slip-picks-v1";
-// Analyse kostet ParlayAPI-Credits: Ergebnis 20 Minuten auf dem Gerät merken
+// Analyse kostet ParlayAPI-Credits: letztes Ergebnis auf dem Gerät merken
 const RESULT_KEY = "courtedge-analysis-result-v1";
-const RESULT_TTL = 20 * 60_000;
 
 export default function HighConfidencePicks(){
   const [data,setData]=useState<Payload|null>(null);
@@ -39,7 +38,8 @@ export default function HighConfidencePicks(){
       const raw=window.localStorage.getItem(RESULT_KEY);
       if(!raw)return;
       const parsed=JSON.parse(raw) as {savedAt:number;data:Payload};
-      if(Date.now()-parsed.savedAt<RESULT_TTL)setData(parsed.data);
+      // Letzte Analyse bleibt sichtbar, bis du sie neu startest
+      setData(parsed.data);
     }catch{}
   },[]);
   function addToSlip(p: Pick) {
@@ -81,7 +81,7 @@ export default function HighConfidencePicks(){
       <div><div style={{color:"#83d5a0",fontSize:10,fontWeight:800,letterSpacing:1.3}}>COURTEDGE · EIGENSTÄNDIGE MODELLANALYSE</div><h2 style={{fontSize:21,margin:"5px 0"}}>Alle analysierten Tipps</h2><div style={{fontSize:11,color:"#9eafa7"}}>Sieger · Handicap · Gesamtpunkte · Team-Punkte · Spieler-Punkte · Bet365 & betano</div></div>
       <button onClick={()=>void load()} disabled={loading} style={{border:0,borderRadius:8,padding:"9px 12px",background:"#83d5a0",color:"#07110c",fontWeight:800}}>{loading?"Analysiert …":data?"Neu analysieren":"Analyse starten"}</button>
     </div>
-    {!loading&&!data&&!error&&<p style={{fontSize:12,color:"#aab8b0"}}>Die Analyse startet nur auf Knopfdruck, weil jede Abfrage ParlayAPI-Credits kostet. Ergebnisse bleiben 20 Minuten gespeichert.</p>}
+    {!loading&&!data&&!error&&<p style={{fontSize:12,color:"#aab8b0"}}>Die Analyse startet nur auf Knopfdruck, weil jede Abfrage ParlayAPI-Credits kostet. Die letzte Analyse bleibt gespeichert, bis du sie neu startest.</p>}
     {loading&&!data&&<p style={{fontSize:12,color:"#aab8b0"}}>Spiele, Spielerwerte und verfügbare Punkte-Linien werden analysiert …</p>}
     {error&&<p style={{fontSize:12,color:"#e6c98a"}}>{error}</p>}
     {!loading&&data&&data.picks?.length===0&&<div style={{marginTop:12,padding:12,borderRadius:9,background:"#0b1317",fontSize:13}}>
