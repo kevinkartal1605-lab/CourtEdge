@@ -1,0 +1,652 @@
+import type {
+  NbaGame,
+  GameForecast,
+  PlayerProjection,
+  TeamSeasonStat,
+} from "./types";
+
+export type BookmakerPlayerProp = {
+  market: "PTS" | "REB" | "AST";
+  line: number;
+  overOdds?: number;
+  underOdds?: number;
+};
+
+export type Pick = {
+  id: string;
+  gameId: string;
+  playerId?: string;
+  teamAbbreviation?: string;
+  gameLabel: string;
+  type: "Spieler" | "Team" | "Gesamtpunkte";
+  market?: "PTS" | "REB" | "AST" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
+  name: string;
+  value: number;
+  line: number;
+  direction: "OVER" | "UNDER" | "KEIN TIPP" | "SIEG" | "HANDICAP";
+  quality: "high" | "medium" | "low" | "unknown";
+  uncertainty?: number;
+  hitRate?: number;
+  sampleSize?: number;
+  trend?: "up" | "down" | "stable";
+  playerImage?: string;
+  recentValues?: number[];
+  venue?: "all" | "home" | "away";
+  odds?: number;
+  bookmaker?: string;
+  injuryStatus?: string;
+  opponentFactor?: number;
+  expectedMinutes?: number;
+};
+
+export const MIN_HIT_RATE = 0.65;
+export const LINE_RANGE = 10;
+export const LINE_STEP = 0.5;
+
+export function qualityScore(pick: Pick) {
+  if (pick.quality === "high") return 3;
+  if (pick.quality === "medium") return 2;
+  if (pick.quality === "low") return 1;
+  return 0;
+}
+
+export function roundLine(value: number) {
+  return Math.round(value * 2) / 2;
+}
+
+export function getPlayerImage(player: PlayerProjection): string {
+  // Dieselbe ESPN-Headshot-Quelle wie in der bestehenden Spieleransicht.
+  return `https://a.espncdn.com/i/headshots/nba/players/full/${player.id}.png`;
+}
+
+/* DATUMSFILTER: HEUTE UND MORGEN IN DEUTSCHER ZEIT */
+
+export function getGermanDateKey(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+
+  return `${year}-${month}-${day}`;
+}
+
+export function isTodayOrTomorrow(value: string | undefined): boolean {
+  if (!value) return false;
+
+  const gameDate = new Date(value);
+
+  if (Number.isNaN(gameDate.getTime())) {
+    return false;
+  }
+
+  const todayKey = getGermanDateKey(new Date());
+  const [year, month, day] = todayKey.split("-").map(Number);
+
+  const tomorrowKey = new Date(
+    Date.UTC(year, month - 1, day + 1)
+  ).toISOString().slice(0, 10);
+
+  const gameKey = getGermanDateKey(gameDate);
+
+  return gameKey === todayKey || gameKey === tomorrowKey;
+}
+
+export function requiredHitRate(
+  uncertainty: number | undefined,
+  sampleSize: number
+) {
+  let required = MIN_HIT_RATE;
+
+  if (uncertainty !== undefined && Number.isFinite(uncertainty)) {
+    required += Math.max(0, uncertainty) * 0.02;
+  } else {
+    required += 0.05;
+  }
+
+  if (sampleSize < 10) {
+    required += 0.05;
+  }
+
+  return Math.min(0.85, required);
+}
+
+export function calculateHistoricalPick(
+  history: number[],
+  forecast: number,
+  uncertainty?: number,
+  allowUnder = true,
+  preferredDirection?: "OVER" | "UNDER"
+): {
+  line: number;
+  direction: Pick["direction"];
+  hitRate?: number;
+  sampleSize: number;
+} {
+  const values = history
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .slice(0, 15);
+
+  const sampleSize = values.length;
+
+  if (sampleSize < 5 || !Number.isFinite(forecast)) {
+    return {
+      line: roundLine(Math.max(0.5, forecast)),
+      direction: "KEIN TIPP",
+      sampleSize,
+    };
+  }
+
+  const minimumRate = requiredHitRate(uncertainty, sampleSize);
+
+  const possiblePicks: {
+    line: number;
+    direction: "OVER" | "UNDER";
+    hitRate: number;
+    distance: number;
+  }[] = [];
+
+  for (
+    let offset = -LINE_RANGE;
+    offset <= LINE_RANGE;
+    offset += LINE_STEP
+  ) {
+    const line = roundLine(forecast + offset);
+
+    if (line < 0.5) continue;
+
+    let overHits = 0;
+    let underHits = 0;
+
+    values.forEach((actual) => {
+      if (actual >= line) overHits++;
+      if (actual <= line) underHits++;
+    });
+
+    const overRate = overHits / sampleSize;
+    const underRate = underHits / sampleSize;
+
+    if (overRate >= minimumRate && (!preferredDirection || preferredDirection === "OVER")) {
+      possiblePicks.push({
+        line,
+        direction: "OVER",
+        hitRate: overRate,
+        distance: Math.abs(forecast - line),
+      });
+    }
+
+    if (allowUnder && underRate >= minimumRate && (!preferredDirection || preferredDirection === "UNDER")) {
+      possiblePicks.push({
+        line,
+        direction: "UNDER",
+        hitRate: underRate,
+        distance: Math.abs(forecast - line),
+      });
+    }
+  }
+
+  if (possiblePicks.length === 0) {
+    return {
+      line: roundLine(Math.max(0.5, forecast)),
+      direction: "KEIN TIPP",
+      sampleSize,
+    };
+  }
+
+  possiblePicks.sort((a, b) => {
+    if (Math.abs(a.distance - b.distance) > 0.001) {
+      return a.distance - b.distance;
+    }
+
+    return b.hitRate - a.hitRate;
+  });
+
+  const best = possiblePicks[0];
+
+  // Buchmacher-Linien sind immer x.5. "Über 9" (>= 9) ist dasselbe wie
+  // "Über 8.5", "Unter 4" (<= 4) dasselbe wie "Unter 4.5" – Trefferquote bleibt gleich.
+  const bettableLine = Number.isInteger(best.line)
+    ? best.direction === "OVER" ? Math.max(0.5, best.line - 0.5) : best.line + 0.5
+    : best.line;
+
+  return {
+    line: bettableLine,
+    direction: best.direction,
+    hitRate: best.hitRate,
+    sampleSize,
+  };
+}
+
+export function calculateBookmakerPlayerPick(
+  player: PlayerProjection,
+  gameId: string,
+  gameLabel: string,
+  market: "PTS" | "REB" | "AST",
+  line: number,
+  direction: "OVER" | "UNDER",
+  odds: number
+): Pick {
+  const history = (player.recentGames ?? [])
+    .map((game) => market === "PTS" ? game.points : market === "REB" ? game.rebounds : game.assists)
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .slice(0, 15);
+
+  // Bei CourtVision zählt die erreichte Linie als Treffer: OVER 15 ist auch bei exakt 15 richtig.
+  const hits = history.filter((value) => direction === "OVER" ? value >= line : value <= line).length;
+  const hitRate = history.length ? hits / history.length : undefined;
+  const rawProjection = market === "PTS"
+    ? player.pointsLine
+    : market === "REB"
+      ? player.reboundsLast15Average
+      : player.assistsLast15Average;
+  const projection = Number.isFinite(rawProjection) ? rawProjection : 0;
+
+  return {
+    id: `bet365-${gameId}-${player.id}-${market}-${direction}-${line}`,
+    gameId, gameLabel, playerId: String(player.id), type: "Spieler", market, name: player.playerName,
+    value: projection, line, direction, odds, bookmaker: "Bet365",
+    quality: player.dataQuality ?? "unknown",
+    uncertainty: player.uncertaintyRange, trend: player.trend,
+    playerImage: getPlayerImage(player), hitRate,
+    sampleSize: history.length, recentValues: history,
+    injuryStatus: player.injury?.status,
+    opponentFactor: player.opponentDefenseFactor,
+    expectedMinutes: player.expectedMinutes,
+  };
+}
+
+export function calculateMilestonePick(player: PlayerProjection, gameId: string, gameLabel: string, market: "DD" | "TD"): Pick {
+  const history = (player.recentGames ?? []).slice(0, 15).map((game) => {
+    const categories = [game.points, game.rebounds, game.assists];
+    return market === "DD"
+      ? Number(categories.filter((value) => value >= 10).length >= 2)
+      : Number(categories.every((value) => value >= 10));
+  });
+  const sampleSize = history.length;
+  const hitRate = sampleSize ? history.reduce((sum, value) => sum + value, 0) / sampleSize : undefined;
+  const hit = hitRate !== undefined && sampleSize >= 5 && hitRate >= MIN_HIT_RATE;
+  return {
+    id: `player-${gameId}-${player.id}-${market}`,
+    gameId, gameLabel, playerId: String(player.id), type: "Spieler", name: player.playerName,
+    value: hitRate === undefined ? 0 : hitRate * 100,
+    line: 0, direction: hit ? "OVER" : "KEIN TIPP",
+    market, quality: player.dataQuality ?? "unknown",
+    uncertainty: player.uncertaintyRange, trend: player.trend,
+    playerImage: getPlayerImage(player),
+    hitRate, sampleSize, recentValues: history,
+    injuryStatus: player.injury?.status,
+  };
+}
+
+export function calculateTotalPick(
+  home: NonNullable<GameForecast["teamPointsProjections"]>[number],
+  away: NonNullable<GameForecast["teamPointsProjections"]>[number],
+  gameId: string,
+  gameLabel: string
+): Pick {
+  const value = home.projectedPoints + away.projectedPoints;
+  const history = (home.recentPoints ?? []).slice(0, 15).map((points, index) => points + (away.recentPoints?.[index] ?? 0)).filter((n) => n > 0);
+  const result = calculateHistoricalPick(history, value);
+  return {
+    id: `total-${gameId}`, gameId, gameLabel, type: "Gesamtpunkte",
+    name: "Spiel Gesamtpunkte", value, line: result.line,
+    direction: result.direction, market: "TOTAL",
+    quality: result.sampleSize >= 12 ? "high" : result.sampleSize >= 7 ? "medium" : result.sampleSize >= 5 ? "low" : "unknown",
+    hitRate: result.hitRate, sampleSize: result.sampleSize, recentValues: history,
+  };
+}
+
+export function calculateTeamPick(
+  team: NonNullable<GameForecast["teamPointsProjections"]>[number],
+  gameId: string,
+  gameLabel: string
+): Pick {
+  const history = team.recentPoints ?? [];
+
+  const result = calculateHistoricalPick(
+    history,
+    team.projectedPoints,
+    undefined,
+    true
+  );
+
+  const quality: Pick["quality"] =
+    result.sampleSize >= 12
+      ? "high"
+      : result.sampleSize >= 7
+        ? "medium"
+        : result.sampleSize >= 5
+          ? "low"
+          : "unknown";
+
+  return {
+    id: `team-${gameId}-${team.teamId}`,
+    gameId,
+    gameLabel,
+    teamAbbreviation: team.teamAbbreviation,
+    type: "Team",
+    name: team.teamAbbreviation,
+    value: team.projectedPoints,
+    line: result.line,
+    direction: result.direction,
+    quality,
+    hitRate: result.hitRate,
+    sampleSize: result.sampleSize,
+    trend: team.trend,
+    recentValues: history.slice(0, 15),
+  };
+}
+
+/* AUTOMATISCHE KANDIDATEN (ohne manuelle Eingaben) */
+
+export function buildAutoCandidates(
+  relevantGames: NbaGame[],
+  forecasts: GameForecast[],
+  teamStats: TeamSeasonStat[] = []
+): Pick[] {
+  const gameMap = new Map(relevantGames.map((game) => [game.id, game]));
+  const result: Pick[] = [];
+
+    forecasts.forEach((forecast) => {
+      const game = gameMap.get(forecast.gameId);
+      if (!game) return;
+
+      const gameLabel =
+        `${game.awayTeam.abbreviation} vs. ${game.homeTeam.abbreviation}`;
+
+      // Sieger-Tipp aus der vorhandenen ESPN-Siegprognose.
+      const homeWin = Number(forecast.homeWinProbability);
+      const awayWin = Number(forecast.awayWinProbability);
+      if (Number.isFinite(homeWin) && Number.isFinite(awayWin) && homeWin !== awayWin) {
+        const homeIsFavored = homeWin > awayWin;
+        const winnerTeam = homeIsFavored ? game.homeTeam : game.awayTeam;
+        const winnerProbability = Math.max(homeWin, awayWin);
+        // Historische Siegerquote aus den bereits geladenen Team-Spielprotokollen.
+        const winnerTeamHistory = teamStats.find(
+          (item) =>
+            item.team.abbreviation.toUpperCase() ===
+            winnerTeam.abbreviation.toUpperCase()
+        )?.games ?? [];
+        const winnerResults = winnerTeamHistory
+          .slice(0, 15)
+          .map((pastGame) =>
+            pastGame.result === "W" ? 1 : pastGame.result === "L" ? 0 : null
+          )
+          .filter((value): value is 0 | 1 => value !== null);
+        const winnerHits = winnerResults.filter((value) => value === 1).length;
+        result.push({
+          id: `winner-${forecast.gameId}-${winnerTeam.abbreviation}`,
+          gameId: forecast.gameId,
+          gameLabel,
+          teamAbbreviation: winnerTeam.abbreviation,
+          type: "Team",
+          market: "WINNER",
+          name: winnerTeam.abbreviation,
+          value: winnerProbability <= 1 ? winnerProbability * 100 : winnerProbability,
+          line: 0,
+          direction: "SIEG",
+          quality: winnerResults.length >= 12 ? "high" : winnerResults.length >= 7 ? "medium" : winnerResults.length >= 5 ? "low" : "unknown",
+          hitRate: winnerResults.length ? winnerHits / winnerResults.length : undefined,
+          sampleSize: winnerResults.length,
+          recentValues: winnerResults,
+        });
+      }
+
+      forecast.playerProjections.forEach(
+        (player: PlayerProjection) => {
+          // Spieler-Prop-Auswahlen ausschließlich aus den tatsächlich gelieferten Bet365-Märkten.
+          const bookmakerProps = (player as PlayerProjection & {
+            bookmakerProps?: BookmakerPlayerProp[];
+          }).bookmakerProps ?? [];
+          bookmakerProps.forEach((prop: BookmakerPlayerProp) => {
+            if (!Number.isFinite(prop.line) || prop.line < 0) return;
+            if (typeof prop.overOdds === "number" && Number.isFinite(prop.overOdds)) {
+              result.push(calculateBookmakerPlayerPick(player, forecast.gameId, gameLabel, prop.market, prop.line, "OVER", prop.overOdds));
+            }
+            if (typeof prop.underOdds === "number" && Number.isFinite(prop.underOdds)) {
+              result.push(calculateBookmakerPlayerPick(player, forecast.gameId, gameLabel, prop.market, prop.line, "UNDER", prop.underOdds));
+            }
+          });
+          // Punkte, Rebounds und Assists werden wieder aus den vorhandenen
+          // Spielhistorien und Modellprognosen berechnet. Bet365-Props bleiben
+          // zusätzlich verfügbar, falls der Anbieter sie tatsächlich liefert.
+          const playerMarkets = [
+            { market: "PTS" as const, forecastValue: player.pointsLine, getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.points },
+            { market: "REB" as const, forecastValue: player.reboundsLast15Average, getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.rebounds },
+            { market: "AST" as const, forecastValue: player.assistsLast15Average, getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.assists },
+          ];
+          playerMarkets.forEach(({ market, forecastValue, getValue }) => {
+            const history = (player.recentGames ?? [])
+              .map(getValue)
+              .filter((value) => Number.isFinite(value) && value >= 0)
+              .slice(0, 15);
+            if (history.length < 5 || !Number.isFinite(forecastValue)) return;
+            const historicalPick = calculateHistoricalPick(
+              history,
+              forecastValue,
+              player.uncertaintyRange
+            );
+            if (historicalPick.direction === "KEIN TIPP") return;
+            result.push({
+              id: `model-${forecast.gameId}-${player.id}-${market}`,
+              gameId: forecast.gameId,
+              gameLabel,
+              playerId: String(player.id),
+              type: "Spieler",
+              market,
+              name: player.playerName,
+              value: forecastValue,
+              line: historicalPick.line,
+              direction: historicalPick.direction,
+              quality: player.dataQuality ?? "unknown",
+              uncertainty: player.uncertaintyRange,
+              trend: player.trend,
+              playerImage: getPlayerImage(player),
+              hitRate: historicalPick.hitRate,
+              sampleSize: historicalPick.sampleSize,
+              recentValues: history,
+              injuryStatus: player.injury?.status,
+              opponentFactor: player.opponentDefenseFactor,
+              expectedMinutes: player.expectedMinutes,
+            });
+          });
+
+          // Double-/Triple-Doubles bleiben separate historische Modell-Auswahlen.
+          result.push(
+            calculateMilestonePick(player, forecast.gameId, gameLabel, "DD"),
+            calculateMilestonePick(player, forecast.gameId, gameLabel, "TD")
+          );
+        }
+      );
+
+      (forecast.teamPointsProjections ?? []).forEach((team) => {
+        if (
+          !Number.isFinite(team.projectedPoints) ||
+          team.projectedPoints < 0
+        ) {
+          return;
+        }
+
+        result.push(
+          calculateTeamPick(
+            team,
+            forecast.gameId,
+            gameLabel
+          )
+        );
+      });
+      const teamProjections = forecast.teamPointsProjections ?? [];
+      if (teamProjections.length >= 2) {
+        result.push(calculateTotalPick(teamProjections[0], teamProjections[1], forecast.gameId, gameLabel));
+      }
+    });
+
+  return result;
+}
+/* SMARTE TIPP-BEWERTUNG
+ * Jeder Tipp bekommt einen Score von 0–100. Grundlage ist die gewichtete
+ * Trefferquote (letzte 5 Spiele zählen am meisten), dazu kommen Abstand
+ * Prognose ↔ Linie, Trend, Gegnerstärke, Datenqualität und Verletzungsstatus.
+ */
+
+export type ScoredPick = Pick & { score: number; reasons: string[] };
+
+function hitRateInWindow(pick: Pick, size: number): number | undefined {
+  const values = (pick.recentValues ?? [])
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .slice(0, size);
+  if (values.length < Math.min(size, 3)) return undefined;
+  if (pick.market === "WINNER" || pick.market === "DD" || pick.market === "TD") {
+    return values.reduce((sum, value) => sum + value, 0) / values.length;
+  }
+  const hits = values.filter((value) =>
+    pick.direction === "UNDER" ? value <= pick.line : value >= pick.line
+  ).length;
+  return hits / values.length;
+}
+
+const BLOCKED_INJURIES = new Set(["OUT", "DOUBTFUL"]);
+const SHAKY_INJURIES = new Set(["QUESTIONABLE", "GTD"]);
+
+export function scorePick(pick: Pick): ScoredPick | null {
+  if (pick.direction === "KEIN TIPP" || pick.direction === "HANDICAP") return null;
+  if (pick.market === "TD") return null; // Triple-Doubles sind zu selten für Vorschläge
+  // Rebounds/Assists bieten Kevins Buchmacher nicht an.
+  if (pick.market === "REB" || pick.market === "AST") return null;
+  if (pick.market === "PTS") {
+    // Nur Stammspieler mit Linien, die Buchmacher wirklich anbieten.
+    if ((pick.expectedMinutes ?? 0) < 22) return null;
+    if (!Number.isFinite(pick.value) || pick.value < 10) return null;
+    if (pick.line < 7.5) return null;
+  }
+  if (pick.injuryStatus && BLOCKED_INJURIES.has(pick.injuryStatus)) return null;
+  if ((pick.sampleSize ?? 0) < 5) return null;
+
+  const reasons: string[] = [];
+  const l5 = hitRateInWindow(pick, 5);
+  const l10 = hitRateInWindow(pick, 10);
+  const l15 = hitRateInWindow(pick, 15) ?? pick.hitRate;
+  if (l15 === undefined) return null;
+
+  // Gewichtete Trefferquote: aktuelle Form zählt stärker.
+  const weighted =
+    (l5 ?? l15) * 0.4 + (l10 ?? l15) * 0.3 + l15 * 0.3;
+  let score = weighted * 80;
+
+  if (l5 !== undefined && l5 >= 0.8) reasons.push(`${Math.round(l5 * 5)}/5 zuletzt getroffen`);
+  reasons.push(`${Math.round(l15 * 100)} % in ${Math.min(15, pick.sampleSize ?? 15)} Spielen`);
+
+  if (pick.market === "WINNER") {
+    // Siegwahrscheinlichkeit von ESPN mit einrechnen.
+    const probability = pick.value > 1 ? pick.value / 100 : pick.value;
+    if (Number.isFinite(probability) && probability > 0) {
+      score = score * 0.5 + probability * 80 * 0.5;
+      reasons.push(`${Math.round(probability * 100)} % Siegchance`);
+    }
+  } else if (pick.market !== "DD" && pick.line > 0 && Number.isFinite(pick.value)) {
+    // Puffer zwischen Prognose und Linie, relativ zur Schwankung.
+    const sign = pick.direction === "UNDER" ? -1 : 1;
+    const spread = Math.max(1, pick.uncertainty ?? pick.line * 0.15);
+    const edge = ((pick.value - pick.line) * sign) / spread;
+    const edgePoints = Math.max(-8, Math.min(8, edge * 6));
+    score += edgePoints;
+    if (edge >= 0.5) reasons.push(`Prognose ${pick.value.toFixed(1)} klar ${pick.direction === "UNDER" ? "unter" : "über"} Linie`);
+    if (edge < -0.25) reasons.push("Prognose gegen die Richtung");
+  }
+
+  if (pick.trend && pick.direction !== "SIEG") {
+    const aligned =
+      (pick.trend === "up" && pick.direction === "OVER") ||
+      (pick.trend === "down" && pick.direction === "UNDER");
+    const against =
+      (pick.trend === "up" && pick.direction === "UNDER") ||
+      (pick.trend === "down" && pick.direction === "OVER");
+    if (aligned) { score += 4; reasons.push("Trend passt"); }
+    if (against) score -= 5;
+  }
+
+  if (pick.market === "PTS" && pick.opponentFactor !== undefined) {
+    const soft = pick.opponentFactor - 1; // >0 = schwache Defense
+    const sign = pick.direction === "UNDER" ? -1 : 1;
+    score += soft * sign * 80;
+    if (soft * sign >= 0.02) reasons.push("Gegner-Defense passt");
+  }
+
+  if (pick.quality === "high") score += 3;
+  else if (pick.quality === "low") score -= 4;
+  else if (pick.quality === "unknown") score -= 6;
+  if ((pick.sampleSize ?? 0) < 10) score -= 4;
+
+  if (pick.injuryStatus && SHAKY_INJURIES.has(pick.injuryStatus)) {
+    score -= 10;
+    reasons.push(`Achtung: ${pick.injuryStatus}`);
+  }
+
+  return {
+    ...pick,
+    score: Math.round(Math.max(0, Math.min(100, score))),
+    reasons: reasons.slice(0, 3),
+  };
+}
+
+export type SmartSelectionOptions = {
+  size: number;
+  maxPerGame?: number;
+  minScore?: number;
+  excludeIds?: string[];
+  offset?: number;
+};
+
+/** Wählt die besten Tipps aus – max. ein Tipp pro Spieler, begrenzt pro Spiel. */
+export function selectSmartPicks(picks: Pick[], options: SmartSelectionOptions): ScoredPick[] {
+  const { size, maxPerGame = 1, minScore = 0, excludeIds = [], offset = 0 } = options;
+  const ranked = picks
+    .map(scorePick)
+    .filter((pick): pick is ScoredPick => pick !== null && pick.score >= minScore)
+    .sort((a, b) => b.score - a.score);
+
+  const fresh = ranked.filter((pick) => !excludeIds.includes(pick.id));
+  const pool = fresh.length >= size ? fresh : ranked;
+  // Beim Neu-Mischen etwas weiter unten in der Rangliste starten.
+  const start = pool.length > size * 2 ? (offset * Math.ceil(size / 2)) % Math.max(1, pool.length - size) : 0;
+  const ordered = [...pool.slice(start), ...pool.slice(0, start)];
+
+  const perGame = new Map<string, number>();
+  const usedSubjects = new Set<string>();
+  const chosen: ScoredPick[] = [];
+
+  for (const pick of ordered) {
+    if (chosen.length >= size) break;
+    const subject = pick.playerId ? `p-${pick.playerId}` : `${pick.gameId}-${pick.market}-${pick.teamAbbreviation ?? ""}`;
+    if (usedSubjects.has(subject)) continue;
+    if ((perGame.get(pick.gameId) ?? 0) >= maxPerGame) continue;
+    usedSubjects.add(subject);
+    perGame.set(pick.gameId, (perGame.get(pick.gameId) ?? 0) + 1);
+    chosen.push(pick);
+  }
+
+  // Wenn zu wenige Spiele da sind, Begrenzung pro Spiel lockern.
+  if (chosen.length < size && maxPerGame < 3) {
+    return selectSmartPicks(picks, { ...options, maxPerGame: maxPerGame + 1 });
+  }
+  return chosen;
+}
+
+export const MARKET_LABELS: Record<string, string> = {
+  PTS: "Punkte", REB: "Rebounds", AST: "Assists", DD: "Double-Double",
+  TD: "Triple-Double", TEAM: "Team-Punkte", TOTAL: "Gesamtpunkte", WINNER: "Sieg", HANDICAP: "Handicap",
+};
+
+export function describePick(pick: Pick): string {
+  if (pick.market === "WINNER") return `${pick.name} gewinnt`;
+  if (pick.market === "DD") return `${pick.name} Double-Double`;
+  const market = MARKET_LABELS[pick.market ?? ""] ?? (pick.type === "Gesamtpunkte" ? "Gesamtpunkte" : "Punkte");
+  const dir = pick.direction === "UNDER" ? "Unter" : "Über";
+  const subject = pick.type === "Gesamtpunkte" ? pick.gameLabel : pick.name;
+  return `${subject} ${dir} ${pick.line.toFixed(1)} ${market}`;
+}

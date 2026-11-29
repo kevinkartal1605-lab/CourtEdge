@@ -22,6 +22,7 @@ import {
   Undo2,
   BrainCircuit,
   Radio,
+  Swords,
 } from "lucide-react";
 
 import type {
@@ -38,13 +39,15 @@ import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
 import BilanzPanel from "./BilanzPanel";
 import LiveCenter, { LiveBoxscore, useLiveScoreboard } from "./LiveCenter";
+import Matchups from "./Matchups";
 import OddsPanel from "@/app/edge-lab/OddsPanel";
 
-type View = "overview" | "live" | "combined" | "statistics" | "players" | "slips";
+type View = "overview" | "live" | "matchups" | "combined" | "statistics" | "players" | "slips";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Dashboard", icon: LayoutDashboard },
   { id: "live", label: "Live", icon: Radio },
+  { id: "matchups", label: "Begegnungen", icon: Swords },
   { id: "players", label: "Spieler", icon: Users },
   { id: "statistics", label: "Teams", icon: BarChart3 },
   { id: "combined", label: "Kombis", icon: Layers3 },
@@ -2318,6 +2321,18 @@ export default function CourtVisionDashboard({
                 <EmptyState title="Noch keine Teamstatistiken" description="Die Teamdaten konnten aktuell nicht geladen werden. Bitte später erneut versuchen." />
               )}
           </section>
+          {activeView === "matchups" && (
+            <section className={styles.fullView}>
+              <Matchups
+                games={data.games}
+                forecasts={data.forecasts}
+                teamStats={data.teamStats}
+                selectedIds={slipSelectedIds}
+                onAddPicks={(ids) => setSlipSelectedIds((current) => [...current, ...ids.filter((id) => !current.includes(id))])}
+              />
+            </section>
+          )}
+
           {activeView === "live" && (
             <section className={styles.fullView}>
               <LiveCenter slips={savedSlips} active={activeView === "live"} />
