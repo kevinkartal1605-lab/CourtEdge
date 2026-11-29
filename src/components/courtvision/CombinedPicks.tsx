@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AnalysisBoard from "./AnalysisBoard";
+import { adjustHitRate } from "../../lib/nba/hit-rate";
 import {
   Check,
   Plus,
@@ -1009,8 +1010,9 @@ export default function CombinedPicks({
     const eligible = candidates
       .filter((pick) => pick.direction !== "KEIN TIPP")
       .sort((a, b) => {
+        // Bereinigte Quote: 14/15 schlägt 9/9, weil mehr Spiele dahinterstehen
         const hitDifference =
-          (b.hitRate ?? 0) - (a.hitRate ?? 0);
+          (adjustHitRate(b.hitRate, b.sampleSize) ?? 0) - (adjustHitRate(a.hitRate, a.sampleSize) ?? 0);
 
         if (hitDifference !== 0) return hitDifference;
 
@@ -1141,6 +1143,8 @@ export default function CombinedPicks({
             Historisch getroffen: {(pick.hitRate * 100).toFixed(0)}%
             {" · "}
             {pick.sampleSize} Spiele
+            {" · bereinigt "}
+            {Math.round((adjustHitRate(pick.hitRate, pick.sampleSize) ?? pick.hitRate) * 100)}%
           </div>
         ) : (
           <div style={{ ...styles.muted, fontSize: 11, marginTop: 4 }}>
