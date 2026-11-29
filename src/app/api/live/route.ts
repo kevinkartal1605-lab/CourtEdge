@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       gameId: boxGame.gameId, state: boxGame.state, detail: boxGame.detail, teams: boxGame.teams ?? [],
       players: boxGame.players
         .filter((player) => !player.didNotPlay && ((player.stats.MIN ?? 0) > 0 || (player.stats.PTS ?? 0) + (player.stats.REB ?? 0) + (player.stats.AST ?? 0) > 0))
-        .map((player) => ({ id: player.playerId, name: player.playerName, team: player.teamAbbreviation, starter: player.starter, ...player.stats })),
+        .map((player) => ({ id: player.playerId, name: player.playerName, team: player.teamAbbreviation, starter: player.starter, onCourt: player.onCourt, ...player.stats })),
     } : null;
     return NextResponse.json({ games, picks: pickStatus, boxscore, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

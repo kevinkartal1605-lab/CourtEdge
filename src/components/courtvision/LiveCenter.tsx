@@ -269,7 +269,7 @@ export function useLiveScoreboard(enabled = true) {
   return games;
 }
 
-type BoxPlayer = { id: string; name?: string; team?: string; starter?: boolean; MIN?: number; PTS?: number; REB?: number; AST?: number; "3PM"?: number };
+type BoxPlayer = { id: string; name?: string; team?: string; starter?: boolean; onCourt?: boolean; MIN?: number; PTS?: number; REB?: number; AST?: number; "3PM"?: number };
 type Boxscore = { gameId: string; state: LiveGame["state"]; detail?: string; teams: LiveTeam[]; players: BoxPlayer[] };
 
 /** Live-Spielerstatistiken für das ausgewählte Spiel im Dashboard. */
@@ -307,6 +307,9 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
     .filter((player) => !activeTeam || player.team === activeTeam)
     .sort((a, b) => (b.PTS ?? 0) - (a.PTS ?? 0) || (b.MIN ?? 0) - (a.MIN ?? 0));
   const isLive = box.state === "in";
+  // Punkt nur zeigen, wenn ESPN wirklich 5 Spieler pro Team als "auf dem Feld" markiert.
+  const onCourtCount = rows.filter((player) => player.onCourt).length;
+  const showCourt = isLive && onCourtCount > 0 && onCourtCount <= 5;
   const cols: Array<[keyof BoxPlayer, string]> = [["MIN", "MIN"], ["PTS", "PTS"], ["REB", "REB"], ["AST", "AST"], ["3PM", "3P"]];
 
   return (
@@ -342,13 +345,19 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
 
       <div style={{ marginTop: 10, fontSize: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, color: C.muted, fontSize: 10, fontWeight: 800, padding: "0 0 6px", borderBottom: `1px solid ${C.border}` }}>
-          <span>SPIELER</span>
+          <span>SPIELER{showCourt ? <span style={{ fontWeight: 600, marginLeft: 8, letterSpacing: 0 }}><span style={{ color: "#fff" }}>●</span> auf dem Feld</span> : null}</span>
           {cols.map(([, label]) => <span key={label} style={{ textAlign: "right" }}>{label}</span>)}
         </div>
         {rows.map((player) => (
           <div key={player.id || player.name} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, padding: "7px 0", borderBottom: `1px solid ${C.border}`, alignItems: "center" }}>
-            <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: player.starter ? 700 : 500, color: player.starter ? C.text : "#c3d3cb" }}>
-              {player.name}
+            <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+              {showCourt && (
+                <span title={player.onCourt ? "Auf dem Feld" : "Auf der Bank"}
+                  style={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, background: player.onCourt ? "#ffffff" : "transparent", border: player.onCourt ? "none" : `1px solid ${C.border}`, boxShadow: player.onCourt ? "0 0 6px rgba(255,255,255,.7)" : "none" }} />
+              )}
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: player.starter ? 700 : 500, color: player.onCourt && showCourt ? "#ffffff" : player.starter ? C.text : "#c3d3cb" }}>
+                {player.name}
+              </span>
             </span>
             {cols.map(([key, label]) => (
               <span key={label} style={{ textAlign: "right", fontWeight: key === "PTS" ? 900 : 600, color: key === "PTS" ? C.text : "#c3d3cb" }}>

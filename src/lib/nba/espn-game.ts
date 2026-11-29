@@ -1,7 +1,7 @@
 // ESPN-Spieldaten (Spielstand, Status, Boxscore) – genutzt von Abrechnung und Live-Ansicht.
 export const ESPN_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 
-export type PlayerBox = { playerId: string; playerName?: string; stats: Record<string, number>; didNotPlay: boolean; teamAbbreviation?: string; starter?: boolean };
+export type PlayerBox = { playerId: string; playerName?: string; stats: Record<string, number>; didNotPlay: boolean; teamAbbreviation?: string; starter?: boolean; onCourt?: boolean };
 export type GameResult = {
   gameId: string; state: "pre" | "in" | "post" | "unknown";
   completed: boolean; cancelled: boolean; postponed: boolean;
@@ -96,6 +96,8 @@ export async function getGame(gameId: string): Promise<GameResult> {
             playerName,
             teamAbbreviation,
             starter: athlete?.starter === true,
+            // ESPN markiert im Live-Boxscore die Spieler auf dem Feld (onCourt bzw. active).
+            onCourt: typeof athlete?.onCourt === "boolean" ? athlete.onCourt : typeof athlete?.active === "boolean" ? athlete.active : undefined,
             stats,
             didNotPlay: didNotPlay && !Object.values(stats).some((value) => value > 0),
           });
