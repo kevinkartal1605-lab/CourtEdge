@@ -6,6 +6,8 @@ const nextConfig = {
     ...(process.env.REPLIT_DEV_DOMAIN ? [process.env.REPLIT_DEV_DOMAIN] : []),
   ],
   poweredByHeader: false,
+  // Die Startseite wird beim Build vorberechnet und lädt dabei viele ESPN-Daten.
+  staticPageGenerationTimeout: 180,
   reactStrictMode: true,
 };
 

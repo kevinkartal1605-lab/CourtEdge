@@ -2005,7 +2005,8 @@ export default function CourtVisionDashboard({
       } catch (error) { console.warn("Automatische Scheinabrechnung noch nicht möglich:", error); }
     };
     void settle();
-    const timer = window.setInterval(() => { void settle(); }, 60_000);
+    // Nur abrechnen, solange die App im Vordergrund ist.
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void settle(); }, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [savedSlips, savedSlipsLoaded]);
 

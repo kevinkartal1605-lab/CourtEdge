@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+// Ergebnisse (Analyse, Quoten) liefert das Vercel-CDN 10 Minuten aus, ohne die Funktion neu zu starten.
 import { parlayCacheMinutes, parlayGet } from "@/lib/parlay-client";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +52,7 @@ export async function GET() {
       games,
       props,
       disclaimer: "Es werden ausschließlich tatsächlich vom Feed gelieferte Quoten angezeigt. Nicht verfügbare Märkte oder Buchmacher werden nicht ergänzt oder geschätzt. Die EU-Region garantiert keine deutsche Zulassung oder persönliche Verfügbarkeit.",
-    }, { headers: { "Cache-Control": "no-store" } });
+    }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1800" } });
   } catch (error) {
     console.error("CourtEdge odds fetch failed:", error);
     return NextResponse.json({

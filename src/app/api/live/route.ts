@@ -21,7 +21,19 @@ export type LivePickStatus = {
   current?: number; target?: number; detail?: string; note?: string;
 };
 
-async function loadScoreboard(): Promise<LiveGame[]> {
+// Scoreboard 20 Sekunden zwischenspeichern: Alle offenen Tabs teilen sich dann
+// einen ESPN-Aufruf statt alle 30 Sekunden jeweils einen eigenen.
+const SCOREBOARD_TTL_MS = 20_000;
+let scoreboardCache: { expires: number; promise: Promise<LiveGame[]> } | null = null;
+
+function loadScoreboard(): Promise<LiveGame[]> {
+  if (scoreboardCache && scoreboardCache.expires > Date.now()) return scoreboardCache.promise;
+  const promise = fetchScoreboard().catch((error) => { scoreboardCache = null; throw error; });
+  scoreboardCache = { expires: Date.now() + SCOREBOARD_TTL_MS, promise };
+  return promise;
+}
+
+async function fetchScoreboard(): Promise<LiveGame[]> {
   const response = await fetch(`${ESPN_API}/scoreboard`, { headers: { accept: "application/json" }, cache: "no-store" });
   if (!response.ok) throw new Error(`ESPN Scoreboard ${response.status}`);
   const data: any = await response.json();
