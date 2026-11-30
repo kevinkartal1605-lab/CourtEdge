@@ -37,6 +37,7 @@ import type {
 
 import styles from "./CourtVisionDashboard.module.css";
 import CombinedPicks, { type Pick } from "./CombinedPicks";
+import SlipEvaluation from "./SlipEvaluation";
 import BilanzPanel from "./BilanzPanel";
 import LiveCenter, { LiveBoxscore, useLiveScoreboard } from "./LiveCenter";
 import Matchups from "./Matchups";
@@ -2342,110 +2343,21 @@ export default function CourtVisionDashboard({
           {activeView === "slips" && (
             <section className={`${styles.fullView} ${styles.slipsView}`}>
               {evaluationSlip ? (
-                (() => {
-                  const counts = {
-                    won: evaluationSlip.picks.filter((pick) => pick.result === "gewonnen").length,
-                    lost: evaluationSlip.picks.filter((pick) => pick.result === "verloren").length,
-                    open: evaluationSlip.picks.filter((pick) => !pick.result || pick.result === "offen").length,
-                    push: evaluationSlip.picks.filter((pick) => pick.result === "push").length,
-                    void: evaluationSlip.picks.filter((pick) => pick.result === "void").length,
-                  };
-                  const decided = counts.won + counts.lost;
-                  const hitRate = decided > 0 ? Number(((counts.won / decided) * 100).toFixed(1)) : null;
-                  const picksWithOdds = evaluationSlip.picks.filter(
-                    (pick) => typeof pick.odds === "number" && Number.isFinite(pick.odds) && pick.odds >= 1
-                  );
-                  const averageOdds = picksWithOdds.length > 0
-                    ? picksWithOdds.reduce((sum, pick) => sum + (pick.odds as number), 0) / picksWithOdds.length
-                    : null;
-                  // Simulation: Jeder Tipp wird einzeln mit 1 Einheit Einsatz gerechnet.
-                  // Gewinn: Quote minus 1; Verlust: minus 1; Push/VOID: 0 Einheiten.
-                  const individuallySettledPicks = evaluationSlip.picks.filter(
-                    (pick) => pick.result === "gewonnen" || pick.result === "verloren" || pick.result === "push" || pick.result === "void"
-                  );
-                  const individualProfitUnits = individuallySettledPicks.reduce((sum, pick) => {
-                    if (pick.result === "gewonnen") {
-                      return sum + (typeof pick.odds === "number" && Number.isFinite(pick.odds) && pick.odds >= 1 ? pick.odds - 1 : 0);
-                    }
-                    if (pick.result === "verloren") return sum - 1;
-                    return sum;
-                  }, 0);
-                  const profitHasCompleteWinningOdds = individuallySettledPicks
-                    .filter((pick) => pick.result === "gewonnen")
-                    .every((pick) => typeof pick.odds === "number" && Number.isFinite(pick.odds) && pick.odds >= 1);
-                  const labelColor = (result?: string) =>
-                    result === "gewonnen" ? "#75d99c" :
-                    result === "verloren" ? "#ff8585" :
-                    result === "push" || result === "void" ? "#e8bd75" : "#7fc8f2";
-                  const resultLabel = (result?: string) =>
-                    result === "gewonnen" ? "Gewonnen" :
-                    result === "verloren" ? "Verloren" :
-                    result === "push" ? "Push" :
-                    result === "void" ? "VOID" : "Offen";
-                  return (
-                    <div style={{ display: "grid", gap: 18 }}>
-                      <button type="button" onClick={() => setEvaluatingSlipId(null)} style={{ justifySelf: "start", display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 10, border: "1px solid rgba(87,170,120,.35)", background: "rgba(43,115,70,.14)", color: "#9be0b4", fontWeight: 800, cursor: "pointer" }}>
-                        <ArrowLeft size={17} /> Zurück zu meinen Scheinen
-                      </button>
-                      <div className={styles.slipsHero}>
-                        <div>
-                          <span className={styles.slipsEyebrow}>COURTVISION · SCHEIN-AUSWERTUNG</span>
-                          <h2>Schein #{String(savedSlips.length - savedSlips.findIndex((item) => item.id === evaluationSlip.id)).padStart(4, "0")}</h2>
-                          <p>{new Date(evaluationSlip.createdAt).toLocaleString("de-DE")} · {evaluationSlip.picks.length} Tipps</p>
-                        </div>
-                        <div className={styles.slipsHeroIcon}><BarChart3 size={34} /></div>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))", gap: 10 }}>
-                        <div className={styles.slipSummaryCard} style={{ display: "grid", alignContent: "center", justifyItems: "start", gap: 6, minWidth: 0 }}><small style={{ lineHeight: 1.3 }}>Trefferquote</small><strong style={{ fontSize: 32, lineHeight: 1.1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{hitRate === null ? "–" : `${hitRate.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`}</strong></div>
-                        <div className={styles.slipSummaryCard} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignContent: "center", justifyItems: "start", gap: 6, minWidth: 0 }}><small style={{ display: "block", lineHeight: 1.3 }}>Durchschnittsquote</small><strong style={{ display: "block", fontSize: 25, lineHeight: 1.15, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{averageOdds === null ? "–" : averageOdds.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
-                        <div className={styles.slipSummaryCard}><small>Gewonnen</small><strong style={{ color: "#75d99c" }}>{counts.won}</strong></div>
-                        <div className={styles.slipSummaryCard}><small>Verloren</small><strong style={{ color: "#ff8585" }}>{counts.lost}</strong></div>
-                        <div className={styles.slipSummaryCard} style={{ gridColumn: "1 / -1", display: "grid", gap: 5 }}><small>Einzel-Tipps · je 1 Einheit Einsatz</small><strong style={{ color: individualProfitUnits > 0 ? "#75d99c" : individualProfitUnits < 0 ? "#ff8585" : "#f1f5f2", fontSize: 28, fontVariantNumeric: "tabular-nums" }}>{profitHasCompleteWinningOdds ? `${individualProfitUnits > 0 ? "+" : ""}${individualProfitUnits.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Einheiten` : "Nicht vollständig berechenbar"}</strong><span style={{ color: "#9eaaa3", fontSize: 12, lineHeight: 1.4 }}>Jeder Tipp einzeln mit 1 Einheit gerechnet: Gewinn = Quote − 1, Verlust = −1; Push/VOID = 0.</span></div>
-                      </div>
-                      <div className={styles.slipCard} style={{ padding: 16 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-                          <strong style={{ fontSize: 17 }}>Einzelauswertung</strong>
-                          <span style={{ color: evaluationSlip.status === "verloren" ? "#ff8585" : evaluationSlip.status === "gewonnen" ? "#75d99c" : "#e8bd75", fontWeight: 900 }}>Gesamtschein: {evaluationSlip.status}</span>
-                        </div>
-                        <div style={{ display: "grid", gap: 0, marginTop: 10 }}>
-                          {evaluationSlip.picks.map((pick, index) => {
-                            const isPlayerPick = pick.type === "Spieler";
-                            const matchingPlayer = isPlayerPick
-                              ? data.forecasts.flatMap((forecast) => forecast.playerProjections).find((player) => player.playerName.toLowerCase() === pick.name.toLowerCase())
-                              : undefined;
-                            const portrait = pick.playerImage || (matchingPlayer ? getPlayerImage(String(matchingPlayer.id)) : undefined);
-                            const teamCode = pick.type === "Team" ? resolveTeamAbbreviation(pick.name, pick.teamAbbreviation) : "";
-                            return (
-                            <div key={`${evaluationSlip.id}-evaluation-${pick.id}-${index}`} style={{ display: "grid", gridTemplateColumns: "34px 48px minmax(0, 1fr) auto", gap: 10, alignItems: "center", padding: "13px 0", borderTop: "1px solid rgba(120,160,135,.18)" }}>
-                              <span style={{ width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: 9, background: "rgba(43,115,70,.18)", color: "#9be0b4", fontWeight: 900 }}>{index + 1}</span>
-                              <div style={{ width: 48, height: 54, borderRadius: 10, overflow: "hidden", border: "1px solid rgba(87,170,120,.35)", background: "rgba(43,115,70,.14)", display: "grid", placeItems: "center", flexShrink: 0 }}>
-                                {isPlayerPick && portrait ? (
-                                  <img src={portrait} alt={pick.name} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top center" }} />
-                                ) : teamCode ? (
-                                  <img src={getTeamLogo(teamCode)} alt={pick.name} loading="lazy" style={{ width: "82%", height: "82%", objectFit: "contain" }} />
-                                ) : (
-                                  <span style={{ color: "#9be0b4", fontWeight: 900 }}>{pick.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span>
-                                )}
-                              </div>
-                              <div style={{ minWidth: 0 }}>
-                                <strong style={{ display: "block", color: "#f1f5f2" }}>{pick.name}</strong>
-                                <span style={{ display: "block", color: "#aebbb5", fontSize: 12, marginTop: 3 }}>{pick.type}{pick.market ? ` · ${pick.market}` : ""} · {pick.gameLabel}</span>
-                                <span style={{ display: "block", color: pick.direction === "UNDER" ? "#7fc8f2" : "#75d99c", fontSize: 13, fontWeight: 800, marginTop: 4 }}>{pick.market === "WINNER" ? "SIEGER" : pick.market === "HANDICAP" ? `HANDICAP ${pick.line > 0 ? "+" : ""}${pick.line}` : `${pick.direction} ${pick.line}`}{typeof pick.actualValue === "number" ? ` · Ist ${pick.actualValue}` : ""}</span>
-                                {pick.resultReason && <span style={{ display: "block", color: "#9eaaa3", fontSize: 12, marginTop: 3 }}>{pick.resultReason}</span>}
-                              </div>
-                              <div style={{ textAlign: "right", minWidth: 75 }}>
-                                <strong style={{ color: labelColor(pick.result), fontSize: 13 }}>{resultLabel(pick.result)}</strong>
-                                {typeof pick.odds === "number" && <span style={{ display: "block", color: "#aebbb5", fontSize: 12, marginTop: 4 }}>Quote {pick.odds.toFixed(2)}</span>}
-                              </div>
-                            </div>
-                            );
-                          })}
-                        </div>
-                        <p style={{ margin: "12px 0 0", color: "#9eaaa3", fontSize: 12, lineHeight: 1.5 }}>Trefferquote = gewonnene Tipps ÷ (gewonnene + verlorene Tipps). Beispiel: 9 Gewinne und 3 Verluste ergeben 9 ÷ 12 = 75,0 %. Offene Tipps, Push und VOID zählen nicht mit. Ein einziger verlorener Tipp macht den gesamten Kombischein weiterhin verloren.</p>
-                      </div>
-                    </div>
-                  );
-                })()
+                <SlipEvaluation
+                  slip={evaluationSlip}
+                  slipNumber={savedSlips.length - savedSlips.findIndex((item) => item.id === evaluationSlip.id)}
+                  onBack={() => setEvaluatingSlipId(null)}
+                  portraitFor={(pick) => {
+                    if (pick.playerImage) return pick.playerImage;
+                    const match = data.forecasts.flatMap((forecast) => forecast.playerProjections).find((player) => player.playerName.toLowerCase() === pick.name.toLowerCase());
+                    return match ? getPlayerImage(String(match.id)) : undefined;
+                  }}
+                  logoFor={(pick) => {
+                    if (pick.type !== "Team") return undefined;
+                    const code = resolveTeamAbbreviation(pick.name, pick.teamAbbreviation);
+                    return code ? getTeamLogo(code) : undefined;
+                  }}
+                />
               ) : (
               <>
               <div className={styles.slipsHero}>
