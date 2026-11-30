@@ -2330,6 +2330,14 @@ export default function CourtVisionDashboard({
                 teamStats={data.teamStats}
                 selectedIds={slipSelectedIds}
                 onAddPicks={(ids) => setSlipSelectedIds((current) => [...current, ...ids.filter((id) => !current.includes(id))])}
+                propsHandlers={{
+                  onAddPlayerPick: (playerId, market, direction, line) => addPlayerPickToSlip(playerId, market, direction, line, "all"),
+                  onAddTeamPick: (team, direction, line, recentValues) => addTeamPickToSlip(team, direction, line, recentValues, "all"),
+                  onAddCustomPick: (pick) => {
+                    setRestoredSlipPicks((current) => [...current.filter((item) => item.id !== pick.id), pick]);
+                    setSlipSelectedIds((current) => current.includes(pick.id) ? current : [...current, pick.id]);
+                  },
+                }}
               />
             </section>
           )}

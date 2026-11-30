@@ -6,6 +6,7 @@ import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, TeamSeasonStat, TeamGameSummary } from "../../lib/nba/types";
 import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "../../lib/nba/picks";
 import { useLiveScoreboard } from "./LiveCenter";
+import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
 
 type Props = {
   games: NbaGame[];
@@ -13,6 +14,8 @@ type Props = {
   teamStats?: TeamSeasonStat[];
   selectedIds: string[];
   onAddPicks: (ids: string[]) => void;
+  /** Eigene Linien aus „Prognosen zum Spiel“ zum Schein hinzufügen */
+  propsHandlers?: GamePropsHandlers;
 };
 
 type Meeting = { date: string; homeAbbreviation: string; awayAbbreviation: string; homeScore: number; awayScore: number; winner: string };
@@ -104,7 +107,7 @@ function FormRow({ abbr, stat }: { abbr: string; stat?: TeamSeasonStat }) {
   );
 }
 
-export default function Matchups({ games, forecasts, teamStats = [], selectedIds, onAddPicks }: Props) {
+export default function Matchups({ games, forecasts, teamStats = [], selectedIds, onAddPicks, propsHandlers }: Props) {
   const live = useLiveScoreboard(games.length > 0);
   const sorted = useMemo(
     () => [...games].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? ""))),
@@ -345,6 +348,19 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           );
         })}
       </Card>
+
+      {/* Prognosen zum Spiel mit eigener Linie */}
+      {propsHandlers && (
+        <GamePropsInput
+          game={game}
+          forecast={forecast}
+          canAdd={canAdd}
+          selectedIds={selectedIds}
+          homeRecent={(statFor(home.abbreviation)?.games ?? []).map((g) => ({ scored: g.pointsScored, allowed: g.pointsAllowed }))}
+          awayRecent={(statFor(away.abbreviation)?.games ?? []).map((g) => ({ scored: g.pointsScored, allowed: g.pointsAllowed }))}
+          handlers={propsHandlers}
+        />
+      )}
     </div>
   );
 }
