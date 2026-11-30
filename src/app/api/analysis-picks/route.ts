@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+// Ergebnisse (Analyse, Quoten) liefert das Vercel-CDN 10 Minuten aus, ohne die Funktion neu zu starten.
 import { parlayCacheMinutes, parlayGet } from "@/lib/parlay-client";
 import { getUpcomingGames, getPlayerSeasonStats, getGameForecasts } from "@/lib/nba/provider";
 import type { PlayerProjection } from "@/lib/nba/types";
@@ -150,7 +151,7 @@ function modelOnlyResponse(games:any[],players:any[],forecasts:any[],reason:stri
     generatedAt:new Date().toISOString(),mode:"model",notice:reason,threshold:80,picks,bestCandidate:picks[0]??null,
     diagnostics:{games:games.length,rosterPlayers:players.length,projections:forecasts.reduce((n:number,f:any)=>n+f.playerProjections.length,0),oddsRows:0,gameOddsEvents:0,gameMarkets:0,teamTotalRows:0,pointsMarketRows:0,allowedBookRows:0,matchedPlayers:0,rowsWithSample:0,rowsWithPrice:0,rowsAtOrAboveThreshold:picks.filter(p=>p.probability>=80).length,bookmakers:[]},
     method:"Eigene Linien ohne Buchmacher-Quoten: Spieler-Punktemarken aus Saisonwert und letzten 10 Spielen (Normalverteilung, Streuung der letzten 15), Double-Double aus den letzten 15 Spielen, Team-/Gesamtpunkte und Sieger aus den Team-Punkteprognosen.",
-  },{headers:{"Cache-Control":"no-store"}});
+  },{headers:{"Cache-Control":"public, s-maxage=600, stale-while-revalidate=1800"}});
 }
 
 export async function GET() {
@@ -316,7 +317,7 @@ export async function GET() {
       }
     }
     picks.sort((a,b)=>b.probability-a.probability);
-    return NextResponse.json({generatedAt:new Date().toISOString(),cacheMinutes:parlayCacheMinutes(),creditsRemaining:creditsRemaining.length?Math.min(...creditsRemaining):null,threshold:80,picks,bestCandidate,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung: Sieger/Handicap/Gesamtpunkte aus Team-Punkteprognosen und Streuungsannahmen; Team-Punkte aus Teamform; Spieler-Punkte aus Saisonwert, letzten 10 Spielen und Streuung der letzten 15 Spiele. Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({generatedAt:new Date().toISOString(),cacheMinutes:parlayCacheMinutes(),creditsRemaining:creditsRemaining.length?Math.min(...creditsRemaining):null,threshold:80,picks,bestCandidate,diagnostics,rawOddsCount:odds.length,method:"Unabhängige Schätzung: Sieger/Handicap/Gesamtpunkte aus Team-Punkteprognosen und Streuungsannahmen; Team-Punkte aus Teamform; Spieler-Punkte aus Saisonwert, letzten 10 Spielen und Streuung der letzten 15 Spiele. Normalverteilungsmodell, nicht historisch kalibriert."},{headers:{"Cache-Control":"public, s-maxage=600, stale-while-revalidate=1800"}});
   } catch(error) {
     console.error("High-confidence picks failed:",error);
     return NextResponse.json({error:error instanceof Error?error.message:"Analyse fehlgeschlagen."},{status:502});

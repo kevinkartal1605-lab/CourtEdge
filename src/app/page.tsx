@@ -8,6 +8,11 @@ import {
   getTeamSeasonStats,
 } from "@/lib/nba/provider";
 
+// Startseite samt Prognosen höchstens alle 10 Minuten neu berechnen (ISR).
+// Dazwischen liefert Vercel die fertige Seite aus, ohne Rechenzeit zu verbrauchen.
+// Live-Spielstände kommen separat über /api/live und bleiben aktuell.
+export const revalidate = 600;
+
 export default async function HomePage() {
   const data = await getDemoDashboardData();
 

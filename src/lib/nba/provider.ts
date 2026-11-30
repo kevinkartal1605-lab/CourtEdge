@@ -48,8 +48,14 @@ function getCached<T>(
   return promise;
 }
 
+// ESPN-Antworten landen 10 Minuten im Next.js-Datencache. "no-store" würde die
+// Startseite bei jedem Aufruf komplett neu berechnen lassen (alle Kader,
+// Spielprotokolle und Prognosen) – das war der größte CPU-Verbraucher.
+// Routen mit dynamic = "force-dynamic" laden weiterhin frisch.
+const ESPN_REVALIDATE_SECONDS = 600;
+
 async function fetchJson(url: string): Promise<any> {
-  const response = await fetch(url, { cache: "no-store" });
+  const response = await fetch(url, { next: { revalidate: ESPN_REVALIDATE_SECONDS } });
   if (!response.ok) throw new Error(`ESPN Fehler ${response.status}: ${url}`);
   return response.json();
 }

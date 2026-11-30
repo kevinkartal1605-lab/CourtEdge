@@ -21,7 +21,32 @@ export function statNumber(value: unknown): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-export async function getGame(gameId: string): Promise<GameResult> {
+// Zwischenspeicher für ESPN-Spieldaten, damit Live-Ansicht und Abrechnung nicht
+// bei jedem Aufruf neu laden und parsen. Wie lange ein Eintrag gilt, hängt vom
+// Spielstatus ab: beendete Spiele ändern sich nicht mehr, laufende schon.
+const GAME_TTL_MS = { in: 20_000, pre: 2 * 60_000, post: 6 * 60 * 60_000, unknown: 60_000 } as const;
+const gameCache = new Map<string, { expires: number; promise: Promise<GameResult> }>();
+
+export function getGame(gameId: string): Promise<GameResult> {
+  const hit = gameCache.get(gameId);
+  if (hit && hit.expires > Date.now()) return hit.promise;
+  // Solange ESPN noch lädt, teilen sich gleichzeitige Anfragen denselben Aufruf.
+  const promise = loadGame(gameId).then(
+    (game) => {
+      gameCache.set(gameId, { expires: Date.now() + GAME_TTL_MS[game.state], promise });
+      return game;
+    },
+    (error) => { gameCache.delete(gameId); throw error; },
+  );
+  gameCache.set(gameId, { expires: Date.now() + GAME_TTL_MS.in, promise });
+  if (gameCache.size > 300) {
+    const now = Date.now();
+    for (const [key, entry] of gameCache) if (entry.expires <= now) gameCache.delete(key);
+  }
+  return promise;
+}
+
+async function loadGame(gameId: string): Promise<GameResult> {
   const response = await fetch(`${ESPN_API}/summary?event=${encodeURIComponent(gameId)}`, {
     headers: { accept: "application/json" }, cache: "no-store",
   });

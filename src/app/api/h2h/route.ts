@@ -57,7 +57,12 @@ export async function GET(request: Request) {
   const opponent = url.searchParams.get("opponent");
   if (!team || !opponent) return NextResponse.json({ error: "team und opponent fehlen" }, { status: 400 });
   try {
-    return NextResponse.json({ meetings: await loadMeetings(team, opponent) });
+    // Direkte Duelle ändern sich höchstens einmal pro Spiel: das Vercel-CDN darf
+    // die Antwort 30 Minuten ausliefern, ohne die Funktion erneut zu starten.
+    return NextResponse.json(
+      { meetings: await loadMeetings(team, opponent) },
+      { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=3600" } },
+    );
   } catch (error) {
     console.error("Direkter Vergleich fehlgeschlagen:", error);
     return NextResponse.json({ meetings: [], error: "Direkter Vergleich nicht verfügbar" }, { status: 502 });
