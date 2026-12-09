@@ -42,7 +42,7 @@ jobs:
 
       - name: ESPN-Paket bauen
         if: steps.check.outputs.ready == 'true'
-        run: npx -y tsx@4 scripts/build-snapshot.ts snapshot.json dashboard.json
+        run: npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-snapshot.ts snapshot.json dashboard.json
 
       - name: In Cloudflare-KV hochladen
         if: steps.check.outputs.ready == 'true'
