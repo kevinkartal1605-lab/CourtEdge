@@ -1,0 +1,64 @@
+name: Cloudflare-Deploy
+
+# Baut CourtEdge mit OpenNext und stellt es auf Cloudflare Workers (Gratis-Tarif) online.
+# Läuft bei jedem Push auf main oder von Hand unter Actions → Cloudflare-Deploy → Run workflow.
+# Braucht die Repository-Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID,
+# optional PARLAY_API_KEY für die Quoten.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PARLAY_API_KEY: ${{ secrets.PARLAY_API_KEY }}
+    steps:
+      - name: Prüfen, ob Cloudflare eingerichtet ist
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN oder CLOUDFLARE_ACCOUNT_ID fehlt – Deploy übersprungen."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: Abhängigkeiten installieren
+        if: steps.check.outputs.ready == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: KV-Speicher einsetzen
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          sed -i "s/KV_NAMESPACE_ID/${ID}/" wrangler.jsonc
+
+      - name: Mit OpenNext bauen
+        if: steps.check.outputs.ready == 'true'
+        run: npx opennextjs-cloudflare build
+
+      - name: Auf Cloudflare veröffentlichen
+        if: steps.check.outputs.ready == 'true'
+        run: npx opennextjs-cloudflare deploy
+
+      - name: Quoten-Schlüssel hinterlegen
+        if: steps.check.outputs.ready == 'true' && env.PARLAY_API_KEY != ''
+        run: printf '%s' "$PARLAY_API_KEY" | npx wrangler secret put PARLAY_API_KEY

@@ -1,0 +1,28 @@
+{
+  // Cloudflare-Worker für CourtEdge (gebaut mit OpenNext).
+  // KV_NAMESPACE_ID wird beim Deploy von der GitHub Action automatisch ersetzt.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "courtedge",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "courtedge"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "DATA",
+      "id": "KV_NAMESPACE_ID"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
