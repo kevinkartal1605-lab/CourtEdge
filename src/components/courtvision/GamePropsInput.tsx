@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/types";
 import type { Pick } from "./CombinedPicks";
+import { projectedValue } from "../../lib/nba/picks";
 
 type Market = "points" | "rebounds" | "assists";
 type Dir = "OVER" | "UNDER";
@@ -15,8 +16,8 @@ export type GamePropsHandlers = {
 };
 
 const C = {
-  card: "#0b1718", border: "#1d3330", soft: "#102020", text: "#eef5f1", muted: "#7f948c",
-  green: "#39e879", blue: "#7fc8f2", orange: "#f39b45",
+  card: "#180b0c", border: "#322a1e", soft: "#201012", text: "#f5f2ee", muted: "#938b80",
+  green: "#e8b339", blue: "#7fc8f2", orange: "#e23c3c",
 };
 const num = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 1 });
 const parseLine = (raw: string) => {
@@ -25,7 +26,7 @@ const parseLine = (raw: string) => {
 };
 
 function playerValue(p: PlayerProjection, market: Market) {
-  return market === "points" ? p.pointsLine : market === "rebounds" ? p.reboundsLast15Average : p.assistsLast15Average;
+  return projectedValue(p, market === "points" ? "PTS" : market === "rebounds" ? "REB" : "AST");
 }
 function playerHistory(p: PlayerProjection, market: Market) {
   return (p.recentGames ?? []).slice(0, 15).map((g) => market === "points" ? g.points : market === "rebounds" ? g.rebounds : g.assists);
@@ -70,7 +71,7 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
           aria-label={`Linie für ${row.label}`}
           value={raw}
           onChange={(e) => { setRaw(e.target.value); setDir(null); }}
-          style={{ width: 58, padding: "7px 6px", borderRadius: 8, border: `1px solid ${C.border}`, background: "#06100f", color: C.text, fontSize: 14, fontWeight: 700, textAlign: "center" }}
+          style={{ width: 58, padding: "7px 6px", borderRadius: 8, border: `1px solid ${C.border}`, background: "#100607", color: C.text, fontSize: 14, fontWeight: 700, textAlign: "center" }}
         />
         <button
           type="button"
@@ -87,7 +88,90 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
           aria-label="Zum Schein hinzufügen"
           title={!canAdd ? "Schein erst ab dem Vortag des Spiels" : line === undefined ? "Erst eine Linie eintragen" : undefined}
           style={{ width: 32, height: 32, borderRadius: 99, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: !canAdd || line === undefined ? 0.4 : 1,
-            border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(57,232,121,.15)" : C.soft, color: added ? C.green : C.text }}
+            border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(232, 179, 57,.15)" : C.soft, color: added ? C.green : C.text }}
+        >
+          {added ? <Check size={15} /> : <Plus size={15} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const pct = (n: number) => `${Math.round(n <= 1 ? n * 100 : n)} %`;
+const signed = (n: number) => `${n > 0 ? "+" : ""}${num(n)}`;
+
+/** Sieger: Team antippen = Sieg-Tipp für dieses Team in den Schein. */
+function WinnerRow({ teams, canAdd, selectedIds }: {
+  teams: { abbreviation: string; probability?: number; wins: number; games: number; id: string; add: () => void }[];
+  canAdd: boolean; selectedIds: string[];
+}) {
+  return (
+    <div style={{ padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
+      <div style={{ fontSize: 13, fontWeight: 700 }}>Sieger</div>
+      <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Team antippen, das gewinnen soll</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
+        {teams.map((team) => {
+          const added = selectedIds.includes(team.id);
+          const rate = team.games ? team.wins / team.games : undefined;
+          return (
+            <button key={team.abbreviation} type="button" disabled={!canAdd || added} onClick={team.add}
+              aria-label={`${team.abbreviation} gewinnt zum Schein hinzufügen`}
+              title={!canAdd ? "Schein erst ab dem Vortag des Spiels" : undefined}
+              style={{ minHeight: 44, borderRadius: 10, padding: "6px 8px", cursor: !canAdd || added ? "default" : "pointer", opacity: canAdd ? 1 : 0.45, textAlign: "left",
+                border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(232, 179, 57,.15)" : C.soft, color: C.text, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+              <span style={{ display: "grid", gap: 2 }}>
+                <b style={{ fontSize: 13 }}>{team.abbreviation}</b>
+                <span style={{ fontSize: 10, color: C.muted }}>
+                  {team.probability !== undefined ? <>Prognose <b style={{ color: C.green }}>{pct(team.probability)}</b></> : "Keine Prognose"}
+                  {rate !== undefined && <> · L{team.games}: <b style={{ color: rate >= 0.7 ? C.green : rate >= 0.5 ? C.orange : "#ff6b6b" }}>{team.wins}/{team.games}</b></>}
+                </span>
+              </span>
+              {added ? <Check size={15} color={C.green} /> : <Plus size={15} />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Handicap: Linie mit Vorzeichen eintragen (z. B. -4,5), daneben die Trefferquote. */
+function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, selectedIds }: {
+  team: string; expectedMargin?: number; margins: number[];
+  idFor: (line: number) => string; add: (line: number) => void; canAdd: boolean; selectedIds: string[];
+}) {
+  const [raw, setRaw] = useState("");
+  const parsed = Number(raw.replace(",", ".").replace("−", "-").trim());
+  const line = raw.trim() !== "" && raw.trim() !== "-" && raw.trim() !== "+" && Number.isFinite(parsed) ? parsed : undefined;
+  const hits = line !== undefined && margins.length ? margins.filter((m) => m + line > 0).length : undefined;
+  const added = line !== undefined && selectedIds.includes(idFor(line));
+  const disabled = !canAdd || line === undefined || added;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>Handicap {team}</div>
+        <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
+          {expectedMargin !== undefined ? <>Prognose <b style={{ color: C.green }}>{signed(expectedMargin)}</b></> : "Keine Prognose"}
+          {hits !== undefined && <> · L{margins.length}: <b style={{ color: hits / margins.length >= 0.7 ? C.green : hits / margins.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{margins.length}</b></>}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+        <input
+          inputMode="text"
+          placeholder="z. B. -4,5"
+          aria-label={`Handicap-Linie für ${team}`}
+          value={raw}
+          onChange={(e) => setRaw(e.target.value.replace(/[^0-9,.+\-−]/g, ""))}
+          style={{ width: 96, padding: "7px 6px", borderRadius: 8, border: `1px solid ${C.border}`, background: "#100607", color: C.text, fontSize: 14, fontWeight: 700, textAlign: "center" }}
+        />
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => line !== undefined && add(line)}
+          aria-label="Zum Schein hinzufügen"
+          title={!canAdd ? "Schein erst ab dem Vortag des Spiels" : line === undefined ? "Erst eine Linie eintragen" : undefined}
+          style={{ width: 32, height: 32, borderRadius: 99, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: !canAdd || line === undefined ? 0.4 : 1,
+            border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(232, 179, 57,.15)" : C.soft, color: added ? C.green : C.text }}
         >
           {added ? <Check size={15} /> : <Plus size={15} />}
         </button>
@@ -147,6 +231,36 @@ export default function GamePropsInput({
     return rows;
   }, [game.id, total, projHome, projAway, homeRecent, awayRecent]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Sieger und Handicap: Siegchance aus der Spielprognose, Bilanz und Punktedifferenzen
+  // aus den letzten 15 Spielen des jeweiligen Teams.
+  const sides = ([[away, projAway, awayRecent, forecast?.awayWinProbability], [home, projHome, homeRecent, forecast?.homeWinProbability]] as const).map(([team, proj, recent, probability]) => {
+    const other = team === home ? projAway : projHome;
+    const margins = recent.slice(0, 15).map((g) => g.scored - g.allowed);
+    return {
+      team,
+      probability: typeof probability === "number" && Number.isFinite(probability) ? probability : undefined,
+      expectedMargin: proj && other ? proj.projectedPoints - other.projectedPoints : undefined,
+      margins,
+      wins: margins.filter((m) => m > 0).length,
+    };
+  });
+  const winnerTeams = sides.map((side) => ({
+    abbreviation: side.team.abbreviation,
+    probability: side.probability,
+    wins: side.wins,
+    games: side.margins.length,
+    id: `winner-${game.id}-${side.team.abbreviation}`,
+    add: () => handlers.onAddCustomPick({
+      id: `winner-${game.id}-${side.team.abbreviation}`, gameId: game.id, gameLabel: label,
+      teamAbbreviation: side.team.abbreviation, type: "Team", market: "WINNER", name: side.team.abbreviation,
+      value: side.probability !== undefined ? (side.probability <= 1 ? side.probability * 100 : side.probability) : 0,
+      line: 0, direction: "SIEG",
+      quality: side.margins.length >= 12 ? "high" : side.margins.length >= 7 ? "medium" : side.margins.length >= 5 ? "low" : "unknown",
+      hitRate: side.margins.length ? side.wins / side.margins.length : undefined,
+      sampleSize: side.margins.length, recentValues: side.margins.map((m) => (m > 0 ? 1 : 0)),
+    }),
+  }));
+
   const players = useMemo(
     () => [...(forecast?.playerProjections ?? [])]
       .filter((p) => p.injury?.status !== "OUT")
@@ -166,7 +280,7 @@ export default function GamePropsInput({
     add: (direction, line) => handlers.onAddPlayerPick(String(p.id), market, direction, line),
   }));
 
-  const chip = (on: boolean) => ({ padding: "5px 10px", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? C.green : C.soft, color: on ? "#06110b" : C.muted, fontWeight: 800, fontSize: 12, cursor: "pointer" });
+  const chip = (on: boolean) => ({ padding: "5px 10px", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? C.green : C.soft, color: on ? "#110607" : C.muted, fontWeight: 800, fontSize: 12, cursor: "pointer" });
 
   return (
     <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, minWidth: 0, color: C.text }}>
@@ -179,8 +293,31 @@ export default function GamePropsInput({
       </p>
       {!canAdd && <p style={{ margin: "0 0 6px", fontSize: 11, color: C.orange }}>Zum Schein hinzufügen geht erst ab dem Vortag des Spiels.</p>}
 
-      {teamRows.length > 0 && <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginTop: 8, letterSpacing: 1 }}>TEAMS & GESAMT</div>}
+      <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginTop: 8, letterSpacing: 1 }}>TEAMS & GESAMT</div>
       {teamRows.map((row) => <InputRow key={row.key} row={row} canAdd={canAdd} selectedIds={selectedIds} />)}
+      <WinnerRow teams={winnerTeams} canAdd={canAdd} selectedIds={selectedIds} />
+      {sides.map((side) => (
+        <HandicapRow
+          key={`handicap-${side.team.abbreviation}`}
+          team={side.team.abbreviation}
+          expectedMargin={side.expectedMargin}
+          margins={side.margins}
+          canAdd={canAdd}
+          selectedIds={selectedIds}
+          idFor={(line) => `handicap-${game.id}-${side.team.abbreviation}-${line}`}
+          add={(line) => {
+            const hits = side.margins.filter((m) => m + line > 0).length;
+            handlers.onAddCustomPick({
+              id: `handicap-${game.id}-${side.team.abbreviation}-${line}`, gameId: game.id, gameLabel: label,
+              teamAbbreviation: side.team.abbreviation, type: "Team", market: "HANDICAP", name: side.team.abbreviation,
+              value: side.expectedMargin ?? 0, line, direction: "HANDICAP",
+              quality: side.margins.length >= 12 ? "high" : side.margins.length >= 7 ? "medium" : side.margins.length >= 5 ? "low" : "unknown",
+              hitRate: side.margins.length ? hits / side.margins.length : undefined,
+              sampleSize: side.margins.length, recentValues: side.margins,
+            });
+          }}
+        />
+      ))}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, letterSpacing: 1 }}>SPIELER</span>

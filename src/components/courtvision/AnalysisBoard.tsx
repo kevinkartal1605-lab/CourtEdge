@@ -1,15 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Pick } from "./CombinedPicks";
-import { adjustHitRate } from "../../lib/nba/hit-rate";
+import { pickHit } from "../../lib/nba/picks";
 
 /* Teamfarben (Primärfarbe) für den Kartenverlauf */
-const TEAM_COLORS: Record<string, string> = {
-  ATL: "#C8102E", BOS: "#007A33", BKN: "#444444", CHA: "#1D1160", CHI: "#CE1141",
+export const TEAM_COLORS: Record<string, string> = {
+  ATL: "#C8102E", BOS: "#6b0f18", BKN: "#444444", CHA: "#1D1160", CHI: "#CE1141",
   CLE: "#860038", DAL: "#00538C", DEN: "#0E2240", DET: "#1D42BA", GSW: "#1D428A",
   HOU: "#CE1141", IND: "#002D62", LAC: "#C8102E", LAL: "#552583", MEM: "#5D76A9",
-  MIA: "#98002E", MIL: "#00471B", MIN: "#236192", NOP: "#0C2340", NYK: "#006BB6",
+  MIA: "#98002E", MIL: "#3e090e", MIN: "#236192", NOP: "#0C2340", NYK: "#006BB6",
   OKC: "#007AC1", ORL: "#0077C0", PHI: "#006BB6", PHX: "#1D1160", POR: "#E03A3E",
   SAC: "#5A2D81", SAS: "#4b5563", TOR: "#CE1141", UTA: "#002B5C", WAS: "#002B5C",
 };
@@ -18,7 +18,7 @@ const LOGO_CODES: Record<string, string> = {
   GSW: "gs", NOP: "no", NYK: "ny", SAS: "sa", UTA: "utah",
 };
 
-function teamLogo(abbreviation: string) {
+export function teamLogo(abbreviation: string) {
   const code = LOGO_CODES[abbreviation.toUpperCase()] ?? abbreviation.toLowerCase();
   return `https://a.espncdn.com/i/teamlogos/nba/500/${code}.png`;
 }
@@ -26,17 +26,17 @@ function teamLogo(abbreviation: string) {
 const C = {
   hit: "#4fca83",
   miss: "#d65d5d",
-  warn: "#e7a34e",
-  line: "#f2a34b",
-  card: "#111a17",
-  border: "#2b4038",
-  text: "#edf3f0",
-  muted: "#91a49a",
+  warn: "#e23c3c",
+  line: "#e23c3c",
+  card: "#1f080a",
+  border: "#3f372c",
+  text: "#f3f0ed",
+  muted: "#a39c92",
 };
 
-type Row = {
+export type Row = {
   pick: Pick;
-  values: number[]; // ältestes -> neuestes
+  values: number[]; // neuestes -> ältestes (links = neuestes)
   hits: number;
   sample: number;
   rate?: number; // 0..1, historisch oder Modell
@@ -46,34 +46,33 @@ type Row = {
   team?: string;
 };
 
-function isMilestone(pick: Pick) {
+export function isMilestone(pick: Pick) {
   return pick.market === "DD" || pick.market === "TD";
 }
 
 /* Gleiche Trefferregel wie im restlichen CourtVision-Code */
-function isHit(pick: Pick, raw: number) {
-  const value = isMilestone(pick) ? (raw ? 1 : 0) : raw;
-  return pick.direction === "UNDER" ? value <= pick.line : value >= pick.line;
+export function isHit(pick: Pick, raw: number) {
+  return pickHit(pick, isMilestone(pick) ? (raw ? 1 : 0) : raw);
 }
 
-function buildRow(pick: Pick): Row {
-  // recentValues kommen neuestes zuerst -> für die Grafik umdrehen
-  const newestFirst = (pick.recentValues ?? []).filter((v) => Number.isFinite(v) && v >= 0).slice(0, 15);
-  const values = newestFirst.slice().reverse();
+export function buildRow(pick: Pick): Row {
+  // recentValues kommen neuestes zuerst – so bleibt es auch in der Grafik (links = neuestes)
+  const newestFirst = (pick.recentValues ?? []).filter((v) => Number.isFinite(v) && (v >= 0 || pick.market === "HANDICAP")).slice(0, 15);
+  const values = newestFirst;
   const hits = values.filter((v) => isHit(pick, v)).length;
   const sample = values.length;
 
   let rate: number | undefined;
   let rateSource: Row["rateSource"] = "none";
-  if (pick.hitRate !== undefined) {
-    // Kleine Stichproben Richtung 50 % ziehen (siehe hit-rate.ts)
-    rate = adjustHitRate(pick.hitRate, pick.sampleSize ?? sample);
-    rateSource = "hist";
-  } else if (typeof pick.probability === "number") {
+  if (pick.probability !== undefined && pick.marketProbability !== undefined) {
+    // Tipp auf eine echte Marktlinie: geschätzte Chance statt Rückblick-Quote.
     rate = pick.probability / 100;
     rateSource = "model";
+  } else if (pick.hitRate !== undefined) {
+    rate = pick.hitRate;
+    rateSource = "hist";
   } else if (sample > 0) {
-    rate = adjustHitRate(hits / sample, sample);
+    rate = hits / sample;
     rateSource = "hist";
   }
 
@@ -86,14 +85,14 @@ function buildRow(pick: Pick): Row {
   return { pick, values, hits, sample: pick.sampleSize ?? sample, rate, rateSource, form, ev, team };
 }
 
-const glow = (rate?: number) => rate === undefined ? "#4b5f57" : rate >= 0.75 ? C.hit : rate >= 0.6 ? C.warn : C.miss;
+const glow = (rate?: number) => rate === undefined ? "#5e564c" : rate >= 0.75 ? C.hit : rate >= 0.6 ? C.warn : C.miss;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const de = (x: number) => x.toFixed(2).replace(".", ",");
 
-function pickLabel(pick: Pick) {
+export function pickLabel(pick: Pick) {
   if (pick.market === "DD") return "Double-Double";
   if (pick.market === "TD") return "Triple-Double";
-  if (pick.market === "WINNER") return pick.marketLabel ?? "Sieg";
+  if (pick.market === "WINNER") return "Sieg";
   if (pick.market === "HANDICAP") return `Handicap ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1)}`;
   const m = pick.market === "TOTAL" ? "Gesamt" : pick.market === "TEAM" ? "Team" : pick.market ?? "";
   return `${m} ${pick.line.toFixed(1)}`;
@@ -118,7 +117,7 @@ function MiniChart({ row, height }: { row: Row; height: number }) {
   const { pick, values } = row;
   if (!values.length) return <div style={{ height, display: "grid", placeItems: "center", color: C.muted, fontSize: 10 }}>Keine Verlaufsdaten</div>;
   const milestone = isMilestone(pick);
-  const showLine = !milestone && pick.market !== "WINNER";
+  const showLine = !milestone && pick.market !== "WINNER" && pick.market !== "HANDICAP";
   const max = milestone ? 1 : Math.max(1, ...values, pick.line * 1.3);
   return (
     <div style={{ position: "relative", height, display: "flex", alignItems: "flex-end", gap: 2 }}>
@@ -142,7 +141,7 @@ function MiniChart({ row, height }: { row: Row; height: number }) {
 
 function Avatar({ row, size }: { row: Row; size: number }) {
   const { pick, team } = row;
-  const bg = team ? TEAM_COLORS[team.toUpperCase()] ?? "#263832" : "#263832";
+  const bg = team ? TEAM_COLORS[team.toUpperCase()] ?? "#3a1216" : "#3a1216";
   const src = pick.type === "Spieler" ? pick.playerImage : team ? teamLogo(team) : undefined;
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, overflow: "hidden", background: bg, border: "2px solid #ffffff22", display: "grid", placeItems: "center", color: "#fff", fontWeight: 900, fontSize: size / 3 }}>
@@ -165,7 +164,7 @@ function Avatar({ row, size }: { row: Row; size: number }) {
 function Tile({ row, onOpen }: { row: Row; onOpen: () => void }) {
   const { pick, rate, ev, team } = row;
   const g = glow(rate);
-  const teamColor = team ? TEAM_COLORS[team.toUpperCase()] ?? "#1b2924" : "#1b2924";
+  const teamColor = team ? TEAM_COLORS[team.toUpperCase()] ?? "#28231c" : "#28231c";
   return (
     <button
       type="button"
@@ -187,8 +186,13 @@ function Tile({ row, onOpen }: { row: Row; onOpen: () => void }) {
         <span>Quote <b style={{ color: C.text }}>{pick.odds && pick.odds >= 1 ? de(pick.odds) : "–"}</b></span>
       </div>
       <div style={{ marginTop: 7, textAlign: "center", border: `1.5px solid ${g}`, borderRadius: 7, padding: 4, fontWeight: 800, fontSize: 13, background: "#0009" }}>
-        {row.rateSource === "model" ? "Modell" : "Bereinigt"}: <span style={{ color: g }}>{rate !== undefined ? pct(rate) : "–"}</span>
+        {row.rateSource === "model" ? "Chance" : "Trefferquote"}: <span style={{ color: g }}>{rate !== undefined ? pct(rate) : "–"}</span>
       </div>
+      {pick.marketProbability !== undefined && (
+        <div style={{ fontSize: 10, color: C.muted, textAlign: "center", marginTop: 4 }}>
+          Markt {Math.round(pick.marketProbability)}% · {pick.marketBooks ?? 0} Buchmacher
+        </div>
+      )}
       <div style={{ marginTop: 6 }}><MiniChart row={row} height={38} /></div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginTop: 6 }}>
         <b>{row.hits}/{row.values.length} Treffer</b>
@@ -234,31 +238,36 @@ function ListRow({ row, pos, onOpen }: { row: Row; pos: number; onOpen: () => vo
   );
 }
 
-function ComboSummary({ rows }: { rows: Row[] }) {
+/** Kombi-Kennzahlen: Chance (Trefferquoten multipliziert), Gesamtquote, EV. */
+export function comboStats(rows: Row[]) {
   const withRate = rows.filter((r) => r.rate !== undefined);
   const withOdds = rows.filter((r) => typeof r.pick.odds === "number" && r.pick.odds >= 1);
-  if (!rows.length) return null;
   const p = withRate.reduce((a, r) => a * (r.rate as number), 1);
   const q = withOdds.reduce((a, r) => a * (r.pick.odds as number), 1);
   const complete = withRate.length === rows.length && withOdds.length === rows.length;
-  const ev = complete ? p * q - 1 : undefined;
+  return { p, q, hasOdds: withOdds.length > 0, complete, ev: complete ? p * q - 1 : undefined };
+}
+
+function ComboSummary({ rows }: { rows: Row[] }) {
+  if (!rows.length) return null;
+  const { p, q, complete, ev, hasOdds } = comboStats(rows);
   const col = p >= 0.6 ? C.hit : p >= 0.3 ? C.warn : C.miss;
   return (
-    <div style={{ background: "#0d1512", border: `1.5px solid ${col}`, borderRadius: 14, padding: 14, boxShadow: `0 0 16px -6px ${col}`, marginBottom: 14 }}>
+    <div style={{ background: "#15120d", border: `1.5px solid ${col}`, borderRadius: 14, padding: 14, boxShadow: `0 0 16px -6px ${col}`, marginBottom: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <strong style={{ fontStyle: "italic", fontSize: 16, textTransform: "uppercase" }}>🧾 Deine Kombi · {rows.length} Legs</strong>
         {!complete && <span style={{ fontSize: 11, color: C.warn }}>Nicht für alle Tipps Quote/Trefferquote vorhanden</span>}
       </div>
-      <div style={{ height: 9, borderRadius: 5, background: "#1e2b26", overflow: "hidden", margin: "10px 0" }}>
+      <div style={{ height: 9, borderRadius: 5, background: "#2a251f", overflow: "hidden", margin: "10px 0" }}>
         <div style={{ height: "100%", width: `${p * 100}%`, background: col }} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", textAlign: "center", fontSize: 10, color: C.muted }}>
         <div>Chance<b style={{ display: "block", fontSize: 19, color: col }}>{(p * 100).toFixed(p < 0.1 ? 1 : 0)}%</b></div>
-        <div>Gesamtquote<b style={{ display: "block", fontSize: 19, color: C.text }}>{withOdds.length ? de(q) : "–"}</b></div>
+        <div>Gesamtquote<b style={{ display: "block", fontSize: 19, color: C.text }}>{hasOdds ? de(q) : "–"}</b></div>
         <div>EV<b style={{ display: "block", fontSize: 19, color: ev === undefined ? C.muted : ev >= 0 ? C.hit : C.miss }}>{ev === undefined ? "–" : `${ev >= 0 ? "+" : ""}${Math.round(ev * 100)}%`}</b></div>
       </div>
       {rows.length >= 5 && <p style={{ margin: "10px 0 0", fontSize: 11, color: C.warn }}>⚠ Ab 5 Legs sinkt die Chance stark – jeder Leg multipliziert das Risiko.</p>}
-      <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Chance = bereinigte Trefferquoten multipliziert (ohne Korrelation). EV = Chance × Quote − 1. Bereinigt heißt: kleine Stichproben werden Richtung 50 % gezogen, z. B. 7/8 → 75 %.</p>
+      <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Chance = Trefferquoten multipliziert (ohne Korrelation). EV = Chance × Quote − 1.</p>
     </div>
   );
 }
@@ -268,10 +277,79 @@ export default function AnalysisBoard({ picks, onOpenPick }: { picks: Pick[]; on
   const [sortKey, setSortKey] = useState<SortKey>("ev");
   const rows = useMemo(() => picks.map(buildRow), [picks]);
   const sorted = useMemo(() => [...rows].sort((a, b) => SORTS[sortKey][1](b) - SORTS[sortKey][1](a)), [rows, sortKey]);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareStatus, setShareStatus] = useState("");
+  const [handle, setHandle] = useState("@courtedge");
+
+  useEffect(() => {
+    try {
+      setHandle(window.localStorage.getItem("cv-tiktok-handle") ?? "@courtedge");
+    } catch {
+      // Speicher gesperrt – Feld bleibt leer
+    }
+  }, []);
+
+  function changeHandle(value: string) {
+    setHandle(value);
+    try {
+      window.localStorage.setItem("cv-tiktok-handle", value);
+    } catch {
+      // egal, gilt dann nur für diese Sitzung
+    }
+  }
+
+  async function shareTiktok(kind: "slides" | "sheet" | "caption") {
+    setShareBusy(true);
+    setShareStatus("");
+    try {
+      const [{ shareTiktokSlides, shareTiktokCaption, normalizeHandle }, { shareMessage }] = await Promise.all([
+        import("./shareTiktok"),
+        import("./shareSlip"),
+      ]);
+      const name = normalizeHandle(handle);
+      const outcome = kind === "caption" ? await shareTiktokCaption(picks, name) : await shareTiktokSlides(picks, name, kind === "sheet");
+      setShareStatus(
+        kind !== "caption" && outcome === "downloaded"
+          ? kind === "sheet" ? "Zettel gespeichert, Beschreibung kopiert." : `${picks.length + 1} Bilder gespeichert, Beschreibung kopiert.`
+          : shareMessage[outcome]
+      );
+      if (outcome !== "cancelled") setShareOpen(false);
+    } catch (error) {
+      console.warn("TikTok-Export fehlgeschlagen:", error);
+      setShareStatus("Export hat nicht geklappt.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function share(kind: "image" | "text") {
+    setShareBusy(true);
+    setShareStatus("");
+    try {
+      // Erst beim Klick laden – hält die Kombi-Ansicht schlank.
+      const [{ shareAnalysisImage, shareAnalysisText }, { shareMessage }] = await Promise.all([
+        import("./shareAnalysis"),
+        import("./shareSlip"),
+      ]);
+      // Bild = das, was gerade zu sehen ist: Kacheln oder Liste in der gewählten Sortierung
+      const shown = view === "list" ? sorted.map((row) => row.pick) : picks;
+      const outcome = kind === "image"
+        ? await shareAnalysisImage(shown, view === "list" ? { view: "list", sortLabel: SORTS[sortKey][0] } : { view: "tiles" })
+        : await shareAnalysisText(shown);
+      setShareStatus(shareMessage[outcome]);
+      if (outcome !== "cancelled") setShareOpen(false);
+    } catch (error) {
+      console.warn("Analyse teilen fehlgeschlagen:", error);
+      setShareStatus("Teilen hat nicht geklappt.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
 
   const tabStyle = (on: boolean) => ({
-    background: on ? C.hit : "#151f1b",
-    color: on ? "#04140a" : C.muted,
+    background: on ? C.hit : "#1e1b15",
+    color: on ? "#140406" : C.muted,
     border: `1px solid ${on ? C.hit : C.border}`,
     borderRadius: 20,
     padding: "7px 14px",
@@ -288,7 +366,45 @@ export default function AnalysisBoard({ picks, onOpenPick }: { picks: Pick[]; on
         <button type="button" style={tabStyle(view === "tiles")} onClick={() => setView("tiles")}>🟩 Kacheln</button>
         <button type="button" style={tabStyle(view === "list")} onClick={() => setView("list")}>🏆 Liste</button>
         <span style={{ fontSize: 11, color: C.muted, marginLeft: 4 }}>Tippen für Details</span>
+        <button
+          type="button"
+          onClick={() => { setShareOpen((v) => !v); setShareStatus(""); }}
+          aria-expanded={shareOpen}
+          style={{ ...tabStyle(shareOpen), marginLeft: "auto", background: shareOpen ? "#3a1d20" : "#1e1b15", color: C.text, borderColor: shareOpen ? C.hit : C.border }}
+        >
+          📤 Teilen
+        </button>
       </div>
+      {(shareOpen || shareStatus) && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "-2px 0 12px" }}>
+          {shareOpen && (
+            <>
+              <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}>Kombi teilen als</span>
+              <button type="button" disabled={shareBusy} onClick={() => share("image")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>🖼️ Bild</button>
+              <button type="button" disabled={shareBusy} onClick={() => share("text")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>📝 Text</button>
+              {shareBusy && <span style={{ fontSize: 12, color: C.muted }}>Bild wird erstellt …</span>}
+              <div style={{ flexBasis: "100%", height: 0 }} />
+              <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}>TikTok / Reels (9:16, ohne Quoten)</span>
+              <input
+                type="text"
+                value={handle}
+                onChange={(event) => changeHandle(event.target.value)}
+                placeholder="@courtedge"
+                aria-label="Account-Name für das Wasserzeichen"
+                maxLength={30}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                style={{ background: "#1e1b15", color: C.text, border: `1px solid ${C.border}`, borderRadius: 20, padding: "7px 12px", fontSize: 13, width: 150 }}
+              />
+              <button type="button" disabled={shareBusy} onClick={() => shareTiktok("sheet")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>📋 Zettel</button>
+              <button type="button" disabled={shareBusy} onClick={() => shareTiktok("slides")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>🎬 Zettel + Details</button>
+              <button type="button" disabled={shareBusy} onClick={() => shareTiktok("caption")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>📝 Beschreibung</button>
+            </>
+          )}
+          {shareStatus && <span role="status" style={{ fontSize: 12, color: C.hit, fontWeight: 700 }}>{shareStatus}</span>}
+        </div>
+      )}
 
       {view === "tiles" ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10 }}>
@@ -302,7 +418,7 @@ export default function AnalysisBoard({ picks, onOpenPick }: { picks: Pick[]; on
                 key={k}
                 type="button"
                 onClick={() => setSortKey(k)}
-                style={{ background: "#151f1b", color: k === sortKey ? C.text : C.muted, border: `1px solid ${k === sortKey ? C.line : C.border}`, borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                style={{ background: "#1e1b15", color: k === sortKey ? C.text : C.muted, border: `1px solid ${k === sortKey ? C.line : C.border}`, borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
               >
                 {SORTS[k][0]}
               </button>

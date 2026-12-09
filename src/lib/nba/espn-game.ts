@@ -7,6 +7,8 @@ export type GameResult = {
   completed: boolean; cancelled: boolean; postponed: boolean;
   teamScores: Record<string, number>; gameTotal?: number;
   players: PlayerBox[];
+  /** Verletzt/abwesend gemeldete Spieler – stehen oft gar nicht im Boxscore */
+  absent?: { playerId: string; playerName: string; status?: string }[];
   /** z. B. "Q3 5:21", "Halftime", "Final" oder Anwurfzeit */
   detail?: string;
   startTime?: string;
@@ -130,11 +132,16 @@ async function loadGame(gameId: string): Promise<GameResult> {
       }
     }
   }
+  const absent = asArray(data?.injuries).flatMap((teamBlock: any) => asArray(teamBlock?.injuries).map((item: any) => ({
+    playerId: String(item?.athlete?.id ?? ""),
+    playerName: String(item?.athlete?.displayName ?? ""),
+    status: item?.status ? String(item.status) : undefined,
+  }))).filter((item) => item.playerId || item.playerName);
   const gameTotal = Object.values(teamScores).length >= 2
     ? Object.values(teamScores).reduce((sum, value) => sum + value, 0) : undefined;
   return {
     gameId, state: stateText === "pre" || stateText === "in" || stateText === "post" ? stateText : "unknown",
-    completed, cancelled, postponed, teamScores, gameTotal, players,
+    completed, cancelled, postponed, teamScores, gameTotal, players, absent,
     detail: status?.type?.shortDetail ?? status?.type?.detail,
     startTime: competition?.date,
     teams,

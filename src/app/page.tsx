@@ -1,7 +1,7 @@
-import { redirect } from "next/navigation";
+import DashboardLoader from "./DashboardLoader";
 
-// CourtEdge läuft nur noch als Analyse-Lab. Das frühere Dashboard (Prognosen,
-// Live, Scheine, Quoten) gibt es in CourtVision; hier wird nichts mehr geladen.
+// CourtEdge = Test-Kopie von CourtVision. Die Daten kommen über /api/dashboard
+// (auf Cloudflare aus dem KV-Speicher, den die GitHub Action "ESPN-Daten" füllt).
 export default function HomePage() {
-  redirect("/edge-lab");
+  return <DashboardLoader />;
 }

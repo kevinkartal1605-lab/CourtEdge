@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
+import { Bebas_Neue, Oswald } from "next/font/google";
 import "./globals.css";
-import PushNotifications from "@/components/courtvision/PushNotifications";
+
+// Schriften im Superhelden-Kino-Stil, selbst gehostet über next/font.
+const display = Bebas_Neue({ weight: "400", subsets: ["latin"], display: "swap", variable: "--cv-font-display" });
+const body = Oswald({ subsets: ["latin"], display: "swap", variable: "--cv-font-body" });
 
 export const metadata: Metadata = {
-  title: "CourtEdge NBA | Analyse-Dashboard",
+  title: "CourtEdge NBA | Test-Kopie von CourtVision",
   description:
-    "CourtEdge NBA – unabhängiges Analyse-Dashboard mit Spielerprojektionen, Spielprognosen und Auswertungen.",
+    "NBA-Analyse-Dashboard mit deutlich gekennzeichneten Demo-Prognosen, Spielerprojektionen und Auswertungsbereich.",
 };
 
 export default function RootLayout({
@@ -14,8 +18,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="de">
-      <body>{children}<div style={{ maxWidth: 760, margin: "0 auto", padding: "0 12px 16px" }}><PushNotifications /></div></body>
+    <html lang="de" className={`${display.variable} ${body.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }

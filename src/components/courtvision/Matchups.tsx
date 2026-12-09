@@ -5,8 +5,11 @@ import { Plus, Check } from "lucide-react";
 
 import type { NbaGame, GameForecast, TeamSeasonStat, TeamGameSummary } from "../../lib/nba/types";
 import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "../../lib/nba/picks";
-import { useLiveScoreboard } from "./LiveCenter";
+import { useLiveScoreboard, germanDetail } from "./LiveCenter";
 import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
+import { FactorList, RestBadge } from "./ProjectionFactors";
+import SlateShareBar from "./SlateShareBar";
+import { buildRow } from "./AnalysisBoard";
 
 type Props = {
   games: NbaGame[];
@@ -16,13 +19,20 @@ type Props = {
   onAddPicks: (ids: string[]) => void;
   /** Eigene Linien aus „Prognosen zum Spiel“ zum Schein hinzufügen */
   propsHandlers?: GamePropsHandlers;
+  /** Zur Kombi-Ansicht wechseln (nach „Beste Tipps aller Spiele“) */
+  onOpenKombi?: () => void;
+  /** Teamansicht des angetippten Teams öffnen */
+  onOpenTeam?: (abbreviation: string) => void;
 };
 
 type Meeting = { date: string; homeAbbreviation: string; awayAbbreviation: string; homeScore: number; awayScore: number; winner: string };
 
+/** „Alle Spiele in Kombi“: nur Tipps ab dieser Trefferquote (oder letzte 5/5) */
+const MIN_BULK_RATE = 0.75;
+
 const C = {
-  card: "#0b1718", border: "#1d3330", soft: "#102020", text: "#eef5f1", muted: "#7f948c",
-  green: "#39e879", red: "#ff6b6b", amber: "#f3b545", orange: "#f39b45",
+  card: "#180b0c", border: "#322a1e", soft: "#201012", text: "#f5f2ee", muted: "#938b80",
+  green: "#e8b339", red: "#ff6b6b", amber: "#e23c3c", orange: "#e23c3c",
 };
 
 const LOGO_CODES: Record<string, string> = {
@@ -74,9 +84,81 @@ function Card({ title, right, children }: { title: string; right?: ReactNode; ch
   );
 }
 
+// ── Verletzungen auf Deutsch ──────────────────────────────────────────────
+const INJURY_DE: Record<string, string> = {
+  knee: "Knie", ankle: "Knöchel", foot: "Fuß", hamstring: "Oberschenkel hinten", quadriceps: "Oberschenkel vorne", quad: "Oberschenkel vorne",
+  thigh: "Oberschenkel", calf: "Wade", achilles: "Achillessehne", hip: "Hüfte", groin: "Leiste", back: "Rücken", "lower back": "unterer Rücken",
+  shoulder: "Schulter", elbow: "Ellbogen", wrist: "Handgelenk", hand: "Hand", finger: "Finger", thumb: "Daumen", toe: "Zeh", heel: "Ferse",
+  shin: "Schienbein", leg: "Bein", neck: "Nacken", head: "Kopf", concussion: "Gehirnerschütterung", face: "Gesicht", eye: "Auge", nose: "Nase",
+  chest: "Brust", ribs: "Rippen", rib: "Rippe", abdomen: "Bauch", oblique: "Bauchmuskel", illness: "Krankheit", rest: "Pause", personal: "Persönliche Gründe",
+  "not injury related": "Nicht verletzungsbedingt", undisclosed: "Nicht bekannt", "g league": "G League", suspension: "Sperre", plantar: "Fußsohle",
+  soreness: "Beschwerden", sprain: "Verstauchung", strain: "Zerrung", contusion: "Prellung", bruise: "Prellung", fracture: "Bruch", tear: "Riss",
+  surgery: "OP", inflammation: "Entzündung", tendinitis: "Sehnenentzündung", tendinopathy: "Sehnenreizung", spasm: "Krampf", tightness: "Verhärtung",
+  dislocation: "Ausrenkung", "torn acl": "Kreuzbandriss", acl: "Kreuzband", mcl: "Innenband", meniscus: "Meniskus", fasciitis: "Fasziitis",
+  "lower leg": "Unterschenkel", dislocated: "Ausgerenkt", "not specified": "", "pinched nerve": "Eingeklemmter Nerv",
+  "plantar fasciitis": "Fersensporn/Fasziitis", spasms: "Krämpfe", stinger: "Nervenreizung",
+  "injury recovery": "Reha", recovery: "Reha", management: "Belastungssteuerung", "injury management": "Belastungssteuerung", other: "Sonstiges",
+};
+const de = (value?: string) => {
+  if (!value) return "";
+  const key = value.trim().toLowerCase();
+  return key in INJURY_DE ? INJURY_DE[key] : value;
+};
+const SIDE_DE: Record<string, string> = { left: "links", right: "rechts" };
+const STATUS_DE: Record<string, { label: string; color: string; bg: string }> = {
+  OUT: { label: "Fällt aus", color: "#ff6b6b", bg: "rgba(255,107,107,.12)" },
+  DOUBTFUL: { label: "Unwahrscheinlich", color: "#e23c3c", bg: "rgba(226, 60, 60,.12)" },
+  QUESTIONABLE: { label: "Fraglich", color: "#e23c3c", bg: "rgba(226, 60, 60,.12)" },
+  GTD: { label: "Fraglich", color: "#e23c3c", bg: "rgba(226, 60, 60,.12)" },
+  PROBABLE: { label: "Wahrscheinlich dabei", color: "#e7bc57", bg: "rgba(231, 188, 87,.12)" },
+};
+const injurySummary = (item: { injuryType?: string; injuryDetail?: string; injurySide?: string; returnDate?: string }) => {
+  const side = item.injurySide ? SIDE_DE[item.injurySide.toLowerCase()] : undefined;
+  const parts = [
+    [de(item.injuryType), side].filter(Boolean).join(" "),
+    item.injuryDetail && item.injuryDetail.toLowerCase() !== (item.injuryType ?? "").toLowerCase() ? de(item.injuryDetail) : "",
+  ].filter(Boolean);
+  const back = item.returnDate ? new Date(item.returnDate) : undefined;
+  if (back && !Number.isNaN(back.getTime())) {
+    parts.push(`zurück vsl. ${back.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" })}`);
+  }
+  return parts.join(" · ");
+};
+
+function InjuryRow({ item }: { item: { playerId: string; playerName: string; status: string; reason?: string; injuryType?: string; injuryDetail?: string; injurySide?: string; returnDate?: string } }) {
+  const [open, setOpen] = useState(false);
+  const status = STATUS_DE[item.status] ?? { label: item.status, color: C.amber, bg: "rgba(226, 60, 60,.12)" };
+  const summary = injurySummary(item);
+  return (
+    <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
+      style={{ all: "unset", display: "block", width: "100%", boxSizing: "border-box", padding: "7px 0", cursor: item.reason ? "pointer" : "default", borderTop: `1px solid ${C.border}` }}>
+      <span style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{item.playerName}{item.reason && <span style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginLeft: 6, whiteSpace: "nowrap" }}>{open ? "▴" : "Details ▾"}</span>}</span>
+          <span style={{ fontSize: 11, color: C.muted }}>{summary || "Keine Details"}</span>
+        </span>
+        <span style={{ fontWeight: 800, fontSize: 10, padding: "3px 8px", borderRadius: 99, flexShrink: 0, color: status.color, background: status.bg, whiteSpace: "nowrap" }}>{status.label}</span>
+      </span>
+      {open && item.reason && (
+        <span style={{ display: "block", marginTop: 6, fontSize: 11, lineHeight: 1.45, color: C.text, background: C.soft, borderRadius: 8, padding: "8px 10px" }}>
+          {item.reason}
+          <span style={{ display: "block", marginTop: 4, color: C.muted }}>ESPN-Meldung (Englisch)</span>
+        </span>
+      )}
+    </button>
+  );
+}
+
+const shortDate = (value?: string) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
+};
+
 function FormRow({ abbr, stat }: { abbr: string; stat?: TeamSeasonStat }) {
   const games: TeamGameSummary[] = (stat?.games ?? []).slice(0, 10);
   const wins = games.filter((g) => g.result === "W").length;
+  const [picked, setPicked] = useState<number | null>(null);
   return (
     <div style={{ padding: "8px 0" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "space-between" }}>
@@ -91,23 +173,68 @@ function FormRow({ abbr, stat }: { abbr: string; stat?: TeamSeasonStat }) {
           </span>
         )}
       </div>
-      <div style={{ display: "flex", gap: 4, marginTop: 7 }}>
-        {games.length === 0 && <span style={{ fontSize: 12, color: C.muted }}>Keine Daten</span>}
-        {[...games].reverse().map((g, i) => (
-          <span key={`${g.date}-${i}`} title={`${g.homeAway === "home" ? "vs" : "@"} ${g.opponentAbbreviation} ${g.pointsScored}:${g.pointsAllowed}`}
-            style={{
-              flex: 1, maxWidth: 28, height: 24, borderRadius: 5, display: "grid", placeItems: "center", fontSize: 10, fontWeight: 900,
-              background: g.result === "W" ? "rgba(57,232,121,.18)" : "rgba(255,107,107,.18)", color: g.result === "W" ? C.green : C.red,
-            }}>
-            {g.result === "W" ? "S" : "N"}
-          </span>
-        ))}
+      {games.length === 0 && <div style={{ fontSize: 12, color: C.muted, marginTop: 7 }}>Keine Daten</div>}
+      {/* Zwei Reihen à 5 Spiele: Ergebnis, Datum, Heim/Auswärts und Gegner; Antippen zeigt das Ergebnis */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: "8px 5px", marginTop: 8 }}>
+        {games.map((g, i) => {
+          const home = g.homeAway === "home";
+          const open = picked === i;
+          return (
+            <button key={`${g.date}-${i}`} type="button" onClick={() => setPicked(open ? null : i)}
+              aria-label={`${shortDate(g.date)} ${home ? "Heim gegen" : "Auswärts bei"} ${g.opponentAbbreviation}: ${g.pointsScored} zu ${g.pointsAllowed}, ${g.result === "W" ? "Sieg" : "Niederlage"}`}
+              style={{ all: "unset", cursor: "pointer", display: "grid", gap: 3, justifyItems: "center", minWidth: 0 }}>
+              <span style={{
+                width: "100%", height: 24, borderRadius: 5, display: "grid", placeItems: "center", fontSize: 10, fontWeight: 900,
+                background: g.result === "W" ? "rgba(232, 179, 57,.18)" : "rgba(255,107,107,.18)", color: g.result === "W" ? C.green : C.red,
+                outline: open ? `1.5px solid ${g.result === "W" ? C.green : C.red}` : "none",
+              }}>
+                {open ? `${g.pointsScored}:${g.pointsAllowed}` : g.result === "W" ? "S" : "N"}
+              </span>
+              <span style={{ fontSize: 10, color: C.muted, lineHeight: 1.2 }}>{shortDate(g.date)}</span>
+              <span style={{ fontSize: 10, fontWeight: 700, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                <span style={{ color: home ? C.green : C.orange }}>{home ? "H" : "A"}</span> {home ? "vs" : "@"} {g.opponentAbbreviation}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export default function Matchups({ games, forecasts, teamStats = [], selectedIds, onAddPicks, propsHandlers }: Props) {
+/**
+ * Gesamtpunkte (erzielt + zugelassen) beider Teams in ihren letzten Spielen,
+ * neuestes zuerst, abwechselnd gemischt – so zählen beide Teams gleich.
+ */
+function totalHistory(a?: TeamSeasonStat, b?: TeamSeasonStat): number[] {
+  const ta = (a?.games ?? []).map((g) => g.pointsScored + g.pointsAllowed);
+  const tb = (b?.games ?? []).map((g) => g.pointsScored + g.pointsAllowed);
+  if (!ta.length || !tb.length) return ta.length ? ta : tb;
+  // Je Spiel der Mittelwert beider Teams (Spiel 1 mit Spiel 1 usw.)
+  return ta.slice(0, Math.min(ta.length, tb.length)).map((v, i) => (v + tb[i]) / 2);
+}
+
+/** „Geschafft“: wie oft die prognostizierte Punktzahl in den letzten 5 / 10 Spielen erreicht wurde */
+function ReachedRow({ history, target }: { history: number[]; target: number }) {
+  const parts = [5, 10]
+    .filter((n) => history.length >= n)
+    .map((n) => {
+      const hits = history.slice(0, n).filter((v) => v >= target).length;
+      return { n, hits };
+    });
+  if (!parts.length) return null;
+  return (
+    <div style={{ marginTop: 5, display: "grid", gap: 1, fontSize: 10, fontWeight: 800 }} title={`So oft in den letzten Spielen mindestens ${num(target)} Punkte`}>
+      {parts.map(({ n, hits }) => (
+        <span key={n} style={{ color: hits / n >= 0.6 ? "#4fca83" : hits / n < 0.4 ? "#d65d5d" : C.muted }}>
+          {hits}/{n} <span style={{ color: C.muted, fontWeight: 600 }}>L{n}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export default function Matchups({ games, forecasts, teamStats = [], selectedIds, onAddPicks, propsHandlers, onOpenKombi, onOpenTeam }: Props) {
   const live = useLiveScoreboard(games.length > 0);
   const sorted = useMemo(
     () => [...games].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? ""))),
@@ -115,6 +242,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   );
   const [selectedId, setSelectedId] = useState<string>("");
   const [showAllDays, setShowAllDays] = useState(false);
+  const [bulkStatus, setBulkStatus] = useState<{ added: number; games: number; skipped: number } | null>(null);
   const game = sorted.find((g) => g.id === selectedId) ?? sorted[0];
   const forecast = forecasts.find((f) => f.gameId === game?.id);
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
@@ -135,6 +263,41 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
     const candidates = buildAutoCandidates([game], forecasts, teamStats);
     return selectSmartPicks(candidates, { size: 6, maxPerGame: 6, minScore: 55 });
   }, [game, forecasts, teamStats]);
+
+  // Spiele, die in den nächsten 24 Std. beginnen und noch nicht laufen
+  const upcomingGames = useMemo(() => {
+    const now = Date.now();
+    return sorted.filter((g) => {
+      const start = g.date ? new Date(g.date).getTime() : NaN;
+      const state = live[g.id]?.state;
+      return g.status !== "completed" && state !== "in" && state !== "post"
+        && Number.isFinite(start) && start > now && start < now + 24 * 3600_000 && isTodayOrTomorrow(g.date);
+    });
+  }, [sorted, live]);
+
+  /**
+   * Dieselben „Besten Tipps zum Spiel“ wie unten – für alle anstehenden Spiele,
+   * aber nur die starken: Trefferquote ab 75 % oder die letzten 5 Spiele alle
+   * getroffen. Gerechnet wie in der Kombi (buildRow), damit die Zahlen passen.
+   */
+  function addAllBestTips() {
+    const ids: string[] = [];
+    let gamesWithTips = 0;
+    let skipped = 0;
+    for (const g of upcomingGames) {
+      const best = selectSmartPicks(buildAutoCandidates([g], forecasts, teamStats), { size: 6, maxPerGame: 6, minScore: 55 })
+        .filter((tip) => !selectedIds.includes(tip.id) && !ids.includes(tip.id));
+      const strong = best.filter((tip) => {
+        const row = buildRow(tip);
+        return (row.rate !== undefined && row.rate >= MIN_BULK_RATE) || row.form === 5;
+      });
+      skipped += best.length - strong.length;
+      if (strong.length) gamesWithTips += 1;
+      ids.push(...strong.map((tip) => tip.id));
+    }
+    if (ids.length) onAddPicks(ids);
+    setBulkStatus({ added: ids.length, games: gamesWithTips, skipped });
+  }
 
   if (!game) {
     return <p style={{ color: C.muted, fontSize: 14 }}>Gerade keine Begegnungen im Spielplan.</p>;
@@ -173,11 +336,47 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, color: C.text, width: "100%", maxWidth: "100%", minWidth: 0, overflow: "hidden" }}>
+      <SlateShareBar games={games} forecasts={forecasts} />
+
+      {/* Beste Tipps aller anstehenden Spiele auf einmal in die Kombi */}
+      <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+          <div style={{ fontWeight: 800, fontSize: 14, color: C.text }}>⚡ Beste Tipps aller Spiele</div>
+          <div style={{ fontSize: 11, color: C.muted }}>
+            {upcomingGames.length
+              ? `${upcomingGames.length} ${upcomingGames.length === 1 ? "Spiel" : "Spiele"} in den nächsten 24 Std. – nur starke Tipps: ab 75 % Trefferquote oder letzte 5/5`
+              : "Gerade keine anstehenden Spiele in den nächsten 24 Std."}
+          </div>
+        </div>
+        <button type="button" disabled={!upcomingGames.length} onClick={addAllBestTips}
+          style={{ background: C.soft, color: C.text, border: `1px solid ${C.border}`, borderRadius: 20, padding: "7px 14px", fontWeight: 800, fontSize: 13, cursor: upcomingGames.length ? "pointer" : "not-allowed", opacity: upcomingGames.length ? 1 : 0.5 }}>
+          Alle Spiele in Kombi
+        </button>
+        {bulkStatus && (
+          <div role="status" style={{ flexBasis: "100%", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: "#4fca83" }}>
+            {bulkStatus.added
+              ? `${bulkStatus.added} ${bulkStatus.added === 1 ? "Tipp" : "Tipps"} aus ${bulkStatus.games} ${bulkStatus.games === 1 ? "Spiel" : "Spielen"} hinzugefügt`
+                + (bulkStatus.skipped ? ` · ${bulkStatus.skipped} schwächere weggelassen.` : ".")
+              : bulkStatus.skipped
+                ? `Keine neuen Tipps ab 75 % oder 5/5 – ${bulkStatus.skipped} schwächere weggelassen.`
+                : "Alle starken Tipps sind schon in der Kombi."}
+            {onOpenKombi && (
+              <button type="button" onClick={onOpenKombi} style={{ border: 0, background: "none", color: C.text, fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 0, textDecoration: "underline" }}>
+                Zur Kombi →
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* Spielliste */}
       <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "6px 12px", minWidth: 0 }}>
         {visibleGroups.map((group) => (
           <div key={group.label}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1, color: C.muted, padding: "10px 2px 4px", textTransform: "uppercase" }}>{group.label}</div>
+            <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px minmax(0,1fr)", gap: 6, padding: "0 9px 2px", fontSize: 10, fontWeight: 700, color: C.muted }}>
+              <span>Auswärts</span><span /><span style={{ textAlign: "right" }}>Heim</span>
+            </div>
             {group.items.map((g) => {
               const lg = live[g.id];
               const active = g.id === game.id;
@@ -185,20 +384,21 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
               const done = lg?.state === "post";
               const a = lg?.teams.find((t) => t.abbreviation === g.awayTeam.abbreviation.toUpperCase() || t.homeAway === "away")?.score;
               const h = lg?.teams.find((t) => t.abbreviation === g.homeTeam.abbreviation.toUpperCase() || t.homeAway === "home")?.score;
+              const rowRest = forecasts.find((f) => f.gameId === g.id)?.rest;
               return (
                 <button key={g.id} type="button" onClick={() => setSelectedId(g.id)}
                   style={{
                     width: "100%", boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px minmax(0,1fr)", alignItems: "center", gap: 6, padding: "9px 8px", margin: "2px 0",
-                    borderRadius: 10, border: `1px solid ${active ? C.orange : "transparent"}`, background: active ? "rgba(243,155,69,.10)" : "transparent",
+                    borderRadius: 10, border: `1px solid ${active ? C.orange : "transparent"}`, background: active ? "rgba(226, 60, 60,.10)" : "transparent",
                     color: C.text, cursor: "pointer",
                   }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 800, fontSize: 13 }}><Logo abbr={g.awayTeam.abbreviation} size={22} />{g.awayTeam.abbreviation}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 800, fontSize: 13, minWidth: 0 }}><Logo abbr={g.awayTeam.abbreviation} size={22} />{g.awayTeam.abbreviation}{rowRest?.away.backToBack && <RestBadge rest={rowRest.away} compact />}</span>
                   <span style={{ textAlign: "center", fontSize: (isLive || done) ? 14 : 12, fontWeight: 800, color: isLive ? C.red : done ? C.text : C.muted }}>
                     {(isLive || done) && a !== undefined && h !== undefined ? `${a} : ${h}` : timeLabel(g.date)}
-                    {isLive && <span style={{ display: "block", fontSize: 9, fontWeight: 700 }}>{lg?.detail}</span>}
-                    {done && <span style={{ display: "block", fontSize: 9, fontWeight: 700, color: C.muted }}>Ende</span>}
+                    {isLive && <span style={{ display: "block", fontSize: 10, fontWeight: 700 }}>{germanDetail(lg?.detail)}</span>}
+                    {done && <span style={{ display: "block", fontSize: 10, fontWeight: 700, color: C.muted }}>Ende</span>}
                   </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 7, justifyContent: "flex-end", fontWeight: 800, fontSize: 13 }}>{g.homeTeam.abbreviation}<Logo abbr={g.homeTeam.abbreviation} size={22} /></span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 7, justifyContent: "flex-end", fontWeight: 800, fontSize: 13, minWidth: 0 }}>{rowRest?.home.backToBack && <RestBadge rest={rowRest.home} compact />}{g.homeTeam.abbreviation}<Logo abbr={g.homeTeam.abbreviation} size={22} /></span>
                 </button>
               );
             })}
@@ -213,17 +413,21 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
       </section>
 
       {/* Kopf des ausgewählten Spiels */}
-      <section style={{ background: "linear-gradient(145deg,#132622,#0b1718)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
+      <section style={{ background: "linear-gradient(145deg,#261315,#180b0c)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: 8 }}>
           <div style={{ display: "grid", justifyItems: "center", gap: 5 }}>
-            <Logo abbr={away.abbreviation} size={48} />
-            <strong style={{ fontSize: 13, textAlign: "center" }}>{away.name}</strong>
+            <button type="button" onClick={() => onOpenTeam?.(away.abbreviation)} disabled={!onOpenTeam} aria-label={`Teamansicht ${away.name} öffnen`}
+              style={{ all: "unset", cursor: onOpenTeam ? "pointer" : "default", display: "grid", justifyItems: "center", gap: 5 }}>
+              <Logo abbr={away.abbreviation} size={48} />
+              <strong style={{ fontSize: 13, textAlign: "center", textDecoration: onOpenTeam ? "underline dotted rgba(255,255,255,.35)" : "none", textUnderlineOffset: 3 }}>{away.name}</strong>
+            </button>
+            <RestBadge rest={forecast?.rest?.away} />
           </div>
           <div style={{ textAlign: "center" }}>
             {started ? (
               <>
                 <div style={{ fontSize: 26, fontWeight: 900 }}>{liveScore(away.abbreviation, "away") ?? "–"} : {liveScore(home.abbreviation, "home") ?? "–"}</div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: liveGame?.state === "in" ? C.red : C.muted }}>{liveGame?.state === "in" ? `● ${liveGame.detail ?? "LIVE"}` : "Endstand"}</div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: liveGame?.state === "in" ? C.red : C.muted }}>{liveGame?.state === "in" ? `● ${germanDetail(liveGame.detail) || "LIVE"}` : "Endstand"}</div>
               </>
             ) : (
               <>
@@ -233,8 +437,12 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             )}
           </div>
           <div style={{ display: "grid", justifyItems: "center", gap: 5 }}>
-            <Logo abbr={home.abbreviation} size={48} />
-            <strong style={{ fontSize: 13, textAlign: "center" }}>{home.name}</strong>
+            <button type="button" onClick={() => onOpenTeam?.(home.abbreviation)} disabled={!onOpenTeam} aria-label={`Teamansicht ${home.name} öffnen`}
+              style={{ all: "unset", cursor: onOpenTeam ? "pointer" : "default", display: "grid", justifyItems: "center", gap: 5 }}>
+              <Logo abbr={home.abbreviation} size={48} />
+              <strong style={{ fontSize: 13, textAlign: "center", textDecoration: onOpenTeam ? "underline dotted rgba(255,255,255,.35)" : "none", textUnderlineOffset: 3 }}>{home.name}</strong>
+            </button>
+            <RestBadge rest={forecast?.rest?.home} />
           </div>
         </div>
       </section>
@@ -255,24 +463,64 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           </>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8, marginTop: hasWin ? 12 : 0 }}>
-          {[
-            [`${away.abbreviation} Punkte`, projAway?.projectedPoints],
-            ["Gesamt", total],
-            [`${home.abbreviation} Punkte`, projHome?.projectedPoints],
-          ].map(([label, value]) => (
-            <div key={String(label)} style={{ background: C.soft, borderRadius: 10, padding: "9px 6px", textAlign: "center" }}>
-              <div style={{ fontSize: 10, color: C.muted, fontWeight: 700 }}>{label}</div>
-              <div style={{ fontSize: 17, fontWeight: 900, marginTop: 2 }}>{typeof value === "number" && Number.isFinite(value) ? num(value) : "–"}</div>
-            </div>
-          ))}
+          {([
+            [`${away.abbreviation} Punkte`, projAway?.projectedPoints, (statFor(away.abbreviation)?.games ?? []).map((g) => g.pointsScored)],
+            ["Gesamt", total, totalHistory(statFor(away.abbreviation), statFor(home.abbreviation))],
+            [`${home.abbreviation} Punkte`, projHome?.projectedPoints, (statFor(home.abbreviation)?.games ?? []).map((g) => g.pointsScored)],
+          ] as [string, number | undefined, number[]][]).map(([label, value, history]) => {
+            const valid = typeof value === "number" && Number.isFinite(value);
+            return (
+              <div key={label} style={{ background: C.soft, borderRadius: 10, padding: "9px 6px", textAlign: "center" }}>
+                <div style={{ fontSize: 10, color: C.muted, fontWeight: 700 }}>{label}</div>
+                <div style={{ fontSize: 17, fontWeight: 900, marginTop: 2 }}>{valid ? num(value) : "–"}</div>
+                {valid && <ReachedRow history={history} target={value} />}
+              </div>
+            );
+          })}
         </div>
       </Card>
 
+      {/* Spielkontext: Ruhetage, Ausfälle und wer davon profitiert */}
+      {(projAway || projHome) && (
+        <Card title="Spielkontext" right={<span style={{ fontSize: 10, color: C.muted }}>steckt schon in der Prognose</span>}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+            {[{ team: away, proj: projAway }, { team: home, proj: projHome }].map(({ team, proj }) => {
+              const winners = (forecast?.playerProjections ?? [])
+                .filter((player) => player.teamAbbreviation.toUpperCase() === team.abbreviation.toUpperCase())
+                .map((player) => ({ player, gain: player.adjustments?.find((item) => item.kind === "teammate-out")?.points ?? 0 }))
+                .filter((item) => item.gain >= 1)
+                .sort((a, b) => b.gain - a.gain)
+                .slice(0, 3);
+              return (
+                <div key={team.abbreviation} style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 800, marginBottom: 8 }}>
+                    <Logo abbr={team.abbreviation} size={18} />{team.abbreviation}
+                    <RestBadge rest={proj?.rest} />
+                  </div>
+                  <FactorList adjustments={proj?.adjustments} emptyText="Normal ausgeruht, keine wichtigen Ausfälle." />
+                  {winners.length > 0 && (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: C.muted, letterSpacing: 0.6, marginBottom: 4 }}>MEHR ROLLE DURCH AUSFÄLLE</div>
+                      {winners.map(({ player, gain }) => (
+                        <div key={player.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "2px 0" }}>
+                          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{player.playerName}</span>
+                          <strong style={{ color: C.green, whiteSpace: "nowrap" }}>+{gain.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Pkt.</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* Form */}
       <Card title="Form · letzte 10" right={<span style={{ fontSize: 10, color: C.muted }}>Ø Punkte : Gegenpunkte</span>}>
-        <FormRow abbr={away.abbreviation} stat={statFor(away.abbreviation)} />
+        <FormRow key={`form-${game.id}-away`} abbr={away.abbreviation} stat={statFor(away.abbreviation)} />
         <div style={{ borderTop: `1px solid ${C.border}` }} />
-        <FormRow abbr={home.abbreviation} stat={statFor(home.abbreviation)} />
+        <FormRow key={`form-${game.id}-home`} abbr={home.abbreviation} stat={statFor(home.abbreviation)} />
       </Card>
 
       {/* Direkter Vergleich */}
@@ -303,17 +551,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           return (
             <div key={abbr} style={{ marginBottom: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 800, margin: "4px 0" }}><Logo abbr={abbr} size={16} />{abbr}</div>
-              {list.map((item) => (
-                <div key={`${item.playerId}-${item.playerName}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", fontSize: 12, minWidth: 0 }}>
-                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {item.playerName}{item.reason ? <span style={{ color: C.muted }}> · {item.reason}</span> : null}
-                  </span>
-                  <span style={{ fontWeight: 800, fontSize: 10, padding: "2px 7px", borderRadius: 99, flexShrink: 0,
-                    color: item.status === "OUT" ? C.red : C.amber, background: item.status === "OUT" ? "rgba(255,107,107,.12)" : "rgba(243,181,69,.12)" }}>
-                    {item.status}
-                  </span>
-                </div>
-              ))}
+              {list.map((item) => <InjuryRow key={`${item.playerId}-${item.playerName}`} item={item} />)}
             </div>
           );
         })}
@@ -333,15 +571,15 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           const disabled = added || !canAdd;
           return (
             <div key={tip.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
-              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: tip.score >= 80 ? C.green : tip.score >= 70 ? "#b8e35b" : C.orange }}>{tip.score}</span>
+              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: tip.score >= 80 ? C.green : tip.score >= 70 ? "#e7bc57" : C.orange }}>{tip.score}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{describePick(tip)}</div>
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tip.reasons.join(" · ")}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{describePick(tip)}</div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>{tip.reasons.join(" · ")}</div>
               </div>
               <button type="button" disabled={disabled} onClick={() => onAddPicks([tip.id])} aria-label="Zur Kombi hinzufügen"
                 title={canAdd ? undefined : "Kombi erst ab dem Vortag des Spiels"}
                 style={{ width: 32, height: 32, borderRadius: 99, flexShrink: 0, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: canAdd ? 1 : 0.4,
-                  border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(57,232,121,.15)" : C.soft, color: added ? C.green : C.text }}>
+                  border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(232, 179, 57,.15)" : C.soft, color: added ? C.green : C.text }}>
                 {added ? <Check size={15} /> : <Plus size={15} />}
               </button>
             </div>

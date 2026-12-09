@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import type { TeamSeasonStat } from "./types";
 
 import type {
@@ -10,7 +11,28 @@ import type {
   TeamPointsProjection,
   DataQuality,
   PlayerAvailability,
+  ProjectionAdjustment,
+  RestInfo,
+  VenueSplit,
+  PositionDefense,
+  PositionGroup,
+  ShotShare,
 } from "./types";
+import { POSITION_LABEL, buildPositionDefense, parseBoxGame, positionGroup, type BoxGame } from "./position-defense";
+import {
+  MISS_FRACTION,
+  TEAM_REST_POINTS,
+  absenceFreshness,
+  computeRest,
+  easternDayKey,
+  injuryAppliesToGame,
+  redistributeAbsences,
+  restAdjustments,
+  venueFactor,
+  type Redistribution,
+  type TeamMember,
+} from "./context";
+import { getMarketLines, playerKey } from "./market-lines";
 
 const API = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 const STATS_API = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete";
@@ -51,7 +73,7 @@ function getCached<T>(
 // ESPN-Antworten landen 10 Minuten im Next.js-Datencache. "no-store" würde die
 // Startseite bei jedem Aufruf komplett neu berechnen lassen (alle Kader,
 // Spielprotokolle und Prognosen) – das war der größte CPU-Verbraucher.
-// Routen mit dynamic = "force-dynamic" laden weiterhin frisch.
+// Routen mit dynamic = "force-dynamic" (z. B. /api/daily-tips) laden weiterhin frisch.
 const ESPN_REVALIDATE_SECONDS = 600;
 
 async function fetchJson(url: string): Promise<any> {
@@ -89,13 +111,16 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+/**
+ * ESPN-Datum (YYYYMMDD) des NBA-Spieltags + offset.
+ * Grundlage ist der Spieltag in US-Ostküstenzeit, nicht UTC: Ab 1 Uhr deutscher
+ * Zeit ist in UTC schon der nächste Tag, während die Abendspiele in den USA noch
+ * laufen. Mit dem UTC-Datum fielen genau diese Spiele aus der Liste.
+ */
 function getDate(offset: number): string {
-  const now = new Date();
-  const date = new Date(Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + offset
-  ));
+  const today = easternDayKey(new Date()) ?? new Date().toISOString().slice(0, 10);
+  const [year, month, day] = today.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + offset));
   return date.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
@@ -317,6 +342,9 @@ async function loadTeamRoster(
           "Unbekannter Spieler"
         ),
         teamAbbreviation: normalizeTeam(team.abbreviation),
+        position: athlete.position?.abbreviation
+          ? String(athlete.position.abbreviation)
+          : undefined,
         pointsPerGame: 0,
         reboundsPerGame: 0,
         assistsPerGame: 0,
@@ -338,14 +366,37 @@ async function loadTeamRoster(
   }
 }
 
-async function loadSeasonStatMap(): Promise<
+// Die ESPN-Ligastatistik ist ~8 MB groß und passt nicht in den normalen
+// fetch-Cache (max. 2 MB). Deshalb nur die ausgewerteten Spielerwerte
+// speichern (1 Stunde, Vercel-Datencache) – spart viel Rechenzeit.
+const loadSeasonStatEntriesCached = unstable_cache(
+  async (): Promise<Array<[string, PlayerSeasonStat]>> => {
+    const map = await loadSeasonStatMapUncached();
+    if (map.size === 0) throw new Error("Keine Saisonwerte von ESPN");
+    return Array.from(map.entries());
+  },
+  ["league-season-stats-v1"],
+  { revalidate: 60 * 60 }
+);
+
+async function loadSeasonStatMap(): Promise<Map<string, PlayerSeasonStat>> {
+  try {
+    return new Map(await loadSeasonStatEntriesCached());
+  } catch {
+    return loadSeasonStatMapUncached();
+  }
+}
+
+async function loadSeasonStatMapUncached(): Promise<
   Map<string, PlayerSeasonStat>
 > {
   const result = new Map<string, PlayerSeasonStat>();
 
   try {
     const data = await fetchJson(
-      `${STATS_API}?season=${SEASON}&seasontype=2&limit=500`
+      // isqualified=false: auch Spieler unter der ESPN-Mindestzahl an Spielen/Minuten
+      // (sonst fehlen z. B. Bankspieler und Rückkehrer nach Verletzung und stehen auf 0,0)
+      `${STATS_API}?season=${SEASON}&seasontype=2&limit=1000&isqualified=false`
     );
 
     const definitions = asArray(data.categories);
@@ -572,12 +623,20 @@ function getEvents(data: any): any[] {
 
   const selectedSeasons = regularSeason ? [regularSeason] : seasonTypes;
   const nestedEvents: any[] = [];
+  // Das Gamelog enthält unter data.events bereits Datum, Gegner und Heim/Auswärts
+  // ("atVs") je Spiel. Damit entfällt die Einzelabfrage pro Spiel.
+  const metadataById: Record<string, any> =
+    data?.events && typeof data.events === "object" && !Array.isArray(data.events)
+      ? data.events
+      : {};
 
   for (const season of selectedSeasons) {
     for (const category of asArray(season?.categories)) {
       for (const event of asArray(category?.events)) {
         if (event && typeof event === "object" && (event.stats || event.statistics)) {
+          const metadata = metadataById[String(event.eventId ?? event.id ?? "")] ?? {};
           nestedEvents.push({
+            ...metadata,
             ...event,
             categoryName: category.displayName ?? category.name ?? "",
           });
@@ -645,12 +704,27 @@ function getGameMinutes(event: any, names: string[]): number | null {
 function getGameShootingStats(event: any, names: string[]) {
   const read = (aliases: string[]) => getGameStat(event, names, aliases);
 
-  const fgMade = read(["FGM", "field goals made", "fieldGoalsMade"]);
-  const fgAttempted = read(["FGA", "field goals attempted", "fieldGoalsAttempted"]);
-  const threeMade = read(["3PM", "3PTM", "three pointers made", "threePointFieldGoalsMade"]);
-  const threeAttempted = read(["3PA", "3PTA", "three pointers attempted", "threePointFieldGoalsAttempted"]);
-  const ftMade = read(["FTM", "free throws made", "freeThrowsMade"]);
-  const ftAttempted = read(["FTA", "free throws attempted", "freeThrowsAttempted"]);
+  // Das ESPN-Spielprotokoll liefert Treffer/Versuche als ein Feld „5-14“
+  // (z. B. "fieldGoalsMade-fieldGoalsAttempted") statt als zwei Zahlen.
+  const readPair = (aliases: string[]): [number | null, number | null] => {
+    const index = findStatIndex(names, aliases);
+    for (const candidate of [event?.stats, event?.statistics, event?.statistics?.stats]) {
+      if (!Array.isArray(candidate) || index < 0) continue;
+      const match = /^(\d+)-(\d+)$/.exec(String(candidate[index] ?? "").trim());
+      if (match) return [Number(match[1]), Number(match[2])];
+    }
+    return [null, null];
+  };
+  const fgPair = readPair(["fieldGoalsMade-fieldGoalsAttempted", "FG"]);
+  const threePair = readPair(["threePointFieldGoalsMade-threePointFieldGoalsAttempted", "3PT"]);
+  const ftPair = readPair(["freeThrowsMade-freeThrowsAttempted", "FT"]);
+
+  const fgMade = read(["FGM", "field goals made", "fieldGoalsMade"]) ?? fgPair[0];
+  const fgAttempted = read(["FGA", "field goals attempted", "fieldGoalsAttempted"]) ?? fgPair[1];
+  const threeMade = read(["3PM", "3PTM", "three pointers made", "threePointFieldGoalsMade"]) ?? threePair[0];
+  const threeAttempted = read(["3PA", "3PTA", "three pointers attempted", "threePointFieldGoalsAttempted"]) ?? threePair[1];
+  const ftMade = read(["FTM", "free throws made", "freeThrowsMade"]) ?? ftPair[0];
+  const ftAttempted = read(["FTA", "free throws attempted", "freeThrowsAttempted"]) ?? ftPair[1];
   const fgPct = read(["FG%", "field goal percentage", "fieldGoalPct"]);
   const threePct = read(["3P%", "3PT%", "three point percentage", "threePointPct"]);
   const ftPct = read(["FT%", "free throw percentage", "freeThrowPct"]);
@@ -934,18 +1008,47 @@ async function createPlayerProjection(
     const recentWeight = 0.35 + sampleFactor * 0.35;
     const seasonWeight = 1 - recentWeight;
 
-    let projectedPoints =
-      player.pointsPerGame * seasonWeight +
-      recentForm * recentWeight;
+    const minutesFactor =
+      player.minutesPerGame > 0 && expectedMinutes > 0
+        ? clamp(expectedMinutes / player.minutesPerGame, 0.85, 1.15)
+        : 1;
 
-    if (player.minutesPerGame > 0 && expectedMinutes > 0) {
-      const minutesFactor = clamp(
-        expectedMinutes / player.minutesPerGame,
-        0.85,
-        1.15
-      );
-      projectedPoints *= minutesFactor;
-    }
+    const projectedPoints =
+      (player.pointsPerGame * seasonWeight + recentForm * recentWeight) *
+      minutesFactor;
+
+    // Rebounds und Assists nach derselben Logik wie Punkte (vorher nur
+    // der reine 15-Spiele-Schnitt ohne Form, Minuten oder Spielkontext).
+    const statForm = (key: "rebounds" | "assists"): number => {
+      const l5 = average(last5Games.map((game: any) => game[key])) ?? 0;
+      const l10 = average(last10Games.map((game: any) => game[key])) ?? l5;
+      const l15 = average(lastGames.map((game: any) => game[key])) ?? l10;
+      return l5 * 0.5 + l10 * 0.3 + l15 * 0.2;
+    };
+    const projectedRebounds =
+      (player.reboundsPerGame * seasonWeight + statForm("rebounds") * recentWeight) *
+      minutesFactor;
+    const projectedAssists =
+      (player.assistsPerGame * seasonWeight + statForm("assists") * recentWeight) *
+      minutesFactor;
+
+    // Heim/Auswärts über die ganze Saison statt nur die letzten 15 Spiele.
+    const venueOf = (value: any): "home" | "away" | undefined => {
+      const text = String(value ?? "").toLowerCase();
+      if (["home", "vs", "v"].includes(text)) return "home";
+      if (["away", "@"].includes(text)) return "away";
+      return undefined;
+    };
+    const splitFor = (venue: "home" | "away"): VenueSplit | null => {
+      const list = gamesWithMetadata.filter((game: any) => venueOf(game.homeAway) === venue);
+      if (!list.length) return null;
+      return {
+        games: list.length,
+        points: round1(average(list.map((game: any) => game.points)) ?? 0),
+        rebounds: round1(average(list.map((game: any) => game.rebounds)) ?? 0),
+        assists: round1(average(list.map((game: any) => game.assists)) ?? 0),
+      };
+    };
 
     const difference = last5Average - last15Average;
 
@@ -957,6 +1060,19 @@ async function createPlayerProjection(
       lastGames.length >= 7 ? "medium" : "low";
 
     const uncertaintyRange = 2;
+
+    // Typische Schwankung der Punkte (Standardabweichung über die Saison),
+    // bei wenigen Spielen zu einem Erfahrungswert hin gezogen:
+    // ca. 2 + 20 % des Schnitts (25 Pkt. -> ±7, 10 Pkt. -> ±4).
+    const seasonValues = gamesWithMetadata.map((game: any) => Number(game.points)).filter(Number.isFinite);
+    const seasonMean = average(seasonValues) ?? projectedPoints;
+    const variance = seasonValues.length > 1
+      ? seasonValues.reduce((sum: number, value: number) => sum + (value - seasonMean) ** 2, 0) / (seasonValues.length - 1)
+      : 0;
+    const priorSpread = 2 + 0.2 * Math.max(seasonMean, projectedPoints);
+    const pointsSpread = Math.sqrt(
+      (seasonValues.length * variance + 8 * priorSpread ** 2) / (seasonValues.length + 8)
+    );
 
     return {
       id: player.id,
@@ -993,6 +1109,12 @@ async function createPlayerProjection(
       opponentDefenseFactor: undefined,
       uncertaintyRange,
       dataQuality,
+      reboundsLine: round1(Math.max(0, projectedRebounds)),
+      assistsLine: round1(Math.max(0, projectedAssists)),
+      venueSplits: { home: splitFor("home"), away: splitFor("away") },
+      lastPlayedDate: gamesWithMetadata[0]?.date || undefined,
+      position: player.position,
+      pointsSpread: round1(pointsSpread),
     };
   } catch (error) {
     console.error(`Spieler-Gamelog nicht verfügbar: ${player.playerName}`, error);
@@ -1016,19 +1138,42 @@ type TeamScheduleAnalysis = {
   teamId: string;
   teamAbbreviation: string;
   games: TeamGameResult[];
+  /** Alle beendeten Spiele der Saison (ISO), neueste zuerst */
+  completedDates: string[];
   pointsScoredAverage: number;
   pointsAllowedAverage: number;
   homeAverage: number | null;
   awayAverage: number | null;
 };
 
+function getTeamScheduleRaw(team: Team): Promise<any> {
+  return getCached(`team-schedule-raw-${team.id}`, 30 * 60 * 1000, () =>
+    fetchJson(`${API}/teams/${team.id}/schedule?season=${SEASON}`)
+  );
+}
+
+/** Alle Spieltermine eines Teams (gespielt und geplant) für die Ruhetage. */
+async function getTeamGameDates(team: Team): Promise<string[]> {
+  try {
+    const data = await getTeamScheduleRaw(team);
+    return asArray(data.events).flatMap((event: any) => {
+      const status = event?.competitions?.[0]?.status?.type ?? event?.status?.type;
+      const name = String(status?.name ?? "").toUpperCase();
+      if (name.includes("POSTPONED") || name.includes("CANCELED") || name.includes("CANCELLED")) return [];
+      const date = String(event?.date ?? event?.competitions?.[0]?.date ?? "");
+      return date ? [date] : [];
+    });
+  } catch (error) {
+    console.warn(`ESPN Spielplan für Ruhetage nicht verfügbar: ${team.abbreviation}`, error);
+    return [];
+  }
+}
+
 async function loadTeamScheduleAnalysis(
   team: Team
 ): Promise<TeamScheduleAnalysis | null> {
   try {
-    const data = await fetchJson(
-      `${API}/teams/${team.id}/schedule?season=${SEASON}`
-    );
+    const data = await getTeamScheduleRaw(team);
 
     const events = asArray(data.events);
 
@@ -1093,6 +1238,7 @@ async function loadTeamScheduleAnalysis(
       teamId: team.id,
       teamAbbreviation: team.abbreviation,
       games: recentGames,
+      completedDates: completedGames.map((game) => game.date),
       pointsScoredAverage,
       pointsAllowedAverage,
       homeAverage: average(
@@ -1278,88 +1424,293 @@ async function mapWithLimit<T, R>(
   return results;
 }
 
+/* DEFENSE VS. POSITION */
+
+/** Saisonwerte aller Spieler der Liga (für Gegenspieler aus fremden Teams). */
+function getLeagueSeasonMap(): Promise<Map<string, PlayerSeasonStat>> {
+  return getCached("league-season-map", 30 * 60 * 1000, loadSeasonStatMap);
+}
+
+/**
+ * Boxscore eines beendeten Spiels. Ändert sich nicht mehr – deshalb lange
+ * zwischenspeichern (Next-Datencache 7 Tage, Speicher 12 Stunden).
+ */
+// Rechenzeit sparen: Der ESPN-Boxscore ist ~400 KB groß. Er wird nur EINMAL pro
+// Spiel geladen und ausgewertet; gespeichert wird nur die kleine Auswertung –
+// dauerhaft im Vercel-Datencache, auch über Kaltstarts und neue Versionen hinweg.
+const loadBoxGameCached = unstable_cache(
+  async (eventId: string): Promise<BoxGame | null> => {
+    const response = await fetch(`${API}/summary?event=${eventId}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return parseBoxGame(eventId, await response.json());
+  },
+  ["espn-box-game-v1"],
+  { revalidate: 30 * 24 * 60 * 60 }
+);
+
+function getBoxGame(eventId: string): Promise<BoxGame | null> {
+  return getCached(`box-${eventId}`, 12 * 60 * 60 * 1000, async () => {
+    try {
+      return await loadBoxGameCached(eventId);
+    } catch (error) {
+      console.warn("ESPN Boxscore nicht verfügbar:", eventId, error);
+      return null;
+    }
+  });
+}
+
+const POSITION_DEFENSE_GAMES = 10;
+
+async function loadPositionDefense(team: Team): Promise<PositionDefense[]> {
+  try {
+    const [schedule, seasonMap] = await Promise.all([getTeamScheduleRaw(team), getLeagueSeasonMap()]);
+    const completed = asArray(schedule.events)
+      .filter((event: any) => (event?.competitions?.[0]?.status?.type ?? event?.status?.type)?.completed === true)
+      .map((event: any) => ({ id: String(event?.id ?? ""), date: String(event?.date ?? "") }))
+      .filter((event) => event.id)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, POSITION_DEFENSE_GAMES);
+    const boxes = (await mapWithLimit(completed, 4, (event) => getBoxGame(event.id)))
+      .filter((box): box is BoxGame => box !== null);
+    return buildPositionDefense(String(team.id), team.abbreviation.toUpperCase(), boxes, seasonMap);
+  } catch (error) {
+    console.warn(`Defense vs. Position nicht verfügbar: ${team.abbreviation}`, error);
+    return [];
+  }
+}
+
+// Fertige Defense-vs.-Position-Werte je Team 6 Stunden im Vercel-Datencache halten
+const loadPositionDefenseCached = unstable_cache(
+  async (team: Team) => {
+    const result = await loadPositionDefense(team);
+    // Fehlschläge nicht 6 Stunden lang speichern
+    if (!result.some((item) => item.sample > 0)) throw new Error(`Keine Defense-Daten für ${team.abbreviation}`);
+    return result;
+  },
+  ["position-defense-v1"],
+  { revalidate: 6 * 60 * 60 }
+);
+
+function getPositionDefense(team: Team): Promise<PositionDefense[]> {
+  return getCached(`position-defense-${team.id}`, 3 * 60 * 60 * 1000, () => loadPositionDefenseCached(team).catch(() => [] as PositionDefense[]));
+}
+
+/** Wurfanteil jedes Spielers im Team aus den letzten 10 Spielen. */
+function computeShotShares(projections: PlayerProjection[]): Map<string, ShotShare> {
+  const attemptsOf = (projection: PlayerProjection) => {
+    const values = projection.recentGames
+      .slice(0, 10)
+      .map((game) => game.fieldGoalsAttemptedPerGame)
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    // Spiele ohne Einsatz fehlen im Spielprotokoll; der Schnitt gilt pro Einsatz.
+    return values.length >= 3 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  };
+  const rows = projections
+    .map((projection) => ({ projection, attempts: attemptsOf(projection) }))
+    .filter((row): row is { projection: PlayerProjection; attempts: number } => row.attempts !== null)
+    .sort((a, b) => b.attempts - a.attempts);
+  const total = rows.reduce((sum, row) => sum + row.attempts, 0);
+  const result = new Map<string, ShotShare>();
+  if (total <= 0) return result;
+  const leaders = rows.slice(0, 4).map((row) => ({ name: row.projection.playerName, attempts: round1(row.attempts) }));
+  rows.forEach((row, index) => {
+    result.set(row.projection.id, {
+      attempts: round1(row.attempts),
+      share: Math.round((row.attempts / total) * 1000) / 1000,
+      rank: index + 1,
+      teamSize: rows.length,
+      leaders,
+    });
+  });
+  return result;
+}
+
 /* SPIELBEZOGENE SPIELERANPASSUNG */
+
+type GameContext = {
+  ownRest?: RestInfo;
+  opponentRest?: RestInfo;
+  /** Zusätzliche Produktion durch fehlende Mitspieler */
+  gain?: Redistribution;
+  /** Wie der Gegner zuletzt gegen die Position dieses Spielers verteidigt hat */
+  positionDefense?: PositionDefense;
+};
+
+const normalizePlayerName = (value: string) =>
+  normalize(value).replace(/jr|sr|ii|iii|iv/g, "");
+
+function findInjuryRecord(
+  playerId: string,
+  playerName: string,
+  injuries: InjuryRecord[]
+): InjuryRecord | undefined {
+  return injuries.find(
+    (item) =>
+      String(item.playerId) === String(playerId) ||
+      normalizePlayerName(item.playerName) === normalizePlayerName(playerName)
+  );
+}
+
+function formatPointsChange(value: number): string {
+  const rounded = round1(value);
+  return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("de-DE")}`;
+}
 
 function adjustPlayerForGame(
   projection: PlayerProjection,
   game: NbaGame,
-  teamPoints: TeamPointsProjection[],
-  injuries: InjuryRecord[] = []
+  baseTeamPoints: TeamPointsProjection[],
+  injuries: InjuryRecord[],
+  context: GameContext
 ): PlayerProjection {
   const teamAbbr = normalizeTeam(projection.teamAbbreviation);
   const isHome = teamAbbr === normalizeTeam(game.homeTeam.abbreviation);
+  const venue: "home" | "away" = isHome ? "home" : "away";
 
-  const ownTeamProjection = teamPoints.find(
+  // Wichtig: die Team-Prognose OHNE Ruhetage/Ausfälle verwenden, sonst würden
+  // diese Effekte über den Team-Faktor ein zweites Mal eingerechnet.
+  const ownTeamProjection = baseTeamPoints.find(
     (item) => normalizeTeam(item.teamAbbreviation) === teamAbbr
   );
-
-  const opponentTeamProjection = teamPoints.find(
+  const opponentTeamProjection = baseTeamPoints.find(
     (item) => normalizeTeam(item.teamAbbreviation) !== teamAbbr
   );
 
-  let multiplier = 1;
-
-  const normalizePlayerName = (value: string) => normalize(value).replace(/jr|sr|ii|iii|iv/g, "");
-  const injuryRecord = injuries.find(
-    (item) => String(item.playerId) === String(projection.id) || normalizePlayerName(item.playerName) === normalizePlayerName(projection.playerName)
-  );
-
-  const injuryMultiplier: Record<InjuryRecord["status"], number> = {
-    OUT: 0,
-    DOUBTFUL: 0.15,
-    QUESTIONABLE: 0.75,
-    GTD: 0.75,
-    PROBABLE: 0.95,
-    AVAILABLE: 1,
+  const adjustments: ProjectionAdjustment[] = [];
+  const factor = { points: 1, rebounds: 1, assists: 1 };
+  const applyAll = (value: number) => {
+    factor.points *= value;
+    factor.rebounds *= value;
+    factor.assists *= value;
   };
 
-  if (injuryRecord) {
-    multiplier *= injuryMultiplier[injuryRecord.status];
+  // 1. Eigener Verletzungsstatus
+  const injuryRecord = findInjuryRecord(projection.id, projection.playerName, injuries);
+  const ownMiss = injuryRecord ? MISS_FRACTION[injuryRecord.status] : 0;
+  if (ownMiss > 0) {
+    applyAll(1 - ownMiss);
+    adjustments.push({
+      kind: "injury",
+      label: `Eigener Status: ${injuryRecord!.status}`,
+      percent: -ownMiss * 100,
+    });
   }
 
+  // 2. Team-Offensive im Matchup (Basis-Prognose ohne Kontext)
   if (ownTeamProjection && ownTeamProjection.pointsScoredAverage > 0) {
     const teamFactor =
-      ownTeamProjection.projectedPoints /
-      ownTeamProjection.pointsScoredAverage;
-
-    multiplier *= clamp(1 + (teamFactor - 1) * 0.65, 0.9, 1.1);
+      ownTeamProjection.projectedPoints / ownTeamProjection.pointsScoredAverage;
+    const value = clamp(1 + (teamFactor - 1) * 0.65, 0.9, 1.1);
+    factor.points *= value;
+    if (Math.abs(value - 1) >= 0.005) {
+      adjustments.push({ kind: "team", label: "Team-Offensive im Matchup", percent: (value - 1) * 100 });
+    }
   }
 
-  const splitAverage = isHome
-    ? projection.homeAverage
-    : projection.awayAverage;
-
-  if (
-    projection.recentGames.length >= 10 &&
-    splitAverage !== null &&
-    splitAverage !== undefined &&
-    projection.last15Average > 0
-  ) {
-    const splitFactor = splitAverage / projection.last15Average;
-    multiplier *= clamp(1 + (splitFactor - 1) * 0.12, 0.97, 1.03);
+  // 3. Heim/Auswärts (Saison-Split je Statistik, bei wenigen Spielen gedämpft)
+  const split = projection.venueSplits?.[venue];
+  const other = projection.venueSplits?.[isHome ? "away" : "home"];
+  const overallOf = (stat: "points" | "rebounds" | "assists") => {
+    const games = (split?.games ?? 0) + (other?.games ?? 0);
+    if (!games) return 0;
+    return ((split?.[stat] ?? 0) * (split?.games ?? 0) + (other?.[stat] ?? 0) * (other?.games ?? 0)) / games;
+  };
+  const venuePoints = venueFactor(split, overallOf("points"), "points");
+  factor.points *= venuePoints;
+  factor.rebounds *= venueFactor(split, overallOf("rebounds"), "rebounds");
+  factor.assists *= venueFactor(split, overallOf("assists"), "assists");
+  if (Math.abs(venuePoints - 1) >= 0.005) {
+    adjustments.push({
+      kind: "venue",
+      label: `${isHome ? "Heimspiel" : "Auswärtsspiel"} (${split?.points.toLocaleString("de-DE")} Pkt. in ${split?.games} Spielen)`,
+      percent: (venuePoints - 1) * 100,
+    });
   }
 
+  // 4. Gegner-Defense (nur Punkte)
+  // Bevorzugt „Defense vs. Position“ (wie haben Spieler dieser Position zuletzt
+  // gegen den Gegner gepunktet, gemessen an ihrem eigenen Schnitt). Die
+  // Team-Gegenpunkte sind nur der Ersatz, wenn dafür zu wenig Daten da sind.
   let opponentPointsAllowedAverage: number | undefined;
   let opponentDefenseFactor: number | undefined;
-
-  if (
-    opponentTeamProjection &&
-    opponentTeamProjection.pointsAllowedAverage > 0
-  ) {
-    opponentPointsAllowedAverage =
-      opponentTeamProjection.pointsAllowedAverage;
-
-    const defensiveDifference =
-      opponentPointsAllowedAverage - DEFENSE_REFERENCE;
-
+  const positionDefense = context.positionDefense;
+  if (opponentTeamProjection && opponentTeamProjection.pointsAllowedAverage > 0) {
+    opponentPointsAllowedAverage = opponentTeamProjection.pointsAllowedAverage;
+  }
+  if (positionDefense && positionDefense.sample >= 8) {
+    opponentDefenseFactor = positionDefense.factor;
+    factor.points *= opponentDefenseFactor;
+    if (Math.abs(opponentDefenseFactor - 1) >= 0.005) {
+      const delta = positionDefense.averageDelta;
+      adjustments.push({
+        kind: "defense",
+        label: `${POSITION_LABEL[positionDefense.group]} gegen ${positionDefense.defenseTeam}: ${delta >= 0 ? "+" : ""}${delta.toLocaleString("de-DE")} Pkt. zum eigenen Schnitt (${positionDefense.sample} Gegenspieler)`,
+        percent: (opponentDefenseFactor - 1) * 100,
+      });
+    }
+  } else if (opponentTeamProjection && opponentTeamProjection.pointsAllowedAverage > 0) {
     opponentDefenseFactor = clamp(
-      1 + defensiveDifference / 500,
+      1 + (opponentTeamProjection.pointsAllowedAverage - DEFENSE_REFERENCE) / 500,
       0.94,
       1.06
     );
-
-    multiplier *= opponentDefenseFactor;
+    factor.points *= opponentDefenseFactor;
+    if (Math.abs(opponentDefenseFactor - 1) >= 0.005) {
+      adjustments.push({
+        kind: "defense",
+        label: opponentDefenseFactor > 1 ? "Schwache Gegner-Defense" : "Starke Gegner-Defense",
+        percent: (opponentDefenseFactor - 1) * 100,
+      });
+    }
   }
+
+  // 5. Ruhetage / Back-to-Back (eigenes Team und Gegner)
+  const rest = restAdjustments(context.ownRest, context.opponentRest);
+  for (const item of rest) {
+    applyAll(1 + (item.percent ?? 0) / 100);
+    adjustments.push(item);
+  }
+
+  // 6. Mehr Rolle, weil Mitspieler fehlen (nur so weit, wie es noch nicht
+  //    in den letzten Spielen steckt – siehe absenceFreshness).
+  const gain = context.gain;
+  const available = 1 - ownMiss;
+  const gainPoints = (gain?.points ?? 0) * available;
+  if (gain && gainPoints >= 0.1) {
+    const names = [...gain.sources]
+      .sort((a, b) => b.points - a.points)
+      .slice(0, 2)
+      .map((source) => source.status && source.status !== "OUT" ? `${source.name} (${source.status})` : source.name);
+    const more = gain.sources.length > 2 ? ` +${gain.sources.length - 2}` : "";
+    adjustments.push({
+      kind: "teammate-out",
+      label: `Ohne ${names.join(", ")}${more}`,
+      points: gainPoints,
+    });
+  }
+
+  const baseRebounds = projection.reboundsLine ?? projection.reboundsLast15Average;
+  const baseAssists = projection.assistsLine ?? projection.assistsLast15Average;
+  const pointsLine = Math.max(0, projection.pointsLine * factor.points + gainPoints);
+  const reboundsLine = Math.max(0, baseRebounds * factor.rebounds + (gain?.rebounds ?? 0) * available);
+  const assistsLine = Math.max(0, baseAssists * factor.assists + (gain?.assists ?? 0) * available);
+  const expectedMinutes = Math.max(
+    0,
+    projection.expectedMinutes * (1 - ownMiss) + (gain?.minutes ?? 0) * available
+  );
+  if (gain && gain.minutes * available >= 1) {
+    adjustments.push({
+      kind: "minutes",
+      label: `Mehr Spielzeit: ${formatPointsChange(gain.minutes * available)} Min.`,
+    });
+  }
+
+  // Nach tatsächlicher Wirkung in Punkten sortieren.
+  const impact = (item: ProjectionAdjustment) =>
+    item.points !== undefined
+      ? Math.abs(item.points)
+      : Math.abs(((item.percent ?? 0) / 100) * projection.pointsLine);
+  adjustments.sort((a, b) => impact(b) - impact(a));
 
   const injury: PlayerAvailability | undefined = injuryRecord
     ? {
@@ -1370,35 +1721,41 @@ function adjustPlayerForGame(
         reason: injuryRecord.reason,
         updatedAt: injuryRecord.updatedAt,
         source: injuryRecord.source,
-        expectedMinutes:
-          injuryRecord.status === "OUT"
-            ? 0
-            : injuryRecord.status === "DOUBTFUL"
-              ? round1(projection.expectedMinutes * 0.15)
-              : injuryRecord.status === "QUESTIONABLE" || injuryRecord.status === "GTD"
-                ? round1(projection.expectedMinutes * 0.75)
-                : injuryRecord.status === "PROBABLE"
-                  ? round1(projection.expectedMinutes * 0.95)
-                  : projection.expectedMinutes,
+        injuryType: injuryRecord.injuryType,
+        injuryDetail: injuryRecord.injuryDetail,
+        injurySide: injuryRecord.injurySide,
+        returnDate: injuryRecord.returnDate,
+        expectedMinutes: round1(projection.expectedMinutes * (1 - ownMiss)),
       }
     : undefined;
 
   const uncertaintyAdjustment =
-    injuryRecord?.status === "DOUBTFUL" ? 5 :
-    injuryRecord?.status === "QUESTIONABLE" || injuryRecord?.status === "GTD" ? 3 :
-    injuryRecord?.status === "PROBABLE" ? 1 : 0;
+    (injuryRecord?.status === "DOUBTFUL" ? 5 :
+      injuryRecord?.status === "QUESTIONABLE" || injuryRecord?.status === "GTD" ? 3 :
+      injuryRecord?.status === "PROBABLE" ? 1 : 0) +
+    // Neue Rolle ohne Stammspieler ist schwerer vorherzusagen.
+    (gainPoints >= 2 ? 1 : 0);
 
   return {
     ...projection,
-    pointsLine: round1(Math.max(0, projection.pointsLine * multiplier)),
-    expectedMinutes: injury?.expectedMinutes ?? projection.expectedMinutes,
+    pointsLine: round1(pointsLine),
+    reboundsLine: round1(reboundsLine),
+    assistsLine: round1(assistsLine),
+    expectedMinutes: round1(expectedMinutes),
     uncertaintyRange: projection.uncertaintyRange + uncertaintyAdjustment,
     injury,
+    venue,
+    rest: context.ownRest,
+    opponentRest: context.opponentRest,
+    adjustments,
     opponentPointsAllowedAverage,
+    opponentAbbreviation: opponentTeamProjection?.teamAbbreviation
+      ?? (isHome ? game.awayTeam.abbreviation : game.homeTeam.abbreviation),
+    positionGroup: positionGroup(projection.position),
     opponentDefenseFactor:
       opponentDefenseFactor === undefined
         ? undefined
-        : round1(opponentDefenseFactor),
+        : Math.round(opponentDefenseFactor * 1000) / 1000,
   };
 }
 
@@ -1411,6 +1768,11 @@ type InjuryRecord = {
   reason?: string;
   updatedAt?: string;
   source: string;
+  /** Strukturierte ESPN-Angaben, z. B. "Knee" / "Soreness" / "Left" / "2026-12-05" */
+  injuryType?: string;
+  injuryDetail?: string;
+  injurySide?: string;
+  returnDate?: string;
 };
 
 function normalizeInjuryStatus(value: any): InjuryRecord["status"] | null {
@@ -1487,6 +1849,10 @@ function parseInjuryRows(data: any, fallbackTeam?: Team): InjuryRecord[] {
           detail?.date ?? detail?.lastUpdated ?? detail?.details?.date ?? ""
         ) || undefined,
         source: "ESPN",
+        injuryType: detail?.details?.type ? String(detail.details.type) : undefined,
+        injuryDetail: detail?.details?.detail ? String(detail.details.detail) : undefined,
+        injurySide: detail?.details?.side ? String(detail.details.side) : undefined,
+        returnDate: detail?.details?.returnDate ? String(detail.details.returnDate) : undefined,
       });
     }
   }
@@ -1653,6 +2019,125 @@ async function loadTeamInjuries(team: Team): Promise<InjuryRecord[]> {
 
 /* SPIELPROGNOSEN */
 
+/** Ruhetage beider Teams aus dem kompletten Spielplan (+ Spiele der nächsten Tage). */
+async function getGameRest(game: NbaGame, allGames: NbaGame[]): Promise<{ home: RestInfo; away: RestInfo }> {
+  const datesFor = async (team: Team) => {
+    const schedule = await getTeamGameDates(team);
+    const upcoming = allGames
+      .filter((item) => item.homeTeam.id === team.id || item.awayTeam.id === team.id)
+      .map((item) => item.date ?? "")
+      .filter(Boolean);
+    return [...schedule, ...upcoming];
+  };
+  const [homeDates, awayDates] = await Promise.all([
+    datesFor(game.homeTeam),
+    datesFor(game.awayTeam),
+  ]);
+  return {
+    home: computeRest(game.date, homeDates),
+    away: computeRest(game.date, awayDates),
+  };
+}
+
+/**
+ * Wer fehlt bei diesem Team, und wie viel davon ist "neu"?
+ * Liefert die Kaderliste für redistributeAbsences.
+ */
+async function buildTeamMembers(
+  team: Team,
+  teamProjections: PlayerProjection[],
+  teamPlayers: PlayerSeasonStat[],
+  injuries: InjuryRecord[]
+): Promise<TeamMember[]> {
+  const analysis = await getTeamScheduleAnalysis(team);
+  const completedDays = (analysis?.completedDates ?? [])
+    .map((date) => easternDayKey(date))
+    .filter((day): day is string => day !== null);
+
+  const freshnessFor = (lastPlayedDate: string | undefined): number => {
+    const lastDay = easternDayKey(lastPlayedDate);
+    if (!lastDay) return 0.5; // unbekannt: halb zählen
+    const missed = completedDays.filter((day) => day > lastDay).length;
+    return absenceFreshness(Math.min(missed, 15), missed, completedDays.length);
+  };
+
+  const members: TeamMember[] = teamProjections.map((projection) => {
+    const record = findInjuryRecord(projection.id, projection.playerName, injuries);
+    const missFraction = record ? MISS_FRACTION[record.status] : 0;
+    return {
+      id: projection.id,
+      name: projection.playerName,
+      position: projection.position,
+      points: projection.pointsLine,
+      rebounds: projection.reboundsLine ?? projection.reboundsLast15Average,
+      assists: projection.assistsLine ?? projection.assistsLast15Average,
+      minutes: projection.expectedMinutes,
+      missFraction,
+      freshness: missFraction > 0 ? freshnessFor(projection.lastPlayedDate) : 0,
+      status: record?.status,
+    };
+  });
+
+  // Verletzte ohne eigene Prognose (Spielprotokoll fehlt) über die Saisonwerte.
+  const known = new Set(members.map((member) => member.id));
+  for (const player of teamPlayers) {
+    if (known.has(player.id) || player.gamesPlayed <= 0) continue;
+    const record = findInjuryRecord(player.id, player.playerName, injuries);
+    if (!record || MISS_FRACTION[record.status] <= 0) continue;
+    members.push({
+      id: player.id,
+      name: player.playerName,
+      position: player.position,
+      points: player.pointsPerGame,
+      rebounds: player.reboundsPerGame,
+      assists: player.assistsPerGame,
+      minutes: player.minutesPerGame,
+      missFraction: MISS_FRACTION[record.status],
+      freshness: 0.5,
+      status: record.status,
+    });
+  }
+
+  return members;
+}
+
+function applyTeamContext(
+  base: TeamPointsProjection,
+  ownRest: RestInfo,
+  opponentRest: RestInfo,
+  injuryLoss: number,
+  absentNames: string[]
+): TeamPointsProjection {
+  const adjustments: ProjectionAdjustment[] = [];
+  let projected = base.projectedPoints;
+
+  if (ownRest.backToBack) {
+    projected += TEAM_REST_POINTS.ownBackToBack;
+    adjustments.push({ kind: "rest", label: "Back-to-Back", points: TEAM_REST_POINTS.ownBackToBack });
+  }
+  if (opponentRest.backToBack) {
+    projected += TEAM_REST_POINTS.opponentBackToBack;
+    adjustments.push({ kind: "opponent-rest", label: "Gegner auf Back-to-Back", points: TEAM_REST_POINTS.opponentBackToBack });
+  }
+  if (injuryLoss >= 0.3) {
+    projected -= injuryLoss;
+    adjustments.push({
+      kind: "teammate-out",
+      label: absentNames.length
+        ? `Ausfälle: ${absentNames.slice(0, 3).join(", ")}${absentNames.length > 3 ? ` +${absentNames.length - 3}` : ""}`
+        : "Ausfälle von Rotationsspielern",
+      points: -injuryLoss,
+    });
+  }
+
+  return {
+    ...base,
+    projectedPoints: round1(Math.max(0, projected)),
+    rest: ownRest,
+    adjustments,
+  };
+}
+
 export async function getGameForecasts(
   games: NbaGame[],
   players: PlayerSeasonStat[] = []
@@ -1682,42 +2167,106 @@ export async function getGameForecasts(
 
   console.log("Gültige Spielerprotokolle:", projections.length);
 
+  // Marktlinien der Buchmacher (nur mit ODDS_API_KEY, sonst leer).
+  const marketLines = await getMarketLines(games);
+  if (marketLines.size) console.log("Spiele mit Marktlinien:", marketLines.size);
+
   return Promise.all(
     games.map(async (game): Promise<GameForecast> => {
       const metadata = await getEventMetadata(game.id);
       const homeProbability = metadata.homeProbability ?? 0;
       const awayProbability = metadata.awayProbability ?? 0;
 
-      let teamPointsProjections: TeamPointsProjection[] = [];
+      let baseTeamPoints: TeamPointsProjection[] = [];
 
       try {
-        teamPointsProjections =
-          await createGameTeamPointsProjections(game);
-
-        console.log(
-          `Teampunkte-Prognosen ${game.homeTeam.abbreviation} - ${game.awayTeam.abbreviation}:`,
-          teamPointsProjections.length
-        );
+        baseTeamPoints = await createGameTeamPointsProjections(game);
       } catch (error) {
         console.error("Teampunkte-Prognose fehlgeschlagen:", game.id, error);
       }
 
       const home = normalizeTeam(game.homeTeam.abbreviation);
       const away = normalizeTeam(game.awayTeam.abbreviation);
-      const injuries = (await Promise.all([
-        loadTeamInjuries(game.homeTeam),
-        loadTeamInjuries(game.awayTeam),
-      ])).flat();
 
-      const playerProjections = projections
-        .filter((player) => {
-          const team = normalizeTeam(player.teamAbbreviation);
-          return team === home || team === away;
-        })
-        .map((player) =>
-          adjustPlayerForGame(player, game, teamPointsProjections, injuries)
-        )
-        .sort((a, b) => b.pointsLine - a.pointsLine);
+      const [allInjuries, rest, homeDefense, awayDefense] = await Promise.all([
+        Promise.all([
+          loadTeamInjuries(game.homeTeam),
+          loadTeamInjuries(game.awayTeam),
+        ]).then((lists) => lists.flat()),
+        getGameRest(game, games),
+        getPositionDefense(game.homeTeam),
+        getPositionDefense(game.awayTeam),
+      ]);
+
+      // Für spätere Spieltage: wer laut ESPN bis dahin zurück ist, zählt nicht.
+      const injuries = allInjuries.filter((record) =>
+        injuryAppliesToGame(record.returnDate, game.date)
+      );
+
+      const sides = [
+        { team: game.homeTeam, abbr: home, ownRest: rest.home, opponentRest: rest.away, opponentDefense: awayDefense },
+        { team: game.awayTeam, abbr: away, ownRest: rest.away, opponentRest: rest.home, opponentDefense: homeDefense },
+      ];
+
+      const playerProjections: PlayerProjection[] = [];
+      const teamPointsProjections: TeamPointsProjection[] = [];
+
+      for (const side of sides) {
+        const teamProjections = projections.filter(
+          (player) => normalizeTeam(player.teamAbbreviation) === side.abbr
+        );
+        const teamPlayers = players.filter(
+          (player) => normalizeTeam(player.teamAbbreviation) === side.abbr
+        );
+        const teamInjuries = injuries.filter(
+          (record) => normalizeTeam(record.teamAbbreviation) === side.abbr
+        );
+
+        const members = await buildTeamMembers(side.team, teamProjections, teamPlayers, teamInjuries);
+        const { gains, teamLoss } = redistributeAbsences(members);
+        const shotShares = computeShotShares(teamProjections);
+
+        for (const projection of teamProjections) {
+          const group: PositionGroup | undefined = positionGroup(projection.position);
+          const adjusted = adjustPlayerForGame(projection, game, baseTeamPoints, injuries, {
+            ownRest: side.ownRest,
+            opponentRest: side.opponentRest,
+            gain: gains.get(projection.id),
+            positionDefense: group ? side.opponentDefense.find((item) => item.group === group) : undefined,
+          });
+          const share = shotShares.get(projection.id);
+          if (share) adjusted.shotShare = share;
+          playerProjections.push(adjusted);
+        }
+
+        const baseTeam = baseTeamPoints.find(
+          (item) => normalizeTeam(item.teamAbbreviation) === side.abbr
+        );
+        if (baseTeam) {
+          const absentNames = members
+            .filter((member) => member.missFraction >= 0.5 && member.freshness > 0.2 && member.points >= 5)
+            .sort((a, b) => b.points - a.points)
+            .map((member) => member.name);
+          teamPointsProjections.push(
+            applyTeamContext(baseTeam, side.ownRest, side.opponentRest, teamLoss, absentNames)
+          );
+        }
+      }
+
+      const gameMarket = marketLines.get(game.id);
+      if (gameMarket) {
+        for (const projection of playerProjections) {
+          const market = gameMarket.get(playerKey(projection.playerName));
+          if (market) projection.market = market;
+        }
+      }
+
+      playerProjections.sort((a, b) => b.pointsLine - a.pointsLine);
+
+      // Reihenfolge wie bisher: Heim zuerst.
+      const homeFirst = (item: TeamPointsProjection) =>
+        normalizeTeam(item.teamAbbreviation) === home ? 0 : 1;
+      teamPointsProjections.sort((a, b) => homeFirst(a) - homeFirst(b));
 
       return {
         gameId: game.id,
@@ -1726,6 +2275,8 @@ export async function getGameForecasts(
         playerProjections,
         teamPointsProjections,
         injuries,
+        rest,
+        positionDefense: [...homeDefense, ...awayDefense],
         projectedTotalPoints: teamPointsProjections.length >= 2
           ? round1(teamPointsProjections.reduce((sum, item) => sum + item.projectedPoints, 0))
           : undefined,

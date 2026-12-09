@@ -42,7 +42,7 @@ jobs:
 
       - name: ESPN-Paket bauen
         if: steps.check.outputs.ready == 'true'
-        run: npx -y tsx@4 scripts/build-snapshot.ts snapshot.json
+        run: npx -y tsx@4 scripts/build-snapshot.ts snapshot.json dashboard.json
 
       - name: In Cloudflare-KV hochladen
         if: steps.check.outputs.ready == 'true'
@@ -53,4 +53,10 @@ jobs:
             -H "Content-Type: application/octet-stream" \
             --data-binary @snapshot.json \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/espn-snapshot" \
+            | jq -e '.success'
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @dashboard.json \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/dashboard-snapshot" \
             | jq -e '.success'

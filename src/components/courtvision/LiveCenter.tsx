@@ -9,6 +9,26 @@ type SlipPick = Pick & { result?: string };
 type Slip = { id: string; createdAt: string; stake: number; status: string; picks: SlipPick[] };
 
 type LiveTeam = { abbreviation: string; name: string; logo?: string; score?: number; homeAway: "home" | "away" };
+/** ESPN-Statustexte auf Deutsch („Final“ → „Ende“, „Halftime“ → „Halbzeit“ …) */
+export function germanDetail(detail?: string) {
+  if (!detail) return "";
+  return detail
+    .replace(/^Final\/OT(\d*)$/i, (_, n) => `Ende n. V.${n ? ` (${n})` : ""}`)
+    .replace(/^Final$/i, "Ende")
+    .replace(/^Halftime$/i, "Halbzeit")
+    .replace(/^End of (\d)(st|nd|rd|th)( Quarter)?$/i, "Ende $1. Viertel")
+    .replace(/(\d)(st|nd|rd|th)( Quarter)?$/i, "$1. Viertel")
+    .replace(/^Postponed$/i, "Verschoben")
+    .replace(/^Canceled$/i, "Abgesagt");
+}
+/** „LeBron James“ → „James“, damit in der Tabelle der Name lesbar bleibt */
+const shortName = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  // Nur der Nachname (ohne „Jr.“/„III“) – die schmale Handy-Tabelle hat kaum Platz
+  const rest = parts.filter((part, index) => index > 0 && !/^(jr\.?|sr\.?|ii|iii|iv)$/i.test(part));
+  return rest.length ? rest.join(" ") : name;
+};
+
 export type LiveGame = { id: string; state: "pre" | "in" | "post" | "unknown"; detail?: string; startTime?: string; teams: LiveTeam[] };
 type LivePick = {
   pickId: string; gameId: string;
@@ -19,9 +39,56 @@ type LivePick = {
 type Props = { slips: Slip[]; active: boolean };
 
 const REFRESH_MS = 30_000;
+
+/**
+ * Wie lange bis zur nächsten Aktualisierung? Nur wenn wirklich gespielt wird,
+ * alle 30 Sek. Kurz vor Anwurf alle 2 Min., sonst (z. B. tagsüber in
+ * Deutschland) nur alle 10 Min. – spart Vercel-Rechenzeit.
+ */
+export function pollDelay(games: Pick2<LiveGame, "state" | "startTime">[] | null): number {
+  if (!games) return 2 * 60_000;
+  if (games.some((game) => game.state === "in")) return REFRESH_MS;
+  const now = Date.now();
+  const startsSoon = games.some((game) => {
+    if (game.state !== "pre" || !game.startTime) return false;
+    const start = new Date(game.startTime).getTime();
+    return Number.isFinite(start) && start - now < 30 * 60_000;
+  });
+  return startsSoon ? 2 * 60_000 : 10 * 60_000;
+}
+type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
+
+/**
+ * Ruft fn sofort und danach mit wechselndem Abstand auf (delayFor bestimmt ihn
+ * anhand des letzten Ergebnisses). Im Hintergrund wird nichts geladen; beim
+ * Zurückkehren in die App wird sofort aktualisiert. Gibt die Aufräumfunktion zurück.
+ */
+function startAdaptivePolling<T>(fn: () => Promise<T>, delayFor: (result: T) => number | null): () => void {
+  let cancelled = false;
+  let timer: number | undefined;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    window.clearTimeout(timer);
+    const result = await fn();
+    running = false;
+    if (cancelled) return;
+    const delay = delayFor(result);
+    if (delay !== null) timer = window.setTimeout(tick, delay);
+  };
+  const tick = () => {
+    if (document.visibilityState === "visible") void run();
+    else timer = window.setTimeout(tick, REFRESH_MS);
+  };
+  const onVisible = () => { if (document.visibilityState === "visible") void run(); };
+  void run();
+  document.addEventListener("visibilitychange", onVisible);
+  return () => { cancelled = true; window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
+}
 const C = {
-  card: "#0b1718", border: "#1d3330", soft: "#102020", text: "#eef5f1", muted: "#7f948c",
-  green: "#39e879", red: "#ff6b6b", amber: "#f3b545", orange: "#f39b45",
+  card: "#180b0c", border: "#322a1e", soft: "#201012", text: "#f5f2ee", muted: "#938b80",
+  green: "#e8b339", red: "#ff6b6b", amber: "#e23c3c", orange: "#e23c3c",
 };
 
 const STATUS: Record<LivePick["status"], { label: string; color: string }> = {
@@ -100,7 +167,7 @@ export default function LiveCenter({ slips, active }: Props) {
   }))), [openSlips]);
   const payloadKey = JSON.stringify(payload);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<LiveGame[] | null> => {
     setLoading(true);
     try {
       const response = await fetch("/api/live", {
@@ -109,12 +176,15 @@ export default function LiveCenter({ slips, active }: Props) {
       });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error ?? "Live-Daten nicht verfügbar");
-      setGames(Array.isArray(json.games) ? json.games : []);
+      const list: LiveGame[] = Array.isArray(json.games) ? json.games : [];
+      setGames(list);
       setLivePicks(Object.fromEntries((json.picks ?? []).map((item: LivePick) => [item.pickId, item])));
       setUpdatedAt(json.updatedAt ?? new Date().toISOString());
       setError("");
+      return list;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Live-Daten nicht verfügbar");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -123,18 +193,17 @@ export default function LiveCenter({ slips, active }: Props) {
   // Nur aktualisieren, wenn die Live-Ansicht offen und die App im Vordergrund ist.
   useEffect(() => {
     if (!active) return;
-    void load();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, REFRESH_MS);
-    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+    return startAdaptivePolling(load, pollDelay);
   }, [active, load]);
 
   const order = { in: 0, pre: 1, post: 2, unknown: 3 } as const;
   const sortedGames = [...games].sort((a, b) => order[a.state] - order[b.state] || String(a.startTime).localeCompare(String(b.startTime)));
   const liveCount = games.filter((game) => game.state === "in").length;
+  // Live-Statistiken: angetipptes Spiel, sonst das erste laufende (bzw. zuletzt beendete) Spiel.
+  const [chosenGameId, setChosenGameId] = useState<string | null>(null);
+  const statsGameId = chosenGameId && games.some((game) => game.id === chosenGameId)
+    ? chosenGameId
+    : sortedGames.find((game) => game.state === "in")?.id ?? sortedGames.find((game) => game.state === "post")?.id;
 
   return (
     <div style={{ display: "grid", gap: 16, color: C.text }}>
@@ -189,7 +258,7 @@ export default function LiveCenter({ slips, active }: Props) {
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pickTitle(pick)}</div>
-                        <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{betLabel(pick)}{live?.detail && status !== "pre" ? ` · ${live.detail}` : ""}</div>
+                        <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{betLabel(pick)}{live?.detail && status !== "pre" ? ` · ${germanDetail(live.detail)}` : ""}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
                         {hasProgress && !winnerLike && (
@@ -204,7 +273,7 @@ export default function LiveCenter({ slips, active }: Props) {
                       </div>
                     </div>
                     {hasProgress && !winnerLike && (
-                      <div style={{ height: 5, borderRadius: 99, background: "#1a2b28", marginTop: 7, overflow: "hidden" }}>
+                      <div style={{ height: 5, borderRadius: 99, background: "#2a241b", marginTop: 7, overflow: "hidden" }}>
                         <div style={{
                           height: "100%", width: `${Math.round(ratio * 100)}%`, borderRadius: 99, transition: "width .6s",
                           background: status === "lost" ? C.red : under ? (status === "won" ? C.green : C.amber) : ratio >= 1 ? C.green : C.amber,
@@ -229,42 +298,64 @@ export default function LiveCenter({ slips, active }: Props) {
           const home = game.teams.find((t) => t.homeAway === "home");
           const awayLead = (away?.score ?? 0) > (home?.score ?? 0);
           const homeLead = (home?.score ?? 0) > (away?.score ?? 0);
-          const center = game.state === "pre" ? startLabel(game.startTime) : game.detail ?? "";
+          const center = game.state === "pre" ? startLabel(game.startTime) : germanDetail(game.detail);
+          const selectable = game.state !== "pre";
+          const selected = game.id === statsGameId;
           return (
-            <div key={game.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 0", borderTop: `1px solid ${C.border}`, marginTop: 4 }}>
+            <div key={game.id}>
+            <div
+              role={selectable ? "button" : undefined}
+              tabIndex={selectable ? 0 : undefined}
+              aria-pressed={selectable ? selected : undefined}
+              title={selectable ? "Live-Statistiken anzeigen" : undefined}
+              onClick={selectable ? () => setChosenGameId(game.id) : undefined}
+              onKeyDown={selectable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setChosenGameId(game.id); } } : undefined}
+              style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 8px", borderTop: `1px solid ${C.border}`, marginTop: 4, cursor: selectable ? "pointer" : "default", borderRadius: selected ? 12 : 0, background: selected ? "rgba(226, 60, 60,.08)" : "transparent", boxShadow: selected ? `inset 0 0 0 1px ${C.amber}` : "none" }}>
               <TeamSide team={away} align="left" leading={game.state !== "pre" && awayLead} />
               <div style={{ width: 78, textAlign: "center", fontSize: 11, fontWeight: 800, color: game.state === "in" ? C.red : C.muted, flexShrink: 0 }}>
                 {center}
               </div>
               <TeamSide team={home} align="right" leading={game.state !== "pre" && homeLead} />
             </div>
+            {/* Live-Statistiken direkt unter dem gewählten Spiel */}
+            {selected && <div style={{ margin: "10px 0 6px" }}><LiveBoxscore gameId={game.id} /></div>}
+            </div>
           );
         })}
+        {sortedGames.some((game) => game.state !== "pre") && (
+          <p style={{ fontSize: 11, color: C.muted, margin: "10px 0 0" }}>Spiel antippen für die Live-Statistiken der Spieler.</p>
+        )}
       </section>
     </div>
   );
 }
 
-/** Live-Spielstände für das Dashboard (ESPN, alle 30 Sek., nur im Vordergrund). */
+// Dashboard und Begegnungen nutzen beide useLiveScoreboard: gleichzeitige
+// Abrufe innerhalb von 10 Sek. teilen sich eine Anfrage.
+let sharedScoreboard: { at: number; promise: Promise<LiveGame[] | null> } | null = null;
+function fetchScoreboardShared(): Promise<LiveGame[] | null> {
+  if (sharedScoreboard && Date.now() - sharedScoreboard.at < 10_000) return sharedScoreboard.promise;
+  const promise = fetch("/api/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"picks":[]}', cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((json) => (Array.isArray(json?.games) ? (json.games as LiveGame[]) : null))
+    .catch(() => null);
+  sharedScoreboard = { at: Date.now(), promise };
+  return promise;
+}
+
+/** Live-Spielstände für das Dashboard (ESPN, nur im Vordergrund, Takt je nach Spiellage). */
 export function useLiveScoreboard(enabled = true) {
   const [games, setGames] = useState<Record<string, LiveGame>>({});
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     const load = async () => {
-      try {
-        const response = await fetch("/api/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"picks":[]}', cache: "no-store" });
-        if (!response.ok) return;
-        const json = await response.json();
-        if (cancelled || !Array.isArray(json.games)) return;
-        setGames(Object.fromEntries((json.games as LiveGame[]).map((game) => [game.id, game])));
-      } catch { /* Live ist optional */ }
+      const list = await fetchScoreboardShared();
+      if (!cancelled && list) setGames(Object.fromEntries(list.map((game) => [game.id, game])));
+      return list;
     };
-    void load();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, REFRESH_MS);
-    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+    const stop = startAdaptivePolling(load, pollDelay);
+    return () => { cancelled = true; stop(); };
   }, [enabled]);
   return games;
 }
@@ -282,20 +373,23 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
     setTeam("");
     if (!gameId) return;
     let cancelled = false;
-    const load = async () => {
+    const load = async (): Promise<Boxscore | null | undefined> => {
       try {
         const response = await fetch("/api/live", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ picks: [], boxscore: gameId }), cache: "no-store",
         });
-        if (!response.ok) return;
+        if (!response.ok) return undefined;
         const json = await response.json();
-        if (!cancelled) setBox(json.boxscore ?? null);
-      } catch { /* optional */ }
+        const next: Boxscore | null = json.boxscore ?? null;
+        if (!cancelled) setBox(next);
+        return next;
+      } catch { return undefined; /* optional */ }
     };
-    void load();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, REFRESH_MS);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    // Laufendes Spiel: alle 30 Sek.; vor Anwurf alle 5 Min.; beendet: nicht mehr nachladen.
+    const stop = startAdaptivePolling(load, (next) =>
+      next === undefined ? 2 * 60_000 : next?.state === "in" ? REFRESH_MS : next?.state === "post" ? null : 5 * 60_000);
+    return () => { cancelled = true; stop(); };
   }, [gameId]);
 
   if (!box || box.state === "pre" || box.players.length === 0) return null;
@@ -320,7 +414,7 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
           {isLive && <span style={{ width: 8, height: 8, borderRadius: "50%", background: C.red, animation: "cvPulse 1.4s infinite" }} />}
           <strong style={{ fontSize: 15 }}>{isLive ? "Live-Statistiken" : "Spielerstatistiken"}</strong>
         </div>
-        <span style={{ fontSize: 11, fontWeight: 800, color: isLive ? C.red : C.muted }}>{isLive ? box.detail : "Endstand"}</span>
+        <span style={{ fontSize: 11, fontWeight: 800, color: isLive ? C.red : C.muted }}>{isLive ? germanDetail(box.detail) : "Endstand"}</span>
       </div>
 
       <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
@@ -330,7 +424,7 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
             <button key={t.abbreviation} type="button" onClick={() => setTeam(t.abbreviation)}
               style={{
                 flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "7px 8px", borderRadius: 10, cursor: "pointer",
-                border: `1px solid ${selected ? C.orange : C.border}`, background: selected ? "rgba(243,155,69,.12)" : C.soft, color: C.text, fontWeight: 800, fontSize: 13,
+                border: `1px solid ${selected ? C.orange : C.border}`, background: selected ? "rgba(226, 60, 60,.12)" : C.soft, color: C.text, fontWeight: 800, fontSize: 13,
               }}>
               {t.logo && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -344,23 +438,23 @@ export function LiveBoxscore({ gameId }: { gameId?: string }) {
       </div>
 
       <div style={{ marginTop: 10, fontSize: 12 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, color: C.muted, fontSize: 10, fontWeight: 800, padding: "0 0 6px", borderBottom: `1px solid ${C.border}` }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 29px)", gap: 3, color: C.muted, fontSize: 10, fontWeight: 800, padding: "0 0 6px", borderBottom: `1px solid ${C.border}` }}>
           <span>SPIELER{showCourt ? <span style={{ fontWeight: 600, marginLeft: 8, letterSpacing: 0 }}><span style={{ color: "#fff" }}>●</span> auf dem Feld</span> : null}</span>
           {cols.map(([, label]) => <span key={label} style={{ textAlign: "right" }}>{label}</span>)}
         </div>
         {rows.map((player) => (
-          <div key={player.id || player.name} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 34px)", gap: 4, padding: "7px 0", borderBottom: `1px solid ${C.border}`, alignItems: "center" }}>
+          <div key={player.id || player.name} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(5, 29px)", gap: 3, padding: "7px 0", borderBottom: `1px solid ${C.border}`, alignItems: "center" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
               {showCourt && (
                 <span title={player.onCourt ? "Auf dem Feld" : "Auf der Bank"}
                   style={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, background: player.onCourt ? "#ffffff" : "transparent", border: player.onCourt ? "none" : `1px solid ${C.border}`, boxShadow: player.onCourt ? "0 0 6px rgba(255,255,255,.7)" : "none" }} />
               )}
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: player.starter ? 700 : 500, color: player.onCourt && showCourt ? "#ffffff" : player.starter ? C.text : "#c3d3cb" }}>
-                {player.name}
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: player.starter ? 700 : 500, color: player.onCourt && showCourt ? "#ffffff" : player.starter ? C.text : "#d2ccc4" }}>
+                {shortName(player.name ?? "")}
               </span>
             </span>
             {cols.map(([key, label]) => (
-              <span key={label} style={{ textAlign: "right", fontWeight: key === "PTS" ? 900 : 600, color: key === "PTS" ? C.text : "#c3d3cb" }}>
+              <span key={label} style={{ textAlign: "right", fontWeight: key === "PTS" ? 900 : 600, color: key === "PTS" ? C.text : "#d2ccc4" }}>
                 {player[key] ?? 0}
               </span>
             ))}

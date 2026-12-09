@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "CourtEdge NBA",
     short_name: "CourtEdge",
     description: "NBA-Analyse und Tipps mit Wahrscheinlichkeiten.",
-    start_url: "/edge-lab",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#080d12",
