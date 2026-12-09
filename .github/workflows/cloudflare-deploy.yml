@@ -45,6 +45,17 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         run: npm install --no-audit --no-fund
 
+      - name: Cloudflare-Zugang prüfen
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          echo "Token-Länge: ${#CLOUDFLARE_API_TOKEN}, beginnt mit: ${CLOUDFLARE_API_TOKEN:0:5}"
+          echo "Account-ID-Länge: ${#CLOUDFLARE_ACCOUNT_ID} (sollte 32 sein)"
+          if [[ "$CLOUDFLARE_API_TOKEN" =~ [[:space:]] ]]; then echo "::warning::Token enthält Leerzeichen oder Zeilenumbruch"; fi
+          echo "Token-Prüfung:"
+          curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -c '{success, status: .result.status, errors}'
+          echo "Konten, auf die der Token Zugriff hat:"
+          curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" https://api.cloudflare.com/client/v4/accounts | jq -c '{success, errors, accounts: [.result[]? | {name, id_passt: (.id == env.CLOUDFLARE_ACCOUNT_ID)}]}'
+
       - name: KV-Speicher einsetzen
         if: steps.check.outputs.ready == 'true'
         run: |
