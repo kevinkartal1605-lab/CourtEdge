@@ -36,13 +36,31 @@ export async function loadEspnBundle(): Promise<EspnBundle> {
     generatedAt: new Date().toISOString(),
     games,
     playerCount: players.length,
-    // Das Lab nutzt höchstens die letzten 15 Spiele – den Rest weglassen, damit das Paket klein bleibt.
+    // Nur die Felder, die das Analyse-Lab wirklich nutzt – hält das Paket klein,
+    // damit Cloudflare es im Gratis-Tarif schnell genug einlesen kann.
     forecasts: forecasts.map((forecast) => ({
-      ...forecast,
-      playerProjections: forecast.playerProjections.map((player) => ({
-        ...player,
-        recentGames: (player.recentGames ?? []).slice(0, 15),
+      gameId: forecast.gameId,
+      homeWinProbability: forecast.homeWinProbability,
+      awayWinProbability: forecast.awayWinProbability,
+      teamPointsProjections: (forecast.teamPointsProjections ?? []).map((team) => ({
+        teamId: team.teamId,
+        teamAbbreviation: team.teamAbbreviation,
+        opponentAbbreviation: team.opponentAbbreviation,
+        projectedPoints: team.projectedPoints,
       })),
-    })),
+      playerProjections: forecast.playerProjections.map((player) => ({
+        id: player.id,
+        playerName: player.playerName,
+        teamAbbreviation: player.teamAbbreviation,
+        seasonAverage: player.seasonAverage,
+        expectedMinutes: player.expectedMinutes,
+        injury: player.injury ? { status: player.injury.status } : undefined,
+        recentGames: (player.recentGames ?? []).slice(0, 15).map((game) => ({
+          points: game.points,
+          rebounds: game.rebounds,
+          assists: game.assists,
+        })),
+      })),
+    })) as unknown as GameForecast[],
   };
 }
