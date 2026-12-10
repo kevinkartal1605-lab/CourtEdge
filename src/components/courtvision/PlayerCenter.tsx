@@ -20,6 +20,7 @@ import { resolveTeamAbbreviation, getPlayerImage, valueText, optionalValue, shor
 import type { RecentItem } from "./Overview";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import { useBackNavigation } from "./useBackNavigation";
+import VsPanel from "./VsPanel";
 
 type PlayerEntry = {
   id: string;
@@ -678,6 +679,8 @@ function PlayerProfile({
           <div><span>{venue === "all" ? "Letzte 15" : venue === "home" ? "Heim letzte 15" : "Auswärts letzte 15"} Ø</span><strong>{filteredLast15Average === null ? "–" : valueText(filteredLast15Average)}</strong></div>
         </div>
       </div>
+
+      <VsPanel playerId={player.id} metric={metric} defaultOpponent={projection?.opponentAbbreviation} />
 
       <ShootingStatsPanel title="Saison-Durchschnitt" games={seasonShooting} />
 

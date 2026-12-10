@@ -513,6 +513,11 @@ export default function CourtVisionDashboard({
                     setRestoredSlipPicks((current) => [...current.filter((item) => item.id !== pick.id), pick]);
                     setSlipSelectedIds((current) => current.includes(pick.id) ? current : [...current, pick.id]);
                   },
+                  onOpenPlayer: (player) => {
+                    setPlayerFocus({ ...player, key: Date.now() });
+                    setActiveView("players");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  },
                 }}
               />
             </section>

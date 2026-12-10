@@ -5,7 +5,6 @@ import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/types";
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
-import PlayerProfile from "./PlayerProfile";
 
 type Market = "points" | "rebounds" | "assists";
 type Dir = "OVER" | "UNDER";
@@ -14,6 +13,8 @@ export type GamePropsHandlers = {
   onAddPlayerPick: (playerId: string, market: Market, direction: Dir, line: number) => void;
   onAddTeamPick: (team: { id: string; name: string; abbreviation: string }, direction: Dir, line: number, recentValues: number[]) => void;
   onAddCustomPick: (pick: Pick) => void;
+  /** Öffnet das Spielerprofil im Spieler-Bereich */
+  onOpenPlayer?: (player: { id: string; name: string }) => void;
 };
 
 const C = {
@@ -203,7 +204,6 @@ export default function GamePropsInput({
   handlers: GamePropsHandlers;
 }) {
   const [market, setMarket] = useState<Market>("points");
-  const [profilePlayer, setProfilePlayer] = useState<PlayerProjection | null>(null);
   const [showAll, setShowAll] = useState(false);
   const home = game.homeTeam, away = game.awayTeam;
   const label = `${away.abbreviation} vs. ${home.abbreviation}`;
@@ -289,7 +289,7 @@ export default function GamePropsInput({
     history: playerHistory(p, market),
     idFor: (d, l) => `manual-player-${game.id}-${p.id}-${marketCode}-${d}-${l}-all`,
     add: (direction, line) => handlers.onAddPlayerPick(String(p.id), market, direction, line),
-    onOpen: () => setProfilePlayer(p),
+    onOpen: handlers.onOpenPlayer ? () => handlers.onOpenPlayer?.({ id: String(p.id), name: p.playerName }) : undefined,
   }));
 
   const chip = (on: boolean) => ({ padding: "5px 10px", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? C.green : C.soft, color: on ? "#110607" : C.muted, fontWeight: 800, fontSize: 12, cursor: "pointer" });
@@ -348,19 +348,6 @@ export default function GamePropsInput({
         </button>
       )}
       {market !== "points" && <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Bei Rebounds und Assists ist die Prognose der Schnitt der letzten 15 Spiele.</p>}
-      {profilePlayer && (() => {
-        const ownIsHome = profilePlayer.teamAbbreviation === game.homeTeam.abbreviation;
-        const opponent = ownIsHome ? game.awayTeam : game.homeTeam;
-        return (
-          <PlayerProfile
-            player={profilePlayer}
-            market={market}
-            opponentAbbreviation={opponent.abbreviation}
-            opponentName={opponent.name}
-            onClose={() => setProfilePlayer(null)}
-          />
-        );
-      })()}
     </section>
   );
 }
