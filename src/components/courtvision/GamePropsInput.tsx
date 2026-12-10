@@ -5,6 +5,7 @@ import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/types";
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
+import PlayerProfile from "./PlayerProfile";
 
 type Market = "points" | "rebounds" | "assists";
 type Dir = "OVER" | "UNDER";
@@ -40,6 +41,8 @@ type Row = {
   history: number[];
   add: (direction: Dir, line: number) => void;
   idFor: (direction: Dir, line: number) => string;
+  /** Wenn gesetzt, ist der Name antippbar (z. B. Spielerprofil öffnen) */
+  onOpen?: () => void;
 };
 
 /** Eine Zeile: Prognose · Linie eintragen · Über/Unter · + */
@@ -58,7 +61,14 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</div>
+        {row.onOpen ? (
+          <button type="button" onClick={row.onOpen}
+            style={{ display: "block", maxWidth: "100%", padding: 0, border: 0, background: "none", color: "inherit", textAlign: "left", cursor: "pointer", fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: "underline", textDecorationColor: C.border, textUnderlineOffset: 3 }}>
+            {row.label}
+          </button>
+        ) : (
+          <div style={{ fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</div>
+        )}
         <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
           {row.sub} · Prognose <b style={{ color: C.green }}>{num(row.value)}</b>
           {hits !== undefined && <> · L{row.history.length}: <b style={{ color: hits / row.history.length >= 0.7 ? C.green : hits / row.history.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{row.history.length}</b></>}
@@ -193,6 +203,7 @@ export default function GamePropsInput({
   handlers: GamePropsHandlers;
 }) {
   const [market, setMarket] = useState<Market>("points");
+  const [profilePlayer, setProfilePlayer] = useState<PlayerProjection | null>(null);
   const [showAll, setShowAll] = useState(false);
   const home = game.homeTeam, away = game.awayTeam;
   const label = `${away.abbreviation} vs. ${home.abbreviation}`;
@@ -278,6 +289,7 @@ export default function GamePropsInput({
     history: playerHistory(p, market),
     idFor: (d, l) => `manual-player-${game.id}-${p.id}-${marketCode}-${d}-${l}-all`,
     add: (direction, line) => handlers.onAddPlayerPick(String(p.id), market, direction, line),
+    onOpen: () => setProfilePlayer(p),
   }));
 
   const chip = (on: boolean) => ({ padding: "5px 10px", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? C.green : C.soft, color: on ? "#110607" : C.muted, fontWeight: 800, fontSize: 12, cursor: "pointer" });
@@ -336,6 +348,19 @@ export default function GamePropsInput({
         </button>
       )}
       {market !== "points" && <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Bei Rebounds und Assists ist die Prognose der Schnitt der letzten 15 Spiele.</p>}
+      {profilePlayer && (() => {
+        const ownIsHome = profilePlayer.teamAbbreviation === game.homeTeam.abbreviation;
+        const opponent = ownIsHome ? game.awayTeam : game.homeTeam;
+        return (
+          <PlayerProfile
+            player={profilePlayer}
+            market={market}
+            opponentAbbreviation={opponent.abbreviation}
+            opponentName={opponent.name}
+            onClose={() => setProfilePlayer(null)}
+          />
+        );
+      })()}
     </section>
   );
 }

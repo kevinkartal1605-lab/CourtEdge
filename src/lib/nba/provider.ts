@@ -36,9 +36,9 @@ import { getMarketLines, playerKey } from "./market-lines";
 
 const API = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 const STATS_API = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete";
-const GAMELOG_API = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes";
+export const GAMELOG_API = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes";
 
-const SEASON = 2027;
+export const SEASON = 2027;
 const LAST_GAMES = 15;
 const DEFENSE_REFERENCE = 115;
 
@@ -585,7 +585,7 @@ async function getPlayerGameLog(playerId: string): Promise<any> {
   );
 }
 
-function getStatNames(data: any): string[] {
+export function getStatNames(data: any): string[] {
   const candidates = [
     data?.names,
     data?.displayNames,
@@ -601,7 +601,7 @@ function getStatNames(data: any): string[] {
   return [];
 }
 
-function getEvents(data: any): any[] {
+export function getEvents(data: any): any[] {
   const directCandidates = [
     data?.events,
     data?.eventGroups,
@@ -662,7 +662,7 @@ function findStatIndex(names: string[], possibleNames: string[]): number {
   return -1;
 }
 
-function getGameStat(
+export function getGameStat(
   event: any,
   names: string[],
   possibleNames: string[]
@@ -688,7 +688,7 @@ function getGameStat(
   return null;
 }
 
-function getGameMinutes(event: any, names: string[]): number | null {
+export function getGameMinutes(event: any, names: string[]): number | null {
   const numeric = getGameStat(event, names, ["MIN", "minutes", "min"]);
   if (numeric !== null) return numeric;
 
