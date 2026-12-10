@@ -33,10 +33,11 @@ export type PlayerGamesResult = {
 
 const problems: string[] = [];
 
-// ESPN blockt "site.web.api.espn.com" von Cloudflare aus (HTTP 403) – dann den zweiten Server nehmen.
+// ESPN blockt "site.web.api.espn.com" von Cloudflare aus (HTTP 403), "site.api.espn.com" nicht.
+// Darum zuerst site.api, der andere Server nur als Ausweichweg.
 const GAMELOG_HOSTS = [
-  GAMELOG_API,
   "https://site.api.espn.com/apis/common/v3/sports/basketball/nba/athletes",
+  GAMELOG_API,
 ];
 
 async function fetchSeason(playerId: string, season: number): Promise<any | null> {
