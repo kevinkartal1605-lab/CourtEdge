@@ -27,13 +27,24 @@ export type PlayerGamesResult = {
   seasonsLoaded: number[];
   seasonsAvailable: number[];
   games: PlayerGameRow[];
+  /** Hinweise, falls einzelne Saisons nicht geladen werden konnten */
+  problems?: string[];
 };
+
+const problems: string[] = [];
 
 async function fetchSeason(playerId: string, season: number): Promise<any | null> {
   try {
-    const response = await fetch(`${GAMELOG_API}/${playerId}/gamelog?season=${season}&seasontype=2`, { cache: "no-store" });
-    return response.ok ? await response.json() : null;
-  } catch {
+    const response = await fetch(`${GAMELOG_API}/${playerId}/gamelog?season=${season}&seasontype=2`, {
+      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; CourtEdge/1.0)" },
+    });
+    if (!response.ok) {
+      problems.push(`${season}: HTTP ${response.status}`);
+      return null;
+    }
+    return await response.json();
+  } catch (error) {
+    problems.push(`${season}: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
 }
@@ -80,6 +91,7 @@ function parseSeason(data: any, season: number): PlayerGameRow[] {
 }
 
 export async function loadPlayerGames(playerId: string, scope: PlayerGamesScope): Promise<PlayerGamesResult> {
+  problems.length = 0;
   const current = await fetchSeason(playerId, SEASON);
   const seasonsAvailable = availableSeasons(current);
   const wanted =
@@ -95,5 +107,8 @@ export async function loadPlayerGames(playerId: string, scope: PlayerGamesScope)
     ...older.flatMap((s, i) => parseSeason(olderData[i], s)),
   ].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
-  return { playerId, scope, seasonsLoaded: [SEASON, ...older].filter((s) => wanted.includes(s)), seasonsAvailable, games };
+  if (current && !games.length) {
+    problems.push(`Antwort ohne Spiele (Schlüssel: ${Object.keys(current).slice(0, 12).join(", ")})`);
+  }
+  return { playerId, scope, seasonsLoaded: [SEASON, ...older].filter((s) => wanted.includes(s)), seasonsAvailable, games, problems: [...problems] };
 }
