@@ -33,20 +33,25 @@ export type PlayerGamesResult = {
 
 const problems: string[] = [];
 
+// ESPN blockt "site.web.api.espn.com" von Cloudflare aus (HTTP 403) – dann den zweiten Server nehmen.
+const GAMELOG_HOSTS = [
+  GAMELOG_API,
+  "https://site.api.espn.com/apis/common/v3/sports/basketball/nba/athletes",
+];
+
 async function fetchSeason(playerId: string, season: number): Promise<any | null> {
-  try {
-    const response = await fetch(`${GAMELOG_API}/${playerId}/gamelog?season=${season}&seasontype=2`, {
-      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; CourtEdge/1.0)" },
-    });
-    if (!response.ok) {
-      problems.push(`${season}: HTTP ${response.status}`);
-      return null;
+  for (const host of GAMELOG_HOSTS) {
+    try {
+      const response = await fetch(`${host}/${playerId}/gamelog?season=${season}&seasontype=2`, {
+        headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; CourtEdge/1.0)" },
+      });
+      if (response.ok) return await response.json();
+      problems.push(`${season} (${new URL(host).hostname}): HTTP ${response.status}`);
+    } catch (error) {
+      problems.push(`${season} (${new URL(host).hostname}): ${error instanceof Error ? error.message : String(error)}`);
     }
-    return await response.json();
-  } catch (error) {
-    problems.push(`${season}: ${error instanceof Error ? error.message : String(error)}`);
-    return null;
   }
+  return null;
 }
 
 /** Saisons, für die ESPN ein Spielprotokoll anbietet (neueste zuerst). */
