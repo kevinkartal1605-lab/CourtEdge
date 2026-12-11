@@ -101,6 +101,7 @@ function teamGames(event: any): [string, NhlTeamGame][] {
       regAgainst: known ? sum3(theirs) : null,
       p1For: known ? mine[0] : null,
       p1Against: known ? theirs[0] : null,
+      after2Total: known ? mine[0] + mine[1] + theirs[0] + theirs[1] : null,
       decidedIn,
     }];
   });
@@ -128,6 +129,13 @@ function buildForm(team: NhlTeamRef, all: NhlTeamGame[], record?: string): NhlTe
     p1Over15: rate(games, (g) => (g.p1For === null || g.p1Against === null ? null : g.p1For + g.p1Against >= 2)),
     puckPlus15: rate(games, (g) => g.goalsAgainst - g.goalsFor < 2),
     puckMinus15: rate(games, (g) => g.goalsFor - g.goalsAgainst >= 2),
+    under55: rate(games, (g) => g.goalsFor + g.goalsAgainst <= 5),
+    under65: rate(games, (g) => g.goalsFor + g.goalsAgainst <= 6),
+    teamOver15: rate(games, (g) => g.goalsFor >= 2),
+    p1TeamScores: rate(games, (g) => (g.p1For === null ? null : g.p1For >= 1)),
+    p1Under15: rate(games, (g) => (g.p1For === null || g.p1Against === null ? null : g.p1For + g.p1Against <= 1)),
+    bothScore2: rate(games, (g) => g.goalsFor >= 2 && g.goalsAgainst >= 2),
+    after2Over35: rate(games, (g) => (g.after2Total === null || g.after2Total === undefined ? null : g.after2Total >= 4)),
   };
   return {
     team, record, games, rates,

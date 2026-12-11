@@ -15,13 +15,16 @@ export type NhlTeamGame = {
   /** Tore im 1. Drittel */
   p1For: number | null;
   p1Against: number | null;
+  /** Tore nach zwei Dritteln (beide Teams zusammen) */
+  after2Total?: number | null;
   /** "OT" oder "SO", wenn nicht in der regulären Spielzeit entschieden */
   decidedIn: "" | "OT" | "SO";
 };
 
 export type NhlMarketKey =
   | "win" | "winReg" | "notLoseReg" | "over55" | "over65" | "teamOver25" | "teamOver35"
-  | "p1Over05" | "p1Over15" | "puckPlus15" | "puckMinus15";
+  | "p1Over05" | "p1Over15" | "puckPlus15" | "puckMinus15"
+  | "under55" | "under65" | "teamOver15" | "p1TeamScores" | "p1Under15" | "bothScore2" | "after2Over35";
 
 export type NhlRate = { hits: number; games: number };
 

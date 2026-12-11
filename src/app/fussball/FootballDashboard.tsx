@@ -13,15 +13,33 @@ const C = {
 const TEAM_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "scored05", label: "Trifft (über 0,5)" },
   { key: "scored15", label: "Team-Tore über 1,5" },
+  { key: "scoredFirstHalf", label: "Trifft in der 1. Halbzeit" },
   { key: "winOrDraw", label: "Verliert nicht (1X / X2)" },
   { key: "win", label: "Gewinnt" },
+  { key: "winBy2", label: "Handicap −1,5 (gewinnt mit 2+)" },
   { key: "notLose2", label: "Handicap +1,5" },
+  { key: "htNotBehind", label: "Halbzeit: liegt nicht zurück" },
+  { key: "htLead", label: "Halbzeit: führt" },
+  { key: "cleanSheet", label: "Zu Null (kassiert keins)" },
+  { key: "winToNil", label: "Gewinnt zu Null" },
+  { key: "cornersTeamOver45", label: "Team-Ecken über 4,5" },
+  { key: "yellowTeamOver15", label: "Team-Gelbe über 1,5" },
 ];
 const MATCH_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "over15", label: "Über 1,5 Tore" },
   { key: "over25", label: "Über 2,5 Tore" },
+  { key: "over35", label: "Über 3,5 Tore" },
+  { key: "under25", label: "Unter 2,5 Tore" },
+  { key: "under35", label: "Unter 3,5 Tore" },
   { key: "btts", label: "Beide treffen" },
+  { key: "bttsNo", label: "Beide treffen: Nein" },
   { key: "halfOver05", label: "Halbzeit über 0,5 Tore" },
+  { key: "halfOver15", label: "Halbzeit über 1,5 Tore" },
+  { key: "secondHalfOver05", label: "2. Halbzeit über 0,5 Tore" },
+  { key: "secondHalfOver15", label: "2. Halbzeit über 1,5 Tore" },
+  { key: "cornersOver85", label: "Ecken über 8,5" },
+  { key: "cornersOver95", label: "Ecken über 9,5" },
+  { key: "yellowOver35", label: "Gelbe Karten über 3,5" },
 ];
 
 const pct = (r: Rate) => (r.games ? Math.round((r.hits / r.games) * 100) : null);
@@ -44,7 +62,9 @@ function candidatesFor(match: UpcomingMatch): Candidate[] {
     const r = combined(match.home.rates[m.key], match.away.rates[m.key]);
     const p = pct(r);
     if (p === null) continue;
-    const odds = m.key === "over25" && match.odds?.overUnder === 2.5 ? match.odds.over : undefined;
+    const ou = match.odds?.overUnder;
+    const odds = m.key === "over25" && ou === 2.5 ? match.odds?.over : m.key === "under25" && ou === 2.5 ? match.odds?.under
+      : m.key === "over35" && ou === 3.5 ? match.odds?.over : m.key === "under35" && ou === 3.5 ? match.odds?.under : undefined;
     out.push({ match, label: m.label, rate: r, p, odds });
   }
   for (const side of ["home", "away"] as const) {

@@ -164,6 +164,7 @@ function teamMatches(event: any, leagueName: string): [string, TeamMatch][] {
       cornersFor: statsKnown ? statValue(c, "wonCorners") : null,
       cornersAgainst: statsKnown ? statValue(other, "wonCorners") : null,
       yellowFor: cardsKnown ? cards(id, "yellow") : null,
+      yellowAgainst: cardsKnown ? cards(String(other?.team?.id ?? ""), "yellow") : null,
       redFor: cardsKnown ? cards(id, "red") : null,
     }];
   });
@@ -178,6 +179,7 @@ function rate(matches: TeamMatch[], test: (m: TeamMatch) => boolean | null): Rat
 
 function buildForm(team: TeamRef, all: TeamMatch[]): TeamForm {
   const matches = all.slice(0, FORM_GAMES);
+  const ht = (m: TeamMatch) => (m.htFor === null || m.htAgainst === null ? null : m.htFor + m.htAgainst);
   const rates: Record<MarketKey, Rate> = {
     scored05: rate(matches, (m) => m.goalsFor >= 1),
     scored15: rate(matches, (m) => m.goalsFor >= 2),
@@ -188,6 +190,24 @@ function buildForm(team: TeamRef, all: TeamMatch[]): TeamForm {
     winOrDraw: rate(matches, (m) => m.goalsFor >= m.goalsAgainst),
     win: rate(matches, (m) => m.goalsFor > m.goalsAgainst),
     notLose2: rate(matches, (m) => m.goalsAgainst - m.goalsFor < 2),
+    over35: rate(matches, (m) => m.goalsFor + m.goalsAgainst >= 4),
+    under25: rate(matches, (m) => m.goalsFor + m.goalsAgainst <= 2),
+    under35: rate(matches, (m) => m.goalsFor + m.goalsAgainst <= 3),
+    bttsNo: rate(matches, (m) => m.goalsFor === 0 || m.goalsAgainst === 0),
+    halfOver15: rate(matches, (m) => (ht(m) === null ? null : (ht(m) as number) >= 2)),
+    secondHalfOver05: rate(matches, (m) => (ht(m) === null ? null : m.goalsFor + m.goalsAgainst - (ht(m) as number) >= 1)),
+    secondHalfOver15: rate(matches, (m) => (ht(m) === null ? null : m.goalsFor + m.goalsAgainst - (ht(m) as number) >= 2)),
+    scoredFirstHalf: rate(matches, (m) => (m.htFor === null ? null : m.htFor >= 1)),
+    cleanSheet: rate(matches, (m) => m.goalsAgainst === 0),
+    winToNil: rate(matches, (m) => m.goalsFor > 0 && m.goalsAgainst === 0),
+    htNotBehind: rate(matches, (m) => (m.htFor === null || m.htAgainst === null ? null : m.htFor >= m.htAgainst)),
+    htLead: rate(matches, (m) => (m.htFor === null || m.htAgainst === null ? null : m.htFor > m.htAgainst)),
+    winBy2: rate(matches, (m) => m.goalsFor - m.goalsAgainst >= 2),
+    cornersTeamOver45: rate(matches, (m) => (m.cornersFor === null ? null : m.cornersFor >= 5)),
+    cornersOver85: rate(matches, (m) => (m.cornersFor === null || m.cornersAgainst === null ? null : m.cornersFor + m.cornersAgainst >= 9)),
+    cornersOver95: rate(matches, (m) => (m.cornersFor === null || m.cornersAgainst === null ? null : m.cornersFor + m.cornersAgainst >= 10)),
+    yellowTeamOver15: rate(matches, (m) => (m.yellowFor === null ? null : m.yellowFor >= 2)),
+    yellowOver35: rate(matches, (m) => (m.yellowFor === null || m.yellowAgainst === null ? null : m.yellowFor + m.yellowAgainst >= 4)),
   };
   return {
     team,

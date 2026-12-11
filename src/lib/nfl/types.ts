@@ -18,7 +18,8 @@ export type NflTeamGame = {
 
 export type NflMarketKey =
   | "win" | "winBy4" | "notLoseBy4" | "teamOver205" | "teamOver245" | "leadAtHalf" | "h1TeamOver105"
-  | "over405" | "over445" | "over475" | "h1Over215" | "q1Over95";
+  | "over405" | "over445" | "over475" | "h1Over215" | "q1Over95"
+  | "under445" | "under475" | "teamOver175" | "teamOver275" | "h1Under215" | "q1TeamScores" | "bothTeams20" | "winBy7" | "h1NotBehind";
 
 export type NflRate = { hits: number; games: number };
 

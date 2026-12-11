@@ -13,17 +13,26 @@ const C = {
 const TEAM_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "win", label: "Gewinnt" },
   { key: "winBy4", label: "Gewinnt mit 4+ (Spread −3,5)" },
+  { key: "winBy7", label: "Gewinnt mit 7+ (Spread −6,5)" },
   { key: "notLoseBy4", label: "Verliert nicht mit 4+ (Spread +3,5)" },
+  { key: "teamOver175", label: "Team-Punkte über 17,5" },
   { key: "teamOver205", label: "Team-Punkte über 20,5" },
   { key: "teamOver245", label: "Team-Punkte über 24,5" },
+  { key: "teamOver275", label: "Team-Punkte über 27,5" },
   { key: "leadAtHalf", label: "Führt zur Halbzeit" },
+  { key: "h1NotBehind", label: "Liegt zur Halbzeit nicht zurück" },
   { key: "h1TeamOver105", label: "1. HZ Team-Punkte über 10,5" },
+  { key: "q1TeamScores", label: "Punktet im 1. Viertel" },
 ];
 const MATCH_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "over405", label: "Über 40,5 Punkte" },
   { key: "over445", label: "Über 44,5 Punkte" },
   { key: "over475", label: "Über 47,5 Punkte" },
+  { key: "under445", label: "Unter 44,5 Punkte" },
+  { key: "under475", label: "Unter 47,5 Punkte" },
+  { key: "bothTeams20", label: "Beide Teams 20+ Punkte" },
   { key: "h1Over215", label: "1. HZ über 21,5 Punkte" },
+  { key: "h1Under215", label: "1. HZ unter 21,5 Punkte" },
   { key: "q1Over95", label: "1. Viertel über 9,5 Punkte" },
 ];
 

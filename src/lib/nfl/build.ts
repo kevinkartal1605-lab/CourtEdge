@@ -127,6 +127,15 @@ function buildForm(team: NflTeamRef, all: NflTeamGame[], record?: string): NflTe
     over475: rate(games, (g) => total(g) >= 48),
     h1Over215: rate(games, (g) => h1(g, (a, b) => a + b >= 22)),
     q1Over95: rate(games, (g) => (g.q1For === null || g.q1Against === null ? null : g.q1For + g.q1Against >= 10)),
+    under445: rate(games, (g) => total(g) <= 44),
+    under475: rate(games, (g) => total(g) <= 47),
+    teamOver175: rate(games, (g) => g.pointsFor >= 18),
+    teamOver275: rate(games, (g) => g.pointsFor >= 28),
+    h1Under215: rate(games, (g) => h1(g, (a, b) => a + b <= 21)),
+    q1TeamScores: rate(games, (g) => (g.q1For === null ? null : g.q1For >= 1)),
+    bothTeams20: rate(games, (g) => g.pointsFor >= 20 && g.pointsAgainst >= 20),
+    winBy7: rate(games, (g) => g.pointsFor - g.pointsAgainst >= 7),
+    h1NotBehind: rate(games, (g) => h1(g, (a, b) => a >= b)),
   };
   return {
     team, record, games, rates,

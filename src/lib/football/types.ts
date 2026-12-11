@@ -17,11 +17,15 @@ export type TeamMatch = {
   cornersFor: number | null;
   cornersAgainst: number | null;
   yellowFor: number | null;
+  yellowAgainst: number | null;
   redFor: number | null;
 };
 
 export type MarketKey =
-  | "scored05" | "scored15" | "over15" | "over25" | "btts" | "halfOver05" | "winOrDraw" | "win" | "notLose2";
+  | "scored05" | "scored15" | "over15" | "over25" | "btts" | "halfOver05" | "winOrDraw" | "win" | "notLose2"
+  | "over35" | "under25" | "under35" | "bttsNo" | "halfOver15" | "secondHalfOver05" | "secondHalfOver15"
+  | "scoredFirstHalf" | "cleanSheet" | "winToNil" | "htNotBehind" | "htLead" | "winBy2"
+  | "cornersTeamOver45" | "cornersOver85" | "cornersOver95" | "yellowTeamOver15" | "yellowOver35";
 
 /** Trefferquote eines Markts in den letzten Spielen: hits von games */
 export type Rate = { hits: number; games: number };

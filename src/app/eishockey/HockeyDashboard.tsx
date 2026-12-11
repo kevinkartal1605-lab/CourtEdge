@@ -14,16 +14,23 @@ const TEAM_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "win", label: "Gewinnt (inkl. Verlängerung)" },
   { key: "winReg", label: "Gewinnt nach 60 Min." },
   { key: "notLoseReg", label: "Verliert nicht nach 60 Min." },
+  { key: "teamOver15", label: "Team-Tore über 1,5" },
   { key: "teamOver25", label: "Team-Tore über 2,5" },
   { key: "teamOver35", label: "Team-Tore über 3,5" },
+  { key: "p1TeamScores", label: "Trifft im 1. Drittel" },
   { key: "puckPlus15", label: "Puck Line +1,5" },
   { key: "puckMinus15", label: "Puck Line −1,5" },
 ];
 const MATCH_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "over55", label: "Über 5,5 Tore" },
   { key: "over65", label: "Über 6,5 Tore" },
+  { key: "under55", label: "Unter 5,5 Tore" },
+  { key: "under65", label: "Unter 6,5 Tore" },
+  { key: "bothScore2", label: "Beide Teams 2+ Tore" },
   { key: "p1Over05", label: "1. Drittel über 0,5" },
   { key: "p1Over15", label: "1. Drittel über 1,5" },
+  { key: "p1Under15", label: "1. Drittel unter 1,5" },
+  { key: "after2Over35", label: "Nach 2 Dritteln über 3,5" },
 ];
 
 const pct = (r: Rate) => (r.games ? Math.round((r.hits / r.games) * 100) : null);
