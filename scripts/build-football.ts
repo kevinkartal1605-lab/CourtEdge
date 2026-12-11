@@ -21,6 +21,8 @@ async function main() {
   for (const ld of data.leagueData ?? []) {
     console.log(`Liga ${ld.league.name}: ${ld.standings.length} Tabellenplätze, Spitze ${ld.standings[0]?.team.name ?? "-"} (${ld.standings[0]?.points ?? "-"} P.), Torschütze ${ld.scorers[0]?.name ?? "-"} (${ld.scorers[0]?.goals ?? 0})`);
   }
+  const pl = data.players ?? [];
+  console.log(`Spieler mit Spielprotokoll: ${pl.length}; Beispiel: ${pl[0] ? `${pl[0].name} ${pl[0].gamesPlayed} Sp. ${pl[0].goals} T ${pl[0].assists} A ${pl[0].shots} S; ${JSON.stringify(pl[0].games[0])}` : "-"}`);
   console.log(`Teams mit Saisondaten: ${Object.keys(data.teams ?? {}).length}`);
   for (const n of data.notes) console.log(`Hinweis: ${n}`);
   const sample = data.matches[0];

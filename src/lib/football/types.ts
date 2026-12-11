@@ -107,7 +107,37 @@ export type FootballSnapshot = {
   leagues: FootballLeague[];
   leagueData?: LeagueData[];
   teams?: Record<string, TeamSeason>;
+  players?: FootballPlayer[];
   matches: UpcomingMatch[];
   /** Hinweise zur Datenlage (z. B. Ligen ohne Ecken-Statistik) */
   notes: string[];
+};
+
+export type FootballPlayerGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentLogo?: string;
+  home: boolean;
+  goals: number;
+  assists: number;
+  shots: number | null;
+  shotsOnTarget: number | null;
+  yellow: number | null;
+};
+
+export type FootballPlayer = {
+  id: string;
+  name: string;
+  teamId: string;
+  team: string;
+  league: string;
+  leagueSlug: string;
+  gamesPlayed: number;
+  goals: number;
+  assists: number;
+  shots: number;
+  shotsOnTarget: number;
+  /** Letzte Spiele (neueste zuerst, max. 20) */
+  games: FootballPlayerGame[];
 };

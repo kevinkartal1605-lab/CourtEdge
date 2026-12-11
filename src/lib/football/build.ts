@@ -3,7 +3,7 @@
  * Läuft in der GitHub Action "Fußball-Daten" (nicht auf Cloudflare: viel zu viele Abfragen).
  */
 import type {
-  FootballLeague, FootballSnapshot, LeagueData, MarketKey, MatchOdds, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamRef, TeamSeason, UpcomingMatch,
+  FootballPlayer, FootballPlayerGame, FootballLeague, FootballSnapshot, LeagueData, MarketKey, MatchOdds, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamRef, TeamSeason, UpcomingMatch,
 } from "./types";
 
 export const LEAGUES: FootballLeague[] = [
@@ -288,6 +288,59 @@ function countScorers(events: any[], leagueName = ""): Scorer[] {
   return list;
 }
 
+const COMMON = "https://site.api.espn.com/apis/common/v3/sports/soccer";
+
+function parsePlayerGamelog(data: any): FootballPlayerGame[] {
+  const names: string[] = Array.isArray(data?.names) ? data.names : [];
+  const idx = (...c: string[]) => names.findIndex((n) => c.includes(n));
+  const iG = idx("totalGoals", "goals"), iA = idx("goalAssists", "assists"), iS = idx("totalShots", "shots"), iT = idx("shotsOnTarget"), iY = idx("yellowCards");
+  const meta = data?.events ?? {};
+  const out: FootballPlayerGame[] = [];
+  for (const st of data?.seasonTypes ?? []) {
+    for (const cat of st?.categories ?? []) {
+      for (const ev of cat?.events ?? []) {
+        const m = meta[String(ev?.eventId)];
+        if (!m) continue;
+        const v = (i: number) => { const n = i >= 0 ? Number(ev?.stats?.[i]) : NaN; return Number.isFinite(n) ? n : null; };
+        out.push({
+          eventId: String(ev.eventId),
+          date: String(m.gameDate ?? ""),
+          opponent: String(m?.opponent?.displayName ?? ""),
+          opponentLogo: m?.opponent?.logo,
+          home: String(m?.atVs ?? "") !== "@",
+          goals: v(iG) ?? 0,
+          assists: v(iA) ?? 0,
+          shots: v(iS),
+          shotsOnTarget: v(iT),
+          yellow: v(iY),
+        });
+      }
+    }
+  }
+  const seen = new Set<string>();
+  return out.filter((g) => (seen.has(g.eventId) ? false : (seen.add(g.eventId), true))).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** Spielprotokolle der Torschützen (je Liga die besten 40) */
+async function loadPlayers(leagueData: LeagueData[]): Promise<FootballPlayer[]> {
+  const wanted = new Map<string, { s: Scorer; league: FootballLeague }>();
+  for (const ld of leagueData) {
+    if (!ld.standings.length || ld.league.slug.startsWith("uefa")) continue;
+    for (const s of ld.scorers) if (!wanted.has(s.playerId)) wanted.set(s.playerId, { s, league: ld.league });
+  }
+  const list = await pool(Array.from(wanted.values()), 8, async ({ s, league }): Promise<FootballPlayer | null> => {
+    const games = parsePlayerGamelog(await getJson(`${COMMON}/${league.slug}/athletes/${s.playerId}/gamelog`));
+    if (!games.length) return null;
+    const sum = (f: (g: FootballPlayerGame) => number | null) => games.reduce((x, g) => x + (f(g) ?? 0), 0);
+    return {
+      id: s.playerId, name: s.name, teamId: s.teamId, team: s.team, league: league.name, leagueSlug: league.slug,
+      gamesPlayed: games.length, goals: sum((g) => g.goals), assists: sum((g) => g.assists),
+      shots: sum((g) => g.shots), shotsOnTarget: sum((g) => g.shotsOnTarget), games: games.slice(0, 20),
+    };
+  });
+  return list.filter((p): p is FootballPlayer => p !== null);
+}
+
 export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
@@ -378,5 +431,6 @@ export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requ
     }
   }
 
-  return { generatedAt: new Date().toISOString(), leagues: LEAGUES, leagueData, teams, matches, notes, requests: requestCount };
+  const players = await loadPlayers(leagueData);
+  return { generatedAt: new Date().toISOString(), leagues: LEAGUES, leagueData, teams, players, matches, notes, requests: requestCount };
 }
