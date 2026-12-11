@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useSportSlip, totalOddsOf, type SlipLeg, type SlipStatus } from "./useSportSlip";
 
 const C = {
@@ -147,5 +147,21 @@ export default function SportSlip() {
         </div>
       )}
     </>
+  );
+}
+
+/** Tabellenzelle mit Prozentwert: Antippen legt den Tipp in den Schein (nochmal: raus) */
+export function SlipCell({ leg, text, color, style }: { leg: SlipLeg | null; text: string; color: string; style: CSSProperties }) {
+  const slip = useSportSlip();
+  if (!leg) return <td style={{ ...style, color }}>{text}</td>;
+  const added = slip.has(leg.id);
+  return (
+    <td style={{ ...style, padding: "4px 2px" }}>
+      <button type="button" onClick={() => slip.toggle(leg)} aria-pressed={added}
+        aria-label={`${leg.label}: ${text} – ${added ? "aus dem Schein entfernen" : "zum Schein hinzufügen"}`}
+        style={{ minWidth: 58, minHeight: 36, padding: "4px 8px", borderRadius: 8, border: `1px solid ${added ? C.gold : C.border}`, background: added ? C.gold : "rgba(255,255,255,.03)", color: added ? C.bg : color, fontWeight: 800, fontSize: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>
+        {added ? "✓ " : ""}{text}
+      </button>
+    </td>
   );
 }

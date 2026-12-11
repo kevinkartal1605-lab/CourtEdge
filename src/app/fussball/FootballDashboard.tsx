@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
+import SportSlip, { AddToSlip, SlipCell } from "@/components/sport/SportSlip";
+import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { FootballSnapshot, MarketKey, Rate, TeamForm, UpcomingMatch } from "@/lib/football/types";
 
 const C = {
@@ -59,6 +60,22 @@ function candidatesFor(match: UpcomingMatch): Candidate[] {
   return out;
 }
 
+/** Schein-Eintrag zu einem Markt (gleiche ID wie bei den Tipp-Kandidaten) */
+function legOf(match: UpcomingMatch, label: string, team: string | undefined, p: number | null): SlipLeg | null {
+  if (p === null) return null;
+  const odds = candidatesFor(match).find((c) => c.label === label && c.team === team)?.odds;
+  return {
+    id: `Fußball:${match.eventId}:${label}:${team ?? ""}`,
+    sport: "Fußball",
+    eventId: match.eventId,
+    date: match.date,
+    matchLabel: `${match.home.team.name} – ${match.away.team.name}`,
+    label: `${team ? `${team}: ` : ""}${label}`,
+    rate: p,
+    odds,
+  };
+}
+
 function Logo({ src, name, size = 24 }: { src?: string; name: string; size?: number }) {
   if (!src) return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 999, background: C.soft, display: "inline-block", flexShrink: 0 }} />;
   // eslint-disable-next-line @next/next/no-img-element
@@ -111,6 +128,7 @@ function MatchCard({ match }: { match: UpcomingMatch }) {
 
       {open && (
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Tipp auf eine Prozentzahl legt den Tipp in den Schein.</p>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
@@ -129,9 +147,9 @@ function MatchCard({ match }: { match: UpcomingMatch }) {
                   return (
                     <tr key={m.key} style={{ borderTop: `1px solid ${C.border}` }}>
                       <td style={{ padding: "8px 6px" }}>{m.label}</td>
-                      <td style={{ ...cell, color: rateColor(h) }}>{h === null ? "–" : `${h} %`}</td>
-                      <td style={{ ...cell, color: rateColor(a) }}>{a === null ? "–" : `${a} %`}</td>
-                      <td style={{ ...cell, color: rateColor(c) }}>{c === null ? "–" : `${c} %`}</td>
+                      <SlipCell leg={h === null ? null : legOf(match, m.label, undefined, c)} text={h === null ? "–" : `${h} %`} color={rateColor(h)} style={cell} />
+                      <SlipCell leg={a === null ? null : legOf(match, m.label, undefined, c)} text={a === null ? "–" : `${a} %`} color={rateColor(a)} style={cell} />
+                      <SlipCell leg={legOf(match, m.label, undefined, c)} text={c === null ? "–" : `${c} %`} color={rateColor(c)} style={cell} />
                     </tr>
                   );
                 })}
@@ -141,8 +159,8 @@ function MatchCard({ match }: { match: UpcomingMatch }) {
                   return (
                     <tr key={m.key} style={{ borderTop: `1px solid ${C.border}` }}>
                       <td style={{ padding: "8px 6px" }}>{m.label}</td>
-                      <td style={{ ...cell, color: rateColor(h) }}>{h === null ? "–" : `${h} %`}</td>
-                      <td style={{ ...cell, color: rateColor(a) }}>{a === null ? "–" : `${a} %`}</td>
+                      <SlipCell leg={legOf(match, m.label, match.home.team.name, h)} text={h === null ? "–" : `${h} %`} color={rateColor(h)} style={cell} />
+                      <SlipCell leg={legOf(match, m.label, match.away.team.name, a)} text={a === null ? "–" : `${a} %`} color={rateColor(a)} style={cell} />
                       <td style={cell} />
                     </tr>
                   );
