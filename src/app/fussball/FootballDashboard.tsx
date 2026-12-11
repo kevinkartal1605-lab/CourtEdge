@@ -204,11 +204,12 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
   );
 }
 
-type View = "dashboard" | "spiele" | "teams" | "torschuetzen" | "scheine";
+type View = "dashboard" | "spiele" | "tipps" | "teams" | "torschuetzen" | "scheine";
 
 const NAV: { id: View; label: string }[] = [
   { id: "dashboard", label: "Dashboard" },
   { id: "spiele", label: "Spiele" },
+  { id: "tipps", label: "Tipp-Kandidaten" },
   { id: "teams", label: "Teams" },
   { id: "torschuetzen", label: "Torschützen" },
   { id: "scheine", label: "Scheine" },
@@ -345,6 +346,44 @@ function GamesView({ data }: { data: FootballSnapshot }) {
           <h2 style={{ margin: "6px 0 0", fontSize: 13, color: C.muted, letterSpacing: 1, textTransform: "uppercase" }}>{day}</h2>
           {list.map((m) => <MatchCard key={m.eventId} match={m} />)}
         </section>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- Tipp-Kandidaten ---------- */
+function TipsView({ data }: { data: FootballSnapshot }) {
+  const [league, setLeague] = useState("alle");
+  const [threshold, setThreshold] = useState(80);
+  const leagues = data.leagues.filter((l) => data.matches.some((m) => m.league.slug === l.slug));
+  const list = useMemo(
+    () => data.matches.filter((m) => league === "alle" || m.league.slug === league)
+      .flatMap(candidatesFor).filter((c) => c.p >= threshold && c.rate.games >= 8)
+      .sort((a, b) => b.p - a.p || b.rate.games - a.rate.games).slice(0, 100),
+    [data, league, threshold]
+  );
+  const chip = (on: boolean) => ({ minHeight: 38, padding: "0 14px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 800, fontSize: 13, cursor: "pointer" });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <LeagueSelect leagues={leagues} value={league} onChange={setLeague} withAll />
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span style={{ fontSize: 13, color: C.muted }}>Mindestens</span>
+        {[70, 80, 90].map((t) => <button type="button" key={t} style={chip(threshold === t)} onClick={() => setThreshold(t)}>{t} %</button>)}
+      </div>
+      {list.length === 0 && <p style={{ color: C.muted }}>Keine Kandidaten über {threshold} %.</p>}
+      {list.map((c, i) => (
+        <div key={`${c.leg.id}-${i}`} style={{ ...card, padding: 10, display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: C.muted }}>{c.match.league.name} · {shortDate(c.match.date)} {timeLabel(c.match.date)}</div>
+            <div style={{ fontWeight: 800, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.match.home.team.name} – {c.match.away.team.name}</div>
+            <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{c.label}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 20, fontWeight: 900, color: rateColor(c.p) }}>{c.p} %</div>
+            <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · ${fmtOdds(c.odds)}` : ""}</div>
+          </div>
+          <AddToSlip leg={c.leg} />
+        </div>
       ))}
     </div>
   );
@@ -622,6 +661,7 @@ export default function FootballDashboard() {
             {data.generatedAt && <div style={{ fontSize: 11, color: C.muted, marginBottom: 10 }}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" })} · Daten: ESPN</div>}
             {view === "dashboard" && <DashboardView data={data} openTeam={openTeam} openLeague={openLeague} />}
             {view === "spiele" && <GamesView data={data} />}
+            {view === "tipps" && <TipsView data={data} />}
             {view === "teams" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} />}
             {view === "torschuetzen" && <ScorersView data={data} openTeam={openTeam} />}
             {view === "scheine" && <section style={card}><SlipContent /></section>}
