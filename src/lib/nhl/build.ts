@@ -359,11 +359,11 @@ export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: numb
   const standings = parseStandings(await getJson(STANDINGS));
   const teamList = standings.length ? standings.map((s) => s.team) : Array.from(new Map(games.flatMap((g) => [g.home.team, g.away.team]).map((t) => [t.id, t])).values());
   const players = await loadPlayers(teamList);
-  const teamGames: Record<string, NhlTeamGame[]> = {};
-  for (const [id, list] of history) teamGames[id] = list;
+  const seasonGames: Record<string, NhlTeamGame[]> = {};
+  for (const [id, list] of history) seasonGames[id] = list;
   const allGa = Array.from(history.values()).flat().map((g) => g.goalsAgainst);
   const leagueGa = allGa.length ? allGa.reduce((a, b) => a + b, 0) / allGa.length : 3;
   const projections = games.map((g) => project(g, leagueGa));
 
-  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), players, standings, teamGames, projections, games, notes, requests: requestCount };
+  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), players, standings, teamGames: seasonGames, projections, games, notes, requests: requestCount };
 }
