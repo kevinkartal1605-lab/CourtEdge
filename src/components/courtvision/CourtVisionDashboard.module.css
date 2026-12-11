@@ -1796,3 +1796,10 @@
   .profileAverages strong { font-size: 17px; }
   .chartColumn > span { font-size: 9px; }
 }
+
+/* Handy: Die Hallenboden-Linien der Seitenleiste lagen wie ein Schatten
+   über dem Menü (Dashboard, Live, Begegnungen …) – dort ausblenden. */
+@media (max-width: 800px) {
+  .sidebar::after { display: none; }
+  .nav { padding-bottom: 4px; }
+}
