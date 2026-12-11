@@ -22,6 +22,10 @@ async function main() {
     console.log(`  Heim letzte: ${s.home.games.slice(0, 5).map((g) => `${g.pointsFor}:${g.pointsAgainst}${g.overtime ? " OT" : ""} (HZ ${g.h1For ?? "?"}:${g.h1Against ?? "?"})`).join(" | ")}`);
     console.log(`  Quoten: ${JSON.stringify(s.odds ?? null)}`);
   }
+  if ((data.standings?.length ?? 0) < 20 || (data.players?.length ?? 0) < 100) {
+    console.error(`NFL-Paket unvollständig (${data.standings?.length ?? 0} Teams, ${data.players?.length ?? 0} Spieler) – wird nicht hochgeladen, die alten Daten bleiben.`);
+    process.exit(1);
+  }
   if (data.games.length === 0) {
     console.error("Keine anstehenden Spiele – Paket wird nicht hochgeladen.");
     process.exit(1);

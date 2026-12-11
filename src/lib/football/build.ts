@@ -37,14 +37,16 @@ const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400000);
 
 let requestCount = 0;
 async function getJson(url: string): Promise<any | null> {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // ESPN bremst bei vielen Abfragen (429/5xx) – dann länger warten statt sofort aufgeben
+  const waits = [1500, 4000, 9000, 15000];
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
     requestCount++;
     try {
       const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; CourtEdge/1.0)" } });
       if (res.ok) return await res.json();
       if (res.status === 404 || res.status === 400) return null;
     } catch { /* nochmal */ }
-    await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+    if (attempt < waits.length) await new Promise((r) => setTimeout(r, waits[attempt]));
   }
   return null;
 }

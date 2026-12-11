@@ -31,6 +31,12 @@ async function main() {
     console.log(`  Heim letzte: ${sample.home.matches.slice(0, 5).map((m) => `${m.goalsFor}:${m.goalsAgainst} HZ ${m.htFor ?? "?"}:${m.htAgainst ?? "?"} E ${m.cornersFor ?? "?"}`).join(" | ")}`);
     console.log(`  Quoten: ${JSON.stringify(sample.odds ?? null)}`);
   }
+  // Qualitätsprüfung: Hat ESPN gebremst, ist das Paket lückenhaft – dann das alte behalten
+  const withTables = (data.leagueData ?? []).filter((l) => l.standings.length > 0).length;
+  if (withTables < 5 || (data.players?.length ?? 0) < 50) {
+    console.error(`Paket unvollständig (${withTables} Ligen mit Tabelle, ${data.players?.length ?? 0} Spieler) – wird nicht hochgeladen, die alten Daten bleiben.`);
+    process.exit(1);
+  }
   if (data.matches.length === 0) {
     console.error("Keine anstehenden Spiele gefunden – Paket wird nicht hochgeladen.");
     process.exit(1);

@@ -1811,3 +1811,9 @@
   .dashboard .nav::-webkit-scrollbar { display: none; height: 0; }
 }
 
+
+/* Handy: Bei kurzen Seiten (z. B. leere Liste) streckte das Raster die Kopfleiste
+   auf Bildschirmhöhe – Zeilen nur so hoch wie ihr Inhalt. */
+@media (max-width: 800px) {
+  .shell { align-content: start; grid-auto-rows: auto; }
+}
