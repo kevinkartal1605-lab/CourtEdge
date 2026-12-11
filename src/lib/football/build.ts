@@ -166,6 +166,10 @@ function teamMatches(event: any, leagueName: string): [string, TeamMatch][] {
       yellowFor: cardsKnown ? cards(id, "yellow") : null,
       yellowAgainst: cardsKnown ? cards(String(other?.team?.id ?? ""), "yellow") : null,
       redFor: cardsKnown ? cards(id, "red") : null,
+      firstGoal: goalsTotal === 0 ? "none" : !htKnown ? null : (() => {
+        const first = [...goalDetails].sort((x, y) => (Number(x?.clock?.value) || 0) - (Number(y?.clock?.value) || 0))[0];
+        return String(first?.team?.id ?? "") === id ? "for" : "against";
+      })(),
     }];
   });
 }

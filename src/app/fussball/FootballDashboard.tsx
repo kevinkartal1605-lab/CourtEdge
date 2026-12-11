@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import SportSlip, { AddToSlip, SlipCell } from "@/components/sport/SportSlip";
+import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
+import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { FootballSnapshot, MarketKey, Rate, TeamForm, UpcomingMatch } from "@/lib/football/types";
 
@@ -9,38 +10,6 @@ const C = {
   bg: "#110607", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90",
   gold: "#e8b339", win: "#6fd492", draw: "#d9c27a", loss: "#e5574f",
 };
-
-const TEAM_MARKETS: { key: MarketKey; label: string }[] = [
-  { key: "scored05", label: "Trifft (über 0,5)" },
-  { key: "scored15", label: "Team-Tore über 1,5" },
-  { key: "scoredFirstHalf", label: "Trifft in der 1. Halbzeit" },
-  { key: "winOrDraw", label: "Verliert nicht (1X / X2)" },
-  { key: "win", label: "Gewinnt" },
-  { key: "winBy2", label: "Handicap −1,5 (gewinnt mit 2+)" },
-  { key: "notLose2", label: "Handicap +1,5" },
-  { key: "htNotBehind", label: "Halbzeit: liegt nicht zurück" },
-  { key: "htLead", label: "Halbzeit: führt" },
-  { key: "cleanSheet", label: "Zu Null (kassiert keins)" },
-  { key: "winToNil", label: "Gewinnt zu Null" },
-  { key: "cornersTeamOver45", label: "Team-Ecken über 4,5" },
-  { key: "yellowTeamOver15", label: "Team-Gelbe über 1,5" },
-];
-const MATCH_MARKETS: { key: MarketKey; label: string }[] = [
-  { key: "over15", label: "Über 1,5 Tore" },
-  { key: "over25", label: "Über 2,5 Tore" },
-  { key: "over35", label: "Über 3,5 Tore" },
-  { key: "under25", label: "Unter 2,5 Tore" },
-  { key: "under35", label: "Unter 3,5 Tore" },
-  { key: "btts", label: "Beide treffen" },
-  { key: "bttsNo", label: "Beide treffen: Nein" },
-  { key: "halfOver05", label: "Halbzeit über 0,5 Tore" },
-  { key: "halfOver15", label: "Halbzeit über 1,5 Tore" },
-  { key: "secondHalfOver05", label: "2. Halbzeit über 0,5 Tore" },
-  { key: "secondHalfOver15", label: "2. Halbzeit über 1,5 Tore" },
-  { key: "cornersOver85", label: "Ecken über 8,5" },
-  { key: "cornersOver95", label: "Ecken über 9,5" },
-  { key: "yellowOver35", label: "Gelbe Karten über 3,5" },
-];
 
 const pct = (r?: Rate) => (r && r.games ? Math.round((r.hits / r.games) * 100) : null);
 const combined = (a?: Rate, b?: Rate): Rate => ({ hits: (a?.hits ?? 0) + (b?.hits ?? 0), games: (a?.games ?? 0) + (b?.games ?? 0) });
@@ -54,46 +23,90 @@ const timeLabel = (iso: string) =>
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
 
-type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number };
+const metaOf = (m: UpcomingMatch): MatchMeta => ({ sport: "Fußball", eventId: m.eventId, date: m.date, matchLabel: `${m.home.team.name} – ${m.away.team.name}` });
 
-function candidatesFor(match: UpcomingMatch): Candidate[] {
-  const out: Candidate[] = [];
-  for (const m of MATCH_MARKETS) {
-    const r = combined(match.home.rates[m.key], match.away.rates[m.key]);
-    const p = pct(r);
-    if (p === null) continue;
-    const ou = match.odds?.overUnder;
-    const odds = m.key === "over25" && ou === 2.5 ? match.odds?.over : m.key === "under25" && ou === 2.5 ? match.odds?.under
-      : m.key === "over35" && ou === 3.5 ? match.odds?.over : m.key === "under35" && ou === 3.5 ? match.odds?.under : undefined;
-    out.push({ match, label: m.label, rate: r, p, odds });
-  }
-  for (const side of ["home", "away"] as const) {
-    const form = match[side];
-    for (const m of TEAM_MARKETS) {
-      const r = form.rates[m.key];
-      const p = pct(r);
-      if (!r || p === null) continue;
-      const odds = m.key === "win" ? match.odds?.[side] : undefined;
-      out.push({ match, label: m.label, team: form.team.name, rate: r, p, odds });
-    }
-  }
-  return out;
+const short = (name: string) => (name.length > 16 ? name.split(" ").filter((w) => w.length > 2)[0] ?? name : name);
+
+function groupsFor(m: UpcomingMatch): BoardGroup[] {
+  const H = m.home.matches;
+  const A = m.away.matches;
+  const both = [...H, ...A];
+  const hn = short(m.home.team.name);
+  const an = short(m.away.team.name);
+  const o = m.odds;
+  type G = (typeof both)[number];
+  const res = (g: G) => (g.goalsFor > g.goalsAgainst ? "W" : g.goalsFor === g.goalsAgainst ? "D" : "L");
+  const ht = (g: G) => (g.htFor === null || g.htAgainst === null ? null : g.htFor + g.htAgainst);
+  const f2 = (g: G) => (g.htFor === null ? null : g.goalsFor - g.htFor);
+  const a2 = (g: G) => (g.htAgainst === null ? null : g.goalsAgainst - g.htAgainst);
+  const sh = (g: G) => { const h = ht(g); return h === null ? null : g.goalsFor + g.goalsAgainst - h; };
+  const sum = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+  const handicap = (team: string, games: G[]): BoardGroup => ({
+    title: `${team} Handicap`,
+    options: [-2.5, -1.5, 1.5, 2.5].map((line) => ({ text: signedLine(line), rate: rateOf(games.map((g) => g.goalsFor - g.goalsAgainst + line > 0)) })),
+  });
+  const groups: BoardGroup[] = [
+    { title: "Ergebnis (1X2)", columns: 3, options: [
+      { text: `1 · ${hn}`, rate: rateOf(H.map((g) => res(g) === "W")), odds: o?.home },
+      { text: "X", rate: rateOf(both.map((g) => res(g) === "D")), odds: o?.draw },
+      { text: `2 · ${an}`, rate: rateOf(A.map((g) => res(g) === "W")), odds: o?.away },
+    ] },
+    { title: "Doppelte Chance", columns: 3, options: [
+      { text: "1X", rate: rateOf(H.map((g) => res(g) !== "L")) },
+      { text: "X2", rate: rateOf(A.map((g) => res(g) !== "L")) },
+      { text: "12", rate: rateOf(both.map((g) => res(g) !== "D")) },
+    ] },
+    ladder("Tore Gesamt", both.map((g) => g.goalsFor + g.goalsAgainst), [0.5, 1.5, 2.5, 3.5, 4.5, 5.5], { line: o?.overUnder, over: o?.over, under: o?.under }),
+    yesNo("Beide Teams treffen", both.map((g) => g.goalsFor > 0 && g.goalsAgainst > 0)),
+    ladder("Tore 1. Halbzeit", both.map(ht), [0.5, 1.5, 2.5, 3.5]),
+    ladder("Tore 2. Halbzeit", both.map(sh), [0.5, 1.5, 2.5]),
+    yesNo("Tor in beiden Halbzeiten", both.map((g) => { const h = ht(g); const s = sh(g); return h === null || s === null ? null : h >= 1 && s >= 1; })),
+    { title: "Torreichste Halbzeit", columns: 3, options: [
+      { text: "1. Halbzeit", rate: rateOf(both.map((g) => { const h = ht(g); const s = sh(g); return h === null || s === null ? null : h > s; })) },
+      { text: "Gleich", rate: rateOf(both.map((g) => { const h = ht(g); const s = sh(g); return h === null || s === null ? null : h === s; })) },
+      { text: "2. Halbzeit", rate: rateOf(both.map((g) => { const h = ht(g); const s = sh(g); return h === null || s === null ? null : s > h; })) },
+    ] },
+    { title: "Halbzeit-Ergebnis", columns: 3, options: [
+      { text: `1 · ${hn}`, rate: rateOf(H.map((g) => (g.htFor === null || g.htAgainst === null ? null : g.htFor > g.htAgainst))) },
+      { text: "X", rate: rateOf(both.map((g) => (g.htFor === null || g.htAgainst === null ? null : g.htFor === g.htAgainst))) },
+      { text: `2 · ${an}`, rate: rateOf(A.map((g) => (g.htFor === null || g.htAgainst === null ? null : g.htFor > g.htAgainst))) },
+    ] },
+    { title: "2. Halbzeit Ergebnis", columns: 3, options: [
+      { text: `1 · ${hn}`, rate: rateOf(H.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null ? null : f > a; })) },
+      { text: "X", rate: rateOf(both.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null ? null : f === a; })) },
+      { text: `2 · ${an}`, rate: rateOf(A.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null ? null : f > a; })) },
+    ] },
+    yesNo("Beide Teams treffen in der 1. Halbzeit", both.map((g) => (g.htFor === null || g.htAgainst === null ? null : g.htFor > 0 && g.htAgainst > 0))),
+    yesNo("Beide Teams treffen in der 2. Halbzeit", both.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null ? null : f > 0 && a > 0; })),
+    { title: "Erstes Tor", columns: 3, options: [
+      { text: hn, rate: rateOf(H.map((g) => (g.firstGoal == null ? null : g.firstGoal === "for"))) },
+      { text: "Kein Tor", rate: rateOf(both.map((g) => (g.firstGoal == null ? null : g.firstGoal === "none"))) },
+      { text: an, rate: rateOf(A.map((g) => (g.firstGoal == null ? null : g.firstGoal === "for"))) },
+    ] },
+    ladder(`${m.home.team.name} Tore`, H.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5]),
+    ladder(`${m.away.team.name} Tore`, A.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5]),
+    ladder(`${m.home.team.name} Tore 1. Halbzeit`, H.map((g) => g.htFor), [0.5, 1.5]),
+    ladder(`${m.away.team.name} Tore 1. Halbzeit`, A.map((g) => g.htFor), [0.5, 1.5]),
+    yesNo(`${m.home.team.name} gewinnt beide Halbzeiten`, H.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null || g.htFor === null || g.htAgainst === null ? null : g.htFor > g.htAgainst && f > a; })),
+    yesNo(`${m.away.team.name} gewinnt beide Halbzeiten`, A.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null || g.htFor === null || g.htAgainst === null ? null : g.htFor > g.htAgainst && f > a; })),
+    yesNo(`${m.home.team.name} zu Null`, H.map((g) => g.goalsAgainst === 0)),
+    yesNo(`${m.away.team.name} zu Null`, A.map((g) => g.goalsAgainst === 0)),
+    handicap(m.home.team.name, H),
+    handicap(m.away.team.name, A),
+    ladder("Ecken Gesamt", both.map((g) => sum(g.cornersFor, g.cornersAgainst)), [7.5, 8.5, 9.5, 10.5, 11.5]),
+    ladder(`${m.home.team.name} Ecken`, H.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5]),
+    ladder(`${m.away.team.name} Ecken`, A.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5]),
+    ladder("Gelbe Karten Gesamt", both.map((g) => sum(g.yellowFor, g.yellowAgainst)), [2.5, 3.5, 4.5, 5.5]),
+  ];
+  return groups.filter((g) => g.options.some((x) => x.rate));
 }
 
-/** Schein-Eintrag zu einem Markt (gleiche ID wie bei den Tipp-Kandidaten) */
-function legOf(match: UpcomingMatch, label: string, team: string | undefined, p: number | null): SlipLeg | null {
-  if (p === null) return null;
-  const odds = candidatesFor(match).find((c) => c.label === label && c.team === team)?.odds;
-  return {
-    id: `Fußball:${match.eventId}:${label}:${team ?? ""}`,
-    sport: "Fußball",
-    eventId: match.eventId,
-    date: match.date,
-    matchLabel: `${match.home.team.name} – ${match.away.team.name}`,
-    label: `${team ? `${team}: ` : ""}${label}`,
-    rate: p,
-    odds,
-  };
+type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg };
+
+function candidatesFor(match: UpcomingMatch): Candidate[] {
+  return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
+    match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
+  }));
 }
 
 function Logo({ src, name, size = 24 }: { src?: string; name: string; size?: number }) {
@@ -148,58 +161,7 @@ function MatchCard({ match }: { match: UpcomingMatch }) {
 
       {open && (
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Tipp auf eine Prozentzahl legt den Tipp in den Schein.</p>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ color: C.muted, fontSize: 11 }}>
-                  <th style={{ textAlign: "left", padding: "6px", fontWeight: 600 }}>Letzte 10 Spiele</th>
-                  <th style={{ textAlign: "right", padding: "6px", fontWeight: 600 }}>{match.home.team.abbreviation || "Heim"}</th>
-                  <th style={{ textAlign: "right", padding: "6px", fontWeight: 600 }}>{match.away.team.abbreviation || "Gast"}</th>
-                  <th style={{ textAlign: "right", padding: "6px", fontWeight: 600 }}>Schnitt</th>
-                </tr>
-              </thead>
-              <tbody>
-                {MATCH_MARKETS.map((m) => {
-                  const h = pct(match.home.rates[m.key]);
-                  const a = pct(match.away.rates[m.key]);
-                  const c = pct(combined(match.home.rates[m.key], match.away.rates[m.key]));
-                  return (
-                    <tr key={m.key} style={{ borderTop: `1px solid ${C.border}` }}>
-                      <td style={{ padding: "8px 6px" }}>{m.label}</td>
-                      <SlipCell leg={h === null ? null : legOf(match, m.label, undefined, c)} text={h === null ? "–" : `${h} %`} color={rateColor(h)} style={cell} />
-                      <SlipCell leg={a === null ? null : legOf(match, m.label, undefined, c)} text={a === null ? "–" : `${a} %`} color={rateColor(a)} style={cell} />
-                      <SlipCell leg={legOf(match, m.label, undefined, c)} text={c === null ? "–" : `${c} %`} color={rateColor(c)} style={cell} />
-                    </tr>
-                  );
-                })}
-                {TEAM_MARKETS.map((m) => {
-                  const h = pct(match.home.rates[m.key]);
-                  const a = pct(match.away.rates[m.key]);
-                  return (
-                    <tr key={m.key} style={{ borderTop: `1px solid ${C.border}` }}>
-                      <td style={{ padding: "8px 6px" }}>{m.label}</td>
-                      <SlipCell leg={legOf(match, m.label, match.home.team.name, h)} text={h === null ? "–" : `${h} %`} color={rateColor(h)} style={cell} />
-                      <SlipCell leg={legOf(match, m.label, match.away.team.name, a)} text={a === null ? "–" : `${a} %`} color={rateColor(a)} style={cell} />
-                      <td style={cell} />
-                    </tr>
-                  );
-                })}
-                <tr style={{ borderTop: `1px solid ${C.border}`, color: C.muted }}>
-                  <td style={{ padding: "8px 6px" }}>Tore Ø (geschossen : kassiert)</td>
-                  <td style={{ ...cell, fontWeight: 600 }}>{fmtNum(match.home.avgGoalsFor)} : {fmtNum(match.home.avgGoalsAgainst)}</td>
-                  <td style={{ ...cell, fontWeight: 600 }}>{fmtNum(match.away.avgGoalsFor)} : {fmtNum(match.away.avgGoalsAgainst)}</td>
-                  <td style={cell} />
-                </tr>
-                <tr style={{ borderTop: `1px solid ${C.border}`, color: C.muted }}>
-                  <td style={{ padding: "8px 6px" }}>Ecken Ø · Gelbe Karten Ø</td>
-                  <td style={{ ...cell, fontWeight: 600 }}>{fmtNum(match.home.avgCornersFor)} · {fmtNum(match.home.avgYellow)}</td>
-                  <td style={{ ...cell, fontWeight: 600 }}>{fmtNum(match.away.avgCornersFor)} · {fmtNum(match.away.avgYellow)}</td>
-                  <td style={cell} />
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <MarketBoard meta={metaOf(match)} groups={groupsFor(match)} />
 
           <div style={{ display: "flex", gap: 6 }}>
             {(["home", "away"] as const).map((side) => (
@@ -346,22 +308,13 @@ export default function FootballDashboard() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 11, color: C.muted }}>{c.match.league.name} · {shortDate(c.match.date)} {timeLabel(c.match.date)}</div>
                       <div style={{ fontWeight: 800, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.match.home.team.name} – {c.match.away.team.name}</div>
-                      <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{c.team ? `${c.team}: ` : ""}{c.label}</div>
+                      <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{c.label}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <div style={{ fontSize: 20, fontWeight: 900, color: rateColor(c.p) }}>{c.p} %</div>
                       <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · Quote ${fmtOdds(c.odds)}` : ""}</div>
                     </div>
-                    <AddToSlip leg={{
-                      id: `Fußball:${c.match.eventId}:${c.label}:${c.team ?? ""}`,
-                      sport: "Fußball",
-                      eventId: c.match.eventId,
-                      date: c.match.date,
-                      matchLabel: `${c.match.home.team.name} – ${c.match.away.team.name}`,
-                      label: `${c.team ? `${c.team}: ` : ""}${c.label}`,
-                      rate: c.p,
-                      odds: c.odds,
-                    }} />
+                    <AddToSlip leg={c.leg} />
                   </div>
                 ))}
               </section>

@@ -19,6 +19,8 @@ export type TeamMatch = {
   yellowFor: number | null;
   yellowAgainst: number | null;
   redFor: number | null;
+  /** Wer das erste Tor geschossen hat */
+  firstGoal?: "for" | "against" | "none" | null;
 };
 
 export type MarketKey =
