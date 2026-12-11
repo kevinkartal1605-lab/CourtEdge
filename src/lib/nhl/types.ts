@@ -60,6 +60,20 @@ export type NhlUpcomingGame = {
 
 export type NhlSnapshot = {
   generatedAt: string;
+  leaders?: NhlLeader[];
   games: NhlUpcomingGame[];
   notes: string[];
+};
+
+/** Bestwert eines Spielers (Saison bzw. letztes Spiel, wie ESPN ihn liefert) */
+export type NhlLeader = {
+  playerId: string;
+  name: string;
+  teamId: string;
+  team: string;
+  teamAbbreviation: string;
+  category: string;
+  value: string;
+  numeric: number;
+  headshot?: string;
 };

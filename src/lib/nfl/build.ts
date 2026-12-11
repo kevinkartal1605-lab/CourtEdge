@@ -1,7 +1,7 @@
 /**
  * Baut das NFL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "NFL-Daten").
  */
-import type { NflMarketKey, NflOdds, NflRate, NflSnapshot, NflTeamForm, NflTeamGame, NflTeamRef, NflUpcomingGame } from "./types";
+import type { NflLeader, NflMarketKey, NflOdds, NflRate, NflSnapshot, NflTeamForm, NflTeamGame, NflTeamRef, NflUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
 const FORM_GAMES = 10;
@@ -145,6 +145,35 @@ function buildForm(team: NflTeamRef, all: NflTeamGame[], record?: string): NflTe
   };
 }
 
+/** Spieler-Bestwerte je Team aus den anstehenden Spielen (ESPN „leaders“) */
+function parseLeaders(events: any[]): NflLeader[] {
+  const out = new Map<string, NflLeader>();
+  for (const event of events) {
+    for (const c of event?.competitions?.[0]?.competitors ?? []) {
+      for (const cat of c?.leaders ?? []) {
+        for (const l of (cat?.leaders ?? []).slice(0, 3)) {
+          const a = l?.athlete;
+          if (!a?.id) continue;
+          const key = `${a.id}:${cat?.name ?? cat?.displayName}`;
+          if (out.has(key)) continue;
+          out.set(key, {
+            playerId: String(a.id),
+            name: String(a.displayName ?? a.fullName ?? "?"),
+            teamId: String(c?.team?.id ?? ""),
+            team: String(c?.team?.displayName ?? ""),
+            teamAbbreviation: String(c?.team?.abbreviation ?? ""),
+            category: String(cat?.displayName ?? cat?.name ?? ""),
+            value: String(l?.displayValue ?? l?.value ?? ""),
+            numeric: Number(l?.value) || 0,
+            headshot: a?.headshot?.href ?? a?.headshot,
+          });
+        }
+      }
+    }
+  }
+  return Array.from(out.values());
+}
+
 export async function buildNflSnapshot(): Promise<NflSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
@@ -197,5 +226,5 @@ export async function buildNflSnapshot(): Promise<NflSnapshot & { requests: numb
     };
   }).filter((g): g is NflUpcomingGame => g !== null).sort((x, y) => x.date.localeCompare(y.date));
 
-  return { generatedAt: new Date().toISOString(), games, notes, requests: requestCount };
+  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), games, notes, requests: requestCount };
 }

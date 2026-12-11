@@ -257,7 +257,7 @@ function parseStandings(data: any): Standing[] {
 }
 
 /** Torschützen aus den Tor-Einträgen der Spiele zählen (ohne Eigentore) */
-function countScorers(events: any[]): Scorer[] {
+function countScorers(events: any[], leagueName = ""): Scorer[] {
   const map = new Map<string, Scorer>();
   for (const event of events) {
     if (!event?.status?.type?.completed) continue;
@@ -272,10 +272,20 @@ function countScorers(events: any[]): Scorer[] {
       const entry = map.get(playerId) ?? { playerId, name: String(athlete.displayName ?? athlete.fullName ?? "?"), teamId, team: teams.get(teamId) ?? "", goals: 0, penalties: 0 };
       entry.goals++;
       if (d?.penaltyKick) entry.penalties++;
+      const opponentId = Array.from(teams.keys()).find((id) => id !== teamId) ?? "";
+      (entry.goalList ??= []).push({
+        date: String(event.date ?? ""),
+        opponent: teams.get(opponentId) ?? "",
+        minute: String(d?.clock?.displayValue ?? ""),
+        penalty: Boolean(d?.penaltyKick),
+        league: leagueName,
+      });
       map.set(playerId, entry);
     }
   }
-  return Array.from(map.values()).sort((a, b) => b.goals - a.goals || a.penalties - b.penalties).slice(0, 40);
+  const list = Array.from(map.values()).sort((a, b) => b.goals - a.goals || a.penalties - b.penalties).slice(0, 40);
+  for (const s of list) s.goalList?.sort((a, b) => b.date.localeCompare(a.date));
+  return list;
 }
 
 export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requests: number }> {
@@ -352,7 +362,7 @@ export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requ
   const leagueData: LeagueData[] = perLeague.map(({ league, events, standings }) => ({
     league,
     standings,
-    scorers: countScorers(events),
+    scorers: countScorers(events, league.name),
   }));
 
   // Saisonspiele aller Teams, die in einer Tabelle stehen

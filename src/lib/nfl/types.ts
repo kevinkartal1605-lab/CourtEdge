@@ -57,6 +57,20 @@ export type NflUpcomingGame = {
 
 export type NflSnapshot = {
   generatedAt: string;
+  leaders?: NflLeader[];
   games: NflUpcomingGame[];
   notes: string[];
+};
+
+/** Bestwert eines Spielers (Saison bzw. letztes Spiel, wie ESPN ihn liefert) */
+export type NflLeader = {
+  playerId: string;
+  name: string;
+  teamId: string;
+  team: string;
+  teamAbbreviation: string;
+  category: string;
+  value: string;
+  numeric: number;
+  headshot?: string;
 };

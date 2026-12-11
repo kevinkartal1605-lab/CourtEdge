@@ -1,7 +1,7 @@
 /**
  * Baut das NHL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "Eishockey-Daten").
  */
-import type { NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
+import type { NhlLeader, NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl";
 const FORM_GAMES = 10;
@@ -145,6 +145,35 @@ function buildForm(team: NhlTeamRef, all: NhlTeamGame[], record?: string): NhlTe
   };
 }
 
+/** Spieler-Bestwerte je Team aus den anstehenden Spielen (ESPN „leaders“) */
+function parseLeaders(events: any[]): NhlLeader[] {
+  const out = new Map<string, NhlLeader>();
+  for (const event of events) {
+    for (const c of event?.competitions?.[0]?.competitors ?? []) {
+      for (const cat of c?.leaders ?? []) {
+        for (const l of (cat?.leaders ?? []).slice(0, 3)) {
+          const a = l?.athlete;
+          if (!a?.id) continue;
+          const key = `${a.id}:${cat?.name ?? cat?.displayName}`;
+          if (out.has(key)) continue;
+          out.set(key, {
+            playerId: String(a.id),
+            name: String(a.displayName ?? a.fullName ?? "?"),
+            teamId: String(c?.team?.id ?? ""),
+            team: String(c?.team?.displayName ?? ""),
+            teamAbbreviation: String(c?.team?.abbreviation ?? ""),
+            category: String(cat?.displayName ?? cat?.name ?? ""),
+            value: String(l?.displayValue ?? l?.value ?? ""),
+            numeric: Number(l?.value) || 0,
+            headshot: a?.headshot?.href ?? a?.headshot,
+          });
+        }
+      }
+    }
+  }
+  return Array.from(out.values());
+}
+
 export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
@@ -196,5 +225,5 @@ export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: numb
     };
   }).filter((g): g is NhlUpcomingGame => g !== null).sort((x, y) => x.date.localeCompare(y.date));
 
-  return { generatedAt: new Date().toISOString(), games, notes, requests: requestCount };
+  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), games, notes, requests: requestCount };
 }

@@ -75,6 +75,8 @@ export type Standing = {
   points: number;
 };
 
+export type ScorerGoal = { date: string; opponent: string; minute: string; penalty: boolean; league: string };
+
 export type Scorer = {
   playerId: string;
   name: string;
@@ -82,6 +84,8 @@ export type Scorer = {
   team: string;
   goals: number;
   penalties: number;
+  /** Alle Tore mit Datum, Gegner und Minute (neueste zuerst) */
+  goalList?: ScorerGoal[];
 };
 
 export type LeagueData = {
