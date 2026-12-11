@@ -92,6 +92,14 @@ function Navigation({
         </svg>
         <span>Fußball</span>
       </a>
+      <a href="/eishockey" className={styles.navButton} style={{ textDecoration: "none" }}>
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 3l7 13h-3a3 3 0 0 0-3 3v1h7l-1-4" />
+          <path d="M20 3l-7 13h3a3 3 0 0 1 3 3v1h-7" />
+          <ellipse cx="12" cy="21" rx="3" ry="1" />
+        </svg>
+        <span>Eishockey</span>
+      </a>
     </nav>
   );
 }
