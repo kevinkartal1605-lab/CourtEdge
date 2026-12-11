@@ -37,10 +37,16 @@ export default function SportLive({ sport, onEvents }: { sport: "soccer" | "nhl"
   }, [sport]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!events) return <p style={{ color: C.muted }}>Lade Live-Daten …</p>;
+  // ESPN liefert ohne Datum die ganze Spielwoche – nur der heutige Tag (deutsche Zeit) zählt
+  const berlinDay = (d: Date) => d.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+  const today = berlinDay(new Date());
+  const isToday = (e: LiveEvent) => !!e.date && berlinDay(new Date(e.date)) === today;
+  const later = events.filter((e) => e.state === "pre" && !isToday(e) && new Date(e.date).getTime() > Date.now()).slice(0, 12);
   const groups: [string, LiveEvent[]][] = [
     ["Live", events.filter((e) => e.state === "in")],
-    ["Heute noch", events.filter((e) => e.state === "pre")],
-    ["Beendet", events.filter((e) => e.state === "post")],
+    ["Heute noch", events.filter((e) => e.state === "pre" && isToday(e))],
+    ["Heute beendet", events.filter((e) => e.state === "post" && isToday(e))],
+    ["Demnächst", later],
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
