@@ -211,7 +211,7 @@ function OverviewInner({
     <div className={body.className} style={{ position: "relative", color: C.text, maxWidth: 760, margin: "0 auto", width: "100%", padding: "8px 0 24px" }}>
       <style>{CSS}</style>
       {/* Kinoplakat-Hintergrund nur hinter dem Dashboard */}
-      <div aria-hidden="true" style={{ position: "absolute", inset: "-24px -40px 0", zIndex: 0, borderRadius: 28, pointerEvents: "none", background: "radial-gradient(120% 40% at 50% 0%, rgba(122,16,24,.85) 0%, rgba(26,5,7,.75) 55%, rgba(11,4,5,0) 100%)" }} />
+      <div aria-hidden="true" style={{ position: "absolute", inset: "0 -40px 0", zIndex: 0, borderRadius: 28, pointerEvents: "none", background: "radial-gradient(120% 40% at 50% 0%, rgba(122,16,24,.85) 0%, rgba(26,5,7,.75) 55%, rgba(11,4,5,0) 100%)" }} />
 
       <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", gap: 18 }}>
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10 }}>

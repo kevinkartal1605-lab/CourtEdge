@@ -1811,27 +1811,3 @@
   .dashboard .nav::-webkit-scrollbar { display: none; height: 0; }
 }
 
-/* Handy: Menü ohne Wisch-Leiste. Die Reiter stehen in zwei Reihen (4 + 3),
-   damit gibt es keine Scroll-Leiste mehr, die als Balken über den Knöpfen liegt. */
-@media (max-width: 800px) {
-  .dashboard .nav {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-    overflow: visible;
-    padding-bottom: 0;
-  }
-  .dashboard .nav .navButton {
-    justify-content: center;
-    min-width: 0;
-    min-height: 44px;
-    padding: 6px 4px;
-    font-size: 15px;
-    letter-spacing: .5px;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .dashboard .nav .navButton svg { display: none; }
-  .dashboard .nav .navButton span { overflow: hidden; text-overflow: ellipsis; }
-  .dashboard .sidebar { border-right: 0; }
-}
