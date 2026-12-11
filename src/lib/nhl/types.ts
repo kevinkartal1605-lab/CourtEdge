@@ -1,0 +1,62 @@
+export type NhlTeamRef = { id: string; name: string; abbreviation: string; logo?: string };
+
+/** Ein abgeschlossenes Spiel aus Sicht eines Teams */
+export type NhlTeamGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentAbbreviation: string;
+  home: boolean;
+  goalsFor: number;
+  goalsAgainst: number;
+  /** Tore nach 60 Minuten (ohne Verlängerung/Penaltys), null wenn Drittel fehlen */
+  regFor: number | null;
+  regAgainst: number | null;
+  /** Tore im 1. Drittel */
+  p1For: number | null;
+  p1Against: number | null;
+  /** "OT" oder "SO", wenn nicht in der regulären Spielzeit entschieden */
+  decidedIn: "" | "OT" | "SO";
+};
+
+export type NhlMarketKey =
+  | "win" | "winReg" | "notLoseReg" | "over55" | "over65" | "teamOver25" | "teamOver35"
+  | "p1Over05" | "p1Over15" | "puckPlus15" | "puckMinus15";
+
+export type NhlRate = { hits: number; games: number };
+
+export type NhlTeamForm = {
+  team: NhlTeamRef;
+  record?: string;
+  games: NhlTeamGame[];
+  rates: Record<NhlMarketKey, NhlRate>;
+  avgGoalsFor: number | null;
+  avgGoalsAgainst: number | null;
+  avgP1For: number | null;
+};
+
+export type NhlOdds = {
+  provider?: string;
+  home?: number;
+  away?: number;
+  puckLineHome?: number;
+  puckHome?: number;
+  puckAway?: number;
+  overUnder?: number;
+  over?: number;
+  under?: number;
+};
+
+export type NhlUpcomingGame = {
+  eventId: string;
+  date: string;
+  home: NhlTeamForm;
+  away: NhlTeamForm;
+  odds?: NhlOdds;
+};
+
+export type NhlSnapshot = {
+  generatedAt: string;
+  games: NhlUpcomingGame[];
+  notes: string[];
+};

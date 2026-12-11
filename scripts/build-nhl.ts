@@ -1,0 +1,29 @@
+/** NHL-Paket bauen: npx tsx --tsconfig scripts/tsconfig.json scripts/build-nhl.ts nhl.json */
+import { writeFileSync } from "node:fs";
+import { buildNhlSnapshot } from "../src/lib/nhl/build";
+
+async function main() {
+  const target = process.argv[2] ?? "nhl.json";
+  const { requests, ...data } = await buildNhlSnapshot();
+  const json = JSON.stringify(data);
+  writeFileSync(target, json);
+  const withP1 = data.games.filter((g) => g.home.rates.p1Over05.games > 0).length;
+  const withOdds = data.games.filter((g) => g.odds?.home).length;
+  console.log(`NHL-Paket fertig: ${data.games.length} anstehende Spiele (${withP1} mit Drittel-Daten, ${withOdds} mit Quoten), ${requests} Abfragen, ${(json.length / 1024).toFixed(0)} KB`);
+  for (const n of data.notes) console.log(`Hinweis: ${n}`);
+  const s = data.games[0];
+  if (s) {
+    console.log(`Beispiel: ${s.away.team.name} @ ${s.home.team.name} (${s.date}) Bilanz ${s.home.record ?? "?"}`);
+    console.log(`  Heim letzte: ${s.home.games.slice(0, 5).map((g) => `${g.goalsFor}:${g.goalsAgainst}${g.decidedIn ? " " + g.decidedIn : ""} (1.D ${g.p1For ?? "?"}:${g.p1Against ?? "?"})`).join(" | ")}`);
+    console.log(`  Quoten: ${JSON.stringify(s.odds ?? null)}`);
+  }
+  if (data.games.length === 0) {
+    console.error("Keine anstehenden Spiele – Paket wird nicht hochgeladen.");
+    process.exit(1);
+  }
+}
+
+main().catch((error) => {
+  console.error("NHL-Paket fehlgeschlagen:", error);
+  process.exit(1);
+});

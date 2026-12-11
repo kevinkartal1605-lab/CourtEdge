@@ -1,0 +1,56 @@
+name: Eishockey-Daten
+
+# Lädt NHL-Spiele und -Ergebnisse von ESPN (kostenlos),
+# rechnet die Form der letzten 10 Spiele je Team aus und legt alles als ein Paket
+# im Cloudflare-KV-Speicher ab. Die Seite /eishockey liest nur dieses Paket.
+# Läuft alle 4 Stunden und jederzeit von Hand (Actions → Eishockey-Daten → Run workflow).
+
+on:
+  schedule:
+    - cron: "11 */4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nhl-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Prüfen, ob Cloudflare eingerichtet ist
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN oder CLOUDFLARE_ACCOUNT_ID fehlt – übersprungen."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: NHL-Paket bauen
+        if: steps.check.outputs.ready == 'true'
+        run: npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-nhl.ts nhl.json
+
+      - name: In Cloudflare-KV hochladen
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @nhl.json \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/nhl-snapshot" \
+            | jq -e '.success'
