@@ -3,7 +3,7 @@
  * Läuft in der GitHub Action "Fußball-Daten" (nicht auf Cloudflare: viel zu viele Abfragen).
  */
 import type {
-  FootballLeague, FootballSnapshot, MarketKey, MatchOdds, Rate, TeamForm, TeamMatch, TeamRef, UpcomingMatch,
+  FootballLeague, FootballSnapshot, LeagueData, MarketKey, MatchOdds, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamRef, TeamSeason, UpcomingMatch,
 } from "./types";
 
 export const LEAGUES: FootballLeague[] = [
@@ -27,6 +27,7 @@ export const LEAGUES: FootballLeague[] = [
 ];
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer";
 const FORM_GAMES = 10;
 const DAYS_BACK = 150;
 const DAYS_AHEAD = 7;
@@ -224,13 +225,70 @@ function buildForm(team: TeamRef, all: TeamMatch[]): TeamForm {
   };
 }
 
+function standingEntries(data: any): any[] {
+  const out: any[] = [];
+  const walk = (node: any) => {
+    if (!node) return;
+    if (Array.isArray(node?.standings?.entries)) out.push(...node.standings.entries);
+    if (Array.isArray(node?.children)) node.children.forEach(walk);
+  };
+  walk(data);
+  return out;
+}
+
+function parseStandings(data: any): Standing[] {
+  const stat = (e: any, name: string) => {
+    const s = (e?.stats ?? []).find((x: any) => x?.name === name);
+    const n = Number(s?.value ?? s?.displayValue);
+    return Number.isFinite(n) ? n : 0;
+  };
+  return standingEntries(data).map((e: any) => ({
+    team: teamRef(e),
+    rank: stat(e, "rank"),
+    played: stat(e, "gamesPlayed"),
+    won: stat(e, "wins"),
+    drawn: stat(e, "ties"),
+    lost: stat(e, "losses"),
+    goalsFor: stat(e, "pointsFor"),
+    goalsAgainst: stat(e, "pointsAgainst"),
+    goalDiff: stat(e, "pointDifferential"),
+    points: stat(e, "points"),
+  })).filter((x) => x.team.id).sort((a, b) => a.rank - b.rank || b.points - a.points);
+}
+
+/** Torschützen aus den Tor-Einträgen der Spiele zählen (ohne Eigentore) */
+function countScorers(events: any[]): Scorer[] {
+  const map = new Map<string, Scorer>();
+  for (const event of events) {
+    if (!event?.status?.type?.completed) continue;
+    const comp = event?.competitions?.[0];
+    const teams = new Map<string, string>((comp?.competitors ?? []).map((c: any) => [String(c?.team?.id ?? ""), String(c?.team?.displayName ?? "")]));
+    for (const d of comp?.details ?? []) {
+      if (!d?.scoringPlay || d?.ownGoal) continue;
+      const athlete = d?.athletesInvolved?.[0];
+      if (!athlete) continue;
+      const playerId = String(athlete.id ?? athlete.displayName ?? "");
+      const teamId = String(d?.team?.id ?? athlete?.team?.id ?? "");
+      const entry = map.get(playerId) ?? { playerId, name: String(athlete.displayName ?? athlete.fullName ?? "?"), teamId, team: teams.get(teamId) ?? "", goals: 0, penalties: 0 };
+      entry.goals++;
+      if (d?.penaltyKick) entry.penalties++;
+      map.set(playerId, entry);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.goals - a.goals || a.penalties - b.penalties).slice(0, 40);
+}
+
 export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
   const from = addDays(today, -DAYS_BACK);
   const to = addDays(today, DAYS_AHEAD);
 
-  const perLeague = await pool(LEAGUES, 3, async (league) => ({ league, events: await leagueEvents(league.slug, from, to) }));
+  const perLeague = await pool(LEAGUES, 3, async (league) => ({
+    league,
+    events: await leagueEvents(league.slug, from, to),
+    standings: parseStandings(await getJson(`${STANDINGS}/${league.slug}/standings`)),
+  }));
 
   // Formdaten über alle Wettbewerbe hinweg sammeln (Team-IDs sind bei ESPN ligaübergreifend gleich)
   const history = new Map<string, TeamMatch[]>();
@@ -291,5 +349,24 @@ export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requ
     .filter((m): m is UpcomingMatch => m !== null)
     .sort((x, y) => x.date.localeCompare(y.date));
 
-  return { generatedAt: new Date().toISOString(), leagues: LEAGUES, matches, notes, requests: requestCount };
+  const leagueData: LeagueData[] = perLeague.map(({ league, events, standings }) => ({
+    league,
+    standings,
+    scorers: countScorers(events),
+  }));
+
+  // Saisonspiele aller Teams, die in einer Tabelle stehen
+  const teams: Record<string, TeamSeason> = {};
+  for (const { league, standings } of perLeague) {
+    for (const row of standings) {
+      const existing = teams[row.team.id];
+      if (existing) {
+        if (!existing.leagues.includes(league.slug)) existing.leagues.push(league.slug);
+        continue;
+      }
+      teams[row.team.id] = { team: row.team, leagues: [league.slug], matches: history.get(row.team.id) ?? [] };
+    }
+  }
+
+  return { generatedAt: new Date().toISOString(), leagues: LEAGUES, leagueData, teams, matches, notes, requests: requestCount };
 }

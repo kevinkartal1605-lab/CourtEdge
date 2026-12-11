@@ -18,6 +18,10 @@ async function main() {
   console.log(`Fußball-Paket fertig in ${Math.round((Date.now() - started) / 1000)} s, ${requests} Abfragen`);
   console.log(`${data.matches.length} anstehende Spiele, davon ${withHistory} mit ≥5 Formspielen je Team, ${withHt} mit Halbzeitdaten, ${withCorners} mit Ecken`);
   console.log(`Größe: ${(json.length / 1024).toFixed(0)} KB`);
+  for (const ld of data.leagueData ?? []) {
+    console.log(`Liga ${ld.league.name}: ${ld.standings.length} Tabellenplätze, Spitze ${ld.standings[0]?.team.name ?? "-"} (${ld.standings[0]?.points ?? "-"} P.), Torschütze ${ld.scorers[0]?.name ?? "-"} (${ld.scorers[0]?.goals ?? 0})`);
+  }
+  console.log(`Teams mit Saisondaten: ${Object.keys(data.teams ?? {}).length}`);
   for (const n of data.notes) console.log(`Hinweis: ${n}`);
   const sample = data.matches[0];
   if (sample) {

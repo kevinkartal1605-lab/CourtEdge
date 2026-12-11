@@ -62,9 +62,47 @@ export type UpcomingMatch = {
   odds?: MatchOdds;
 };
 
+export type Standing = {
+  team: TeamRef;
+  rank: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff: number;
+  points: number;
+};
+
+export type Scorer = {
+  playerId: string;
+  name: string;
+  teamId: string;
+  team: string;
+  goals: number;
+  penalties: number;
+};
+
+export type LeagueData = {
+  league: FootballLeague;
+  standings: Standing[];
+  scorers: Scorer[];
+};
+
+export type TeamSeason = {
+  team: TeamRef;
+  /** Liga-Slugs, in denen das Team in der Tabelle steht */
+  leagues: string[];
+  /** Alle Spiele der Saison (alle erfassten Wettbewerbe), neueste zuerst */
+  matches: TeamMatch[];
+};
+
 export type FootballSnapshot = {
   generatedAt: string;
   leagues: FootballLeague[];
+  leagueData?: LeagueData[];
+  teams?: Record<string, TeamSeason>;
   matches: UpcomingMatch[];
   /** Hinweise zur Datenlage (z. B. Ligen ohne Ecken-Statistik) */
   notes: string[];
