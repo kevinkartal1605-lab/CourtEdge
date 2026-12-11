@@ -64,9 +64,9 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
       { text: "X2", rate: rateOf(A.map((g) => res(g) !== "L")) },
       { text: "12", rate: rateOf(both.map((g) => res(g) !== "D")) },
     ] },
-    ladder("Tore Gesamt", both.map((g) => g.goalsFor + g.goalsAgainst), [1.5, 2.5, 3.5, 4.5, 5.5], { line: o?.overUnder, over: o?.over, under: o?.under }),
+    ladder("Tore Gesamt", both.map((g) => g.goalsFor + g.goalsAgainst), [1.5, 2.5, 3.5, 4.5, 5.5], { line: o?.overUnder, over: o?.over, under: o?.under }, { maxUnder: 4.5 }),
     yesNo("Beide Teams treffen", both.map((g) => g.goalsFor > 0 && g.goalsAgainst > 0)),
-    ladder("Tore 1. Halbzeit", both.map(ht), [0.5, 1.5, 2.5, 3.5]),
+    ladder("Tore 1. Halbzeit", both.map(ht), [0.5, 1.5, 2.5, 3.5], undefined, { maxUnder: 2.5 }),
     ladder("Tore 2. Halbzeit", both.map(sh), [0.5, 1.5, 2.5]),
     yesNo("Tor in beiden Halbzeiten", both.map((g) => { const h = ht(g); const s = sh(g); return h === null || s === null ? null : h >= 1 && s >= 1; })),
     { title: "Torreichste Halbzeit", columns: 3, options: [
@@ -91,8 +91,8 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
       { text: "Kein Tor", rate: rateOf(both.map((g) => (g.firstGoal == null ? null : g.firstGoal === "none"))) },
       { text: an, rate: rateOf(A.map((g) => (g.firstGoal == null ? null : g.firstGoal === "for"))) },
     ] },
-    ladder(`${m.home.team.name} Tore`, H.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5]),
-    ladder(`${m.away.team.name} Tore`, A.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5]),
+    ladder(`${m.home.team.name} Tore`, H.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5], undefined, { maxUnder: 2.5 }),
+    ladder(`${m.away.team.name} Tore`, A.map((g) => g.goalsFor), [0.5, 1.5, 2.5, 3.5], undefined, { maxUnder: 2.5 }),
     ladder(`${m.home.team.name} Tore 1. Halbzeit`, H.map((g) => g.htFor), [0.5, 1.5]),
     ladder(`${m.away.team.name} Tore 1. Halbzeit`, A.map((g) => g.htFor), [0.5, 1.5]),
     yesNo(`${m.home.team.name} gewinnt beide Halbzeiten`, H.map((g) => { const f = f2(g); const a = a2(g); return f === null || a === null || g.htFor === null || g.htAgainst === null ? null : g.htFor > g.htAgainst && f > a; })),
@@ -101,10 +101,10 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
     yesNo(`${m.away.team.name} zu Null`, A.map((g) => g.goalsAgainst === 0)),
     handicap(m.home.team.name, H),
     handicap(m.away.team.name, A),
-    ladder("Ecken Gesamt", both.map((g) => sum(g.cornersFor, g.cornersAgainst)), [7.5, 8.5, 9.5, 10.5, 11.5]),
-    ladder(`${m.home.team.name} Ecken`, H.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5]),
-    ladder(`${m.away.team.name} Ecken`, A.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5]),
-    ladder("Gelbe Karten Gesamt", both.map((g) => sum(g.yellowFor, g.yellowAgainst)), [2.5, 3.5, 4.5, 5.5]),
+    ladder("Ecken Gesamt", both.map((g) => sum(g.cornersFor, g.cornersAgainst)), [7.5, 8.5, 9.5, 10.5, 11.5], undefined, { maxUnder: 10.5 }),
+    ladder(`${m.home.team.name} Ecken`, H.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5], undefined, { maxUnder: 5.5 }),
+    ladder(`${m.away.team.name} Ecken`, A.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5], undefined, { maxUnder: 5.5 }),
+    ladder("Gelbe Karten Gesamt", both.map((g) => sum(g.yellowFor, g.yellowAgainst)), [2.5, 3.5, 4.5, 5.5], undefined, { maxUnder: 4.5 }),
   ];
   return groups.filter((g) => g.options.some((x) => x.rate));
 }

@@ -35,15 +35,36 @@ export function rateOf(values: (boolean | null)[]): Rate | null {
 }
 
 /** Über/Unter-Leiter für mehrere Linien */
-export function ladder(title: string, values: (number | null)[], lines: number[], odds?: { line?: number; over?: number; under?: number }): BoardGroup {
+/** Unter dieser Quote lohnt sich ein Tipp nicht – solche Auswahlen werden nicht angezeigt */
+export const MIN_ODDS = 1.1;
+
+/**
+ * Über/Unter-Leiter für mehrere Linien.
+ * maxUnder/minOver lassen Auswahlen weg, die beim Buchmacher meist unter 1,10 stehen
+ * (z. B. „Unter 5,5 Tore“ oder „1. Halbzeit Unter 3,5“).
+ */
+export function ladder(
+  title: string,
+  values: (number | null)[],
+  lines: number[],
+  odds?: { line?: number; over?: number; under?: number },
+  limits?: { maxUnder?: number; minOver?: number },
+): BoardGroup {
   return {
     title,
     options: lines.flatMap((line) => [
-      { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined },
-      { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined },
+      ...(limits?.minOver !== undefined && line < limits.minOver ? [] : [
+        { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined },
+      ]),
+      ...(limits?.maxUnder !== undefined && line > limits.maxUnder ? [] : [
+        { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined },
+      ]),
     ]),
   };
 }
+
+/** Auswahlen mit bekannter Quote unter 1,10 entfernen */
+const worthIt = (o: BoardOption) => !(o.odds && o.odds < MIN_ODDS);
 
 export function yesNo(title: string, values: (boolean | null)[]): BoardGroup {
   return {
@@ -72,7 +93,7 @@ export function legFor(meta: MatchMeta, group: BoardGroup, option: BoardOption):
 
 /** Alle Auswahlen als Liste (für Tipp-Kandidaten) */
 export function flattenBoard(meta: MatchMeta, groups: BoardGroup[]) {
-  return groups.flatMap((g) => g.options.filter((o) => o.rate).map((o) => ({ group: g, option: o, p: pctOf(o.rate) as number, leg: legFor(meta, g, o) })));
+  return groups.flatMap((g) => g.options.filter((o) => o.rate && worthIt(o)).map((o) => ({ group: g, option: o, p: pctOf(o.rate) as number, leg: legFor(meta, g, o) })));
 }
 
 function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: BoardGroup; defaultOpen: boolean }) {
@@ -88,7 +109,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
       </button>
       {open && (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 6, padding: "0 10px 10px" }}>
-          {group.options.map((o) => {
+          {group.options.filter(worthIt).map((o) => {
             const p = pctOf(o.rate);
             const leg = legFor(meta, group, o);
             const added = slip.has(leg.id);
