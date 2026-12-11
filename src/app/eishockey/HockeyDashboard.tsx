@@ -71,8 +71,8 @@ function FormChips({ form }: { form: TeamForm }) {
     <span style={{ display: "inline-flex", gap: 3 }} aria-label="Form der letzten 5 Spiele">
       {form.games.slice(0, 5).map((m) => {
         const r = m.goalsFor > m.goalsAgainst ? "S" : "N";
-        const bg = r === "S" ? "#17402a" : r === "U" ? "#3d3418" : "#47191a";
-        const fg = r === "S" ? C.win : r === "U" ? C.draw : C.loss;
+        const bg = r === "S" ? "#17402a" : "#47191a";
+        const fg = r === "S" ? C.win : C.loss;
         return <span key={m.eventId} title={`${m.opponent} ${m.goalsFor}:${m.goalsAgainst}${m.decidedIn ? " " + m.decidedIn : ""}`} style={{ width: 20, height: 20, borderRadius: 5, background: bg, color: fg, fontSize: 11, fontWeight: 800, display: "grid", placeItems: "center" }}>{r}</span>;
       })}
     </span>
