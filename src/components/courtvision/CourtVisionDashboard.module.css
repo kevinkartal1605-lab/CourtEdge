@@ -1803,3 +1803,10 @@
   .sidebar::after { display: none; }
   .nav { padding-bottom: 4px; }
 }
+
+/* Handy: Die Scrollleiste der Menü-Reiter lag als dunkler Balken über dem
+   unteren Rand der Knöpfe (Dashboard, Live …) – ausblenden, Wischen geht weiter. */
+@media (max-width: 800px) {
+  .dashboard .nav { scrollbar-width: none; -ms-overflow-style: none; padding-bottom: 6px; }
+  .dashboard .nav::-webkit-scrollbar { display: none; height: 0; }
+}
