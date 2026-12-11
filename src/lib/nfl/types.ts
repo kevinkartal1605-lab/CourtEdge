@@ -1,0 +1,61 @@
+export type NflTeamRef = { id: string; name: string; abbreviation: string; logo?: string };
+
+/** Ein abgeschlossenes Spiel aus Sicht eines Teams (Punkte inkl. Overtime) */
+export type NflTeamGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  home: boolean;
+  pointsFor: number;
+  pointsAgainst: number;
+  /** Punkte 1. Halbzeit (Viertel 1+2), null wenn Viertel fehlen */
+  h1For: number | null;
+  h1Against: number | null;
+  q1For: number | null;
+  q1Against: number | null;
+  overtime: boolean;
+};
+
+export type NflMarketKey =
+  | "win" | "winBy4" | "notLoseBy4" | "teamOver205" | "teamOver245" | "leadAtHalf" | "h1TeamOver105"
+  | "over405" | "over445" | "over475" | "h1Over215" | "q1Over95";
+
+export type NflRate = { hits: number; games: number };
+
+export type NflTeamForm = {
+  team: NflTeamRef;
+  record?: string;
+  games: NflTeamGame[];
+  rates: Record<NflMarketKey, NflRate>;
+  avgFor: number | null;
+  avgAgainst: number | null;
+  avgH1For: number | null;
+};
+
+export type NflOdds = {
+  provider?: string;
+  home?: number;
+  away?: number;
+  /** Spread aus Sicht des Heimteams, z. B. -3.5 */
+  spreadHome?: number;
+  spreadHomeOdds?: number;
+  spreadAwayOdds?: number;
+  overUnder?: number;
+  over?: number;
+  under?: number;
+};
+
+export type NflUpcomingGame = {
+  eventId: string;
+  date: string;
+  week?: string;
+  home: NflTeamForm;
+  away: NflTeamForm;
+  odds?: NflOdds;
+};
+
+export type NflSnapshot = {
+  generatedAt: string;
+  games: NflUpcomingGame[];
+  notes: string[];
+};
