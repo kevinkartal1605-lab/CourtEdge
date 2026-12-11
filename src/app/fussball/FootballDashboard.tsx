@@ -56,7 +56,7 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
       { text: "X2", rate: rateOf(A.map((g) => res(g) !== "L")) },
       { text: "12", rate: rateOf(both.map((g) => res(g) !== "D")) },
     ] },
-    ladder("Tore Gesamt", both.map((g) => g.goalsFor + g.goalsAgainst), [0.5, 1.5, 2.5, 3.5, 4.5, 5.5], { line: o?.overUnder, over: o?.over, under: o?.under }),
+    ladder("Tore Gesamt", both.map((g) => g.goalsFor + g.goalsAgainst), [1.5, 2.5, 3.5, 4.5, 5.5], { line: o?.overUnder, over: o?.over, under: o?.under }),
     yesNo("Beide Teams treffen", both.map((g) => g.goalsFor > 0 && g.goalsAgainst > 0)),
     ladder("Tore 1. Halbzeit", both.map(ht), [0.5, 1.5, 2.5, 3.5]),
     ladder("Tore 2. Halbzeit", both.map(sh), [0.5, 1.5, 2.5]),
