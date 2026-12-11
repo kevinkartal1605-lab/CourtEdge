@@ -100,6 +100,13 @@ function Navigation({
         </svg>
         <span>Eishockey</span>
       </a>
+      <a href="/nfl" className={styles.navButton} style={{ textDecoration: "none" }}>
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-35 12 12)" />
+          <path d="M9 15l6-6M10.5 10.5l1 1M12.5 8.5l1 1M8.5 12.5l1 1" />
+        </svg>
+        <span>NFL</span>
+      </a>
     </nav>
   );
 }

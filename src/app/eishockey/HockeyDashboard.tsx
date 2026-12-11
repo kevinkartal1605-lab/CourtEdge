@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
 import type { NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
 
 const C = {
@@ -244,7 +245,7 @@ export default function HockeyDashboard() {
 
   return (
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "Arial, Helvetica, sans-serif" }}>
-      <div style={{ maxWidth: 760, margin: "0 auto", padding: "16px 12px 40px", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ maxWidth: 760, margin: "0 auto", padding: "16px 12px 96px", display: "flex", flexDirection: "column", gap: 14 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <div>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: C.gold }}>COURTEDGE · EISHOCKEY</div>
@@ -254,6 +255,7 @@ export default function HockeyDashboard() {
           <nav style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             <a href="/" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>← NBA</a>
             <a href="/fussball" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>Fußball →</a>
+            <a href="/nfl" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>NFL →</a>
           </nav>
         </header>
 
@@ -298,6 +300,16 @@ export default function HockeyDashboard() {
                       <div style={{ fontSize: 20, fontWeight: 900, color: rateColor(c.p) }}>{c.p} %</div>
                       <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · Quote ${fmtOdds(c.odds)}` : ""}</div>
                     </div>
+                    <AddToSlip leg={{
+                      id: `Eishockey:${c.match.eventId}:${c.label}:${c.team ?? ""}`,
+                      sport: "Eishockey",
+                      eventId: c.match.eventId,
+                      date: c.match.date,
+                      matchLabel: `${c.match.away.team.name} @ ${c.match.home.team.name}`,
+                      label: `${c.team ? `${c.team}: ` : ""}${c.label}`,
+                      rate: c.p,
+                      odds: c.odds,
+                    }} />
                   </div>
                 ))}
               </section>
@@ -307,6 +319,7 @@ export default function HockeyDashboard() {
           </>
         )}
       </div>
+      <SportSlip />
     </main>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
 import type { FootballSnapshot, MarketKey, Rate, TeamForm, UpcomingMatch } from "@/lib/football/types";
 
 const C = {
@@ -251,7 +252,7 @@ export default function FootballDashboard() {
 
   return (
     <main style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "Arial, Helvetica, sans-serif" }}>
-      <div style={{ maxWidth: 760, margin: "0 auto", padding: "16px 12px 40px", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ maxWidth: 760, margin: "0 auto", padding: "16px 12px 96px", display: "flex", flexDirection: "column", gap: 14 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <div>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: C.gold }}>COURTEDGE · FUSSBALL</div>
@@ -261,6 +262,7 @@ export default function FootballDashboard() {
           <nav style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             <a href="/" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>← NBA</a>
             <a href="/eishockey" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>Eishockey →</a>
+            <a href="/nfl" style={{ color: C.gold, fontSize: 13, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>NFL →</a>
           </nav>
         </header>
 
@@ -312,6 +314,16 @@ export default function FootballDashboard() {
                       <div style={{ fontSize: 20, fontWeight: 900, color: rateColor(c.p) }}>{c.p} %</div>
                       <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · Quote ${fmtOdds(c.odds)}` : ""}</div>
                     </div>
+                    <AddToSlip leg={{
+                      id: `Fußball:${c.match.eventId}:${c.label}:${c.team ?? ""}`,
+                      sport: "Fußball",
+                      eventId: c.match.eventId,
+                      date: c.match.date,
+                      matchLabel: `${c.match.home.team.name} – ${c.match.away.team.name}`,
+                      label: `${c.team ? `${c.team}: ` : ""}${c.label}`,
+                      rate: c.p,
+                      odds: c.odds,
+                    }} />
                   </div>
                 ))}
               </section>
@@ -321,6 +333,7 @@ export default function FootballDashboard() {
           </>
         )}
       </div>
+      <SportSlip />
     </main>
   );
 }
