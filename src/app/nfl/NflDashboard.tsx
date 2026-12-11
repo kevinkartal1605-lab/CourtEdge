@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
 import SportShell from "@/components/sport/SportShell";
@@ -396,9 +397,9 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
   );
 }
 
-function TeamsList({ data, teamId, setTeamId, onOpenPlayer }: { data: NflSnapshot; teamId: string | null; setTeamId: (id: string | null) => void; onOpenPlayer: (id: string) => void }) {
+function TeamsList({ data, teamId, setTeamId, onBack, onOpenPlayer }: { data: NflSnapshot; teamId: string | null; setTeamId: (id: string | null) => void; onBack: () => void; onOpenPlayer: (id: string) => void }) {
   const selected = teamId ? teamFormOf(data, teamId) : null;
-  if (selected) return <TeamProfile data={data} team={selected} onBack={() => setTeamId(null)} onOpenPlayer={onOpenPlayer} />;
+  if (selected) return <TeamProfile data={data} team={selected} onBack={onBack} onOpenPlayer={onOpenPlayer} />;
   const standings = data.standings ?? [];
   const rows = standings.length
     ? standings.map((st) => ({ team: st.team, rank: st.rank, record: `${st.wins}-${st.losses}${st.ties ? `-${st.ties}` : ""}`, diff: st.pointsFor - st.pointsAgainst, form: teamFormOf(data, st.team.id) }))
@@ -560,14 +561,14 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
   );
 }
 
-function PlayersList({ data, playerId, setPlayerId, onOpenTeam }: { data: NflSnapshot; playerId: string | null; setPlayerId: (id: string | null) => void; onOpenTeam: (id: string) => void }) {
+function PlayersList({ data, playerId, setPlayerId, onBack, onOpenTeam }: { data: NflSnapshot; playerId: string | null; setPlayerId: (id: string | null) => void; onBack: () => void; onOpenTeam: (id: string) => void }) {
   const players = data.players ?? [];
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
   const [pos, setPos] = useState("Alle");
   const [limit, setLimit] = useState(30);
   const selected = playerId ? players.find((p) => p.id === playerId) : undefined;
-  if (selected) return <PlayerProfile data={data} player={selected} onBack={() => setPlayerId(null)} onOpenTeam={onOpenTeam} />;
+  if (selected) return <PlayerProfile data={data} player={selected} onBack={onBack} onOpenTeam={onOpenTeam} />;
   if (!players.length) return <LeadersList data={data} />;
   const teams = Array.from(new Map(players.map((p) => [p.teamId, teamFormOf(data, p.teamId)?.team ?? { id: p.teamId, name: p.teamAbbreviation }])).values())
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -642,6 +643,9 @@ export default function NflDashboard() {
   const [view, setView] = useState<View>("overview");
   const [teamId, setTeamId] = useState<string | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
+  useBackNavigation("nfl-view", view, setView, "overview");
+  const backToTeams = useBackNavigation("nfl-team", teamId, setTeamId, null);
+  const backToPlayers = useBackNavigation("nfl-player", playerId, setPlayerId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
   const slip = useSportSlip();
 
@@ -658,7 +662,7 @@ export default function NflDashboard() {
 
   const openPlayer = (id: string) => { setPlayerId(id); setView("players"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const projections = useMemo(() => Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p])), [data]);
-  const go = (v: View) => { setView(v); if (v !== "statistics") setTeamId(null); if (v !== "players") setPlayerId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const go = (v: View) => { setView(v); if (v === "statistics" && v !== view) setTeamId(null); if (v === "players" && v !== view) setPlayerId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const soon = useMemo(() => (data?.games ?? []).filter((m) => new Date(m.date).getTime() < Date.now() + 24 * 3600000), [data]);
   const logos = useMemo(() => {
@@ -713,8 +717,8 @@ export default function NflDashboard() {
           {view === "live" && <SportLive sport="nfl" onEvents={(events) => setLive(toLiveMap(events))} />}
           {view === "matchups" && <GamesList data={data} />}
           {view === "combined" && <TipsList data={data} />}
-          {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onOpenPlayer={openPlayer} />}
-          {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onOpenTeam={openTeam} />}
+          {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} onOpenPlayer={openPlayer} />}
+          {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onBack={backToPlayers} onOpenTeam={openTeam} />}
           {view === "slips" && <section style={box}><SlipContent /></section>}
           <div style={{ height: 80 }} />
         </>

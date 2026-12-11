@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
 import SportShell from "@/components/sport/SportShell";
@@ -565,10 +566,10 @@ function TeamProfile({ data, teamId, onBack, openTeam }: { data: FootballSnapsho
   );
 }
 
-function TeamsView({ data, league, setLeague, teamId, setTeamId }: { data: FootballSnapshot; league: string; setLeague: (s: string) => void; teamId: string | null; setTeamId: (id: string | null) => void }) {
+function TeamsView({ data, league, setLeague, teamId, setTeamId, onBack }: { data: FootballSnapshot; league: string; setLeague: (s: string) => void; teamId: string | null; setTeamId: (id: string | null) => void; onBack: () => void }) {
   const withTable = (data.leagueData ?? []).filter((l) => l.standings.length);
   const current = withTable.find((l) => l.league.slug === league) ?? withTable[0];
-  if (teamId) return <TeamProfile data={data} teamId={teamId} onBack={() => setTeamId(null)} openTeam={setTeamId} />;
+  if (teamId) return <TeamProfile data={data} teamId={teamId} onBack={onBack} openTeam={setTeamId} />;
   if (!current) return <p style={{ color: C.muted }}>Noch keine Tabellen vorhanden.</p>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -743,11 +744,12 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(null);
+  const backToPlayers = useBackNavigation("fb-player", playerId, setPlayerId, null);
   const players = useMemo(() => collectPlayers(data), [data]);
   const logs = useMemo(() => new Map((data.players ?? []).map((p) => [p.id, p])), [data]);
   const current: LeagueData | undefined = leagues.find((l) => l.league.slug === league) ?? leagues[0];
   const selected = playerId ? players.get(playerId) : undefined;
-  if (selected) return <PlayerProfile data={data} player={selected} onBack={() => setPlayerId(null)} openTeam={openTeam} />;
+  if (selected) return <PlayerProfile data={data} player={selected} onBack={backToPlayers} openTeam={openTeam} />;
   if (!current) return <p style={{ color: C.muted }}>Noch keine Spieler vorhanden.</p>;
   const logoOf = (teamId: string) => data.teams?.[teamId]?.team.logo;
   const q = search.trim().toLowerCase();
@@ -817,6 +819,8 @@ export default function FootballDashboard() {
   const [view, setView] = useState<View>("overview");
   const [teamsLeague, setTeamsLeague] = useState("ger.1");
   const [teamId, setTeamId] = useState<string | null>(null);
+  useBackNavigation("fb-view", view, setView, "overview");
+  const backToTeams = useBackNavigation("fb-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
   const slip = useSportSlip();
 
@@ -832,7 +836,7 @@ export default function FootballDashboard() {
     fetch("/api/sport-live?sport=soccer", { cache: "no-store" }).then((r) => r.json()).then((json) => setLive(toLiveMap(json.events ?? []))).catch(() => undefined);
   }, []);
 
-  const go = (v: View) => { setView(v); if (v !== "statistics") setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const go = (v: View) => { setView(v); if (v === "statistics" && v !== view) setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   const soon = useMemo(() => (data?.matches ?? []).filter((m) => new Date(m.date).getTime() < Date.now() + 24 * 3600000), [data]);
@@ -898,7 +902,7 @@ export default function FootballDashboard() {
           {view === "live" && <SportLive sport="soccer" onEvents={(events) => setLive(toLiveMap(events))} />}
           {view === "matchups" && <GamesView data={data} />}
           {view === "combined" && <TipsView data={data} />}
-          {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} />}
+          {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} />}
           {view === "slips" && <section style={card}><SlipContent /></section>}
           <div style={{ height: 80 }} />

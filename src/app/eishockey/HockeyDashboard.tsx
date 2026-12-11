@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
 import SportShell from "@/components/sport/SportShell";
@@ -358,8 +359,8 @@ function TeamProfile({ data, teamId, onBack }: { data: NhlSnapshot; teamId: stri
   );
 }
 
-function TeamsList({ data, teamId, setTeamId }: { data: NhlSnapshot; teamId: string | null; setTeamId: (id: string | null) => void }) {
-  if (teamId) return <TeamProfile data={data} teamId={teamId} onBack={() => setTeamId(null)} />;
+function TeamsList({ data, teamId, setTeamId, onBack }: { data: NhlSnapshot; teamId: string | null; setTeamId: (id: string | null) => void; onBack: () => void }) {
+  if (teamId) return <TeamProfile data={data} teamId={teamId} onBack={onBack} />;
   const rows = data.standings?.length ? data.standings : [];
   return (
     <section style={{ ...box, padding: 0, overflowX: "auto" }}>
@@ -506,8 +507,9 @@ function PlayersList({ data, onOpenTeam }: { data: NhlSnapshot; onOpenTeam: (id:
   const [team, setTeam] = useState("alle");
   const [limit, setLimit] = useState(40);
   const [playerId, setPlayerId] = useState<string | null>(null);
+  const backToPlayers = useBackNavigation("nhl-player", playerId, setPlayerId, null);
   const selected = players.find((p) => p.id === playerId);
-  if (selected) return <PlayerProfile data={data} player={selected} onBack={() => setPlayerId(null)} onOpenTeam={onOpenTeam} />;
+  if (selected) return <PlayerProfile data={data} player={selected} onBack={backToPlayers} onOpenTeam={onOpenTeam} />;
   const teams = (data.standings ?? []).map((s) => s.team).sort((a, b) => a.name.localeCompare(b.name));
   const logoOf = (id: string) => teams.find((t) => t.id === id)?.logo;
   const q = search.trim().toLowerCase();
@@ -561,6 +563,8 @@ export default function HockeyDashboard() {
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("overview");
   const [teamId, setTeamId] = useState<string | null>(null);
+  useBackNavigation("nhl-view", view, setView, "overview");
+  const backToTeams = useBackNavigation("nhl-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
   const slip = useSportSlip();
 
@@ -575,7 +579,7 @@ export default function HockeyDashboard() {
     fetch("/api/sport-live?sport=nhl", { cache: "no-store" }).then((r) => r.json()).then((json) => setLive(toLiveMap(json.events ?? []))).catch(() => undefined);
   }, []);
 
-  const go = (v: View) => { setView(v); if (v !== "statistics") setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const go = (v: View) => { setView(v); if (v === "statistics" && v !== view) setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const soon = useMemo(() => (data?.games ?? []).filter((m) => new Date(m.date).getTime() < Date.now() + 24 * 3600000), [data]);
   const logos = useMemo(() => {
@@ -628,7 +632,7 @@ export default function HockeyDashboard() {
           {view === "live" && <SportLive sport="nhl" onEvents={(events) => setLive(toLiveMap(events))} />}
           {view === "matchups" && <GamesList data={data} />}
           {view === "combined" && <TipsList data={data} />}
-          {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} />}
+          {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} />}
           {view === "slips" && <section style={box}><SlipContent /></section>}
           <div style={{ height: 80 }} />
