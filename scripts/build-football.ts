@@ -1,0 +1,37 @@
+/**
+ * Baut das Fußball-Paket (GitHub Action "Fußball-Daten"):
+ * npx tsx --tsconfig scripts/tsconfig.json scripts/build-football.ts football.json
+ */
+import { writeFileSync } from "node:fs";
+import { buildFootballSnapshot } from "../src/lib/football/build";
+
+async function main() {
+  const target = process.argv[2] ?? "football.json";
+  const started = Date.now();
+  const snapshot = await buildFootballSnapshot();
+  const { requests, ...data } = snapshot;
+  const json = JSON.stringify(data);
+  writeFileSync(target, json);
+  const withHistory = data.matches.filter((m) => m.home.matches.length >= 5 && m.away.matches.length >= 5).length;
+  const withHt = data.matches.filter((m) => m.home.rates.halfOver05.games > 0).length;
+  const withCorners = data.matches.filter((m) => m.home.avgCornersFor !== null).length;
+  console.log(`Fußball-Paket fertig in ${Math.round((Date.now() - started) / 1000)} s, ${requests} Abfragen`);
+  console.log(`${data.matches.length} anstehende Spiele, davon ${withHistory} mit ≥5 Formspielen je Team, ${withHt} mit Halbzeitdaten, ${withCorners} mit Ecken`);
+  console.log(`Größe: ${(json.length / 1024).toFixed(0)} KB`);
+  for (const n of data.notes) console.log(`Hinweis: ${n}`);
+  const sample = data.matches[0];
+  if (sample) {
+    console.log(`Beispiel: ${sample.league.name} ${sample.home.team.name} – ${sample.away.team.name} (${sample.date})`);
+    console.log(`  Heim letzte: ${sample.home.matches.slice(0, 5).map((m) => `${m.goalsFor}:${m.goalsAgainst} HZ ${m.htFor ?? "?"}:${m.htAgainst ?? "?"} E ${m.cornersFor ?? "?"}`).join(" | ")}`);
+    console.log(`  Quoten: ${JSON.stringify(sample.odds ?? null)}`);
+  }
+  if (data.matches.length === 0) {
+    console.error("Keine anstehenden Spiele gefunden – Paket wird nicht hochgeladen.");
+    process.exit(1);
+  }
+}
+
+main().catch((error) => {
+  console.error("Fußball-Paket fehlgeschlagen:", error);
+  process.exit(1);
+});

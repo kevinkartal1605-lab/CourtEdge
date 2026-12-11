@@ -1,0 +1,271 @@
+/**
+ * Baut das Fußball-Paket aus den kostenlosen ESPN-Daten.
+ * Läuft in der GitHub Action "Fußball-Daten" (nicht auf Cloudflare: viel zu viele Abfragen).
+ */
+import type {
+  FootballLeague, FootballSnapshot, MarketKey, MatchOdds, Rate, TeamForm, TeamMatch, TeamRef, UpcomingMatch,
+} from "./types";
+
+export const LEAGUES: FootballLeague[] = [
+  { slug: "ger.1", name: "Bundesliga", country: "Deutschland" },
+  { slug: "ger.2", name: "2. Bundesliga", country: "Deutschland" },
+  { slug: "ger.dfb_pokal", name: "DFB-Pokal", country: "Deutschland" },
+  { slug: "eng.1", name: "Premier League", country: "England" },
+  { slug: "eng.2", name: "Championship", country: "England" },
+  { slug: "esp.1", name: "LaLiga", country: "Spanien" },
+  { slug: "ita.1", name: "Serie A", country: "Italien" },
+  { slug: "fra.1", name: "Ligue 1", country: "Frankreich" },
+  { slug: "ned.1", name: "Eredivisie", country: "Niederlande" },
+  { slug: "por.1", name: "Primeira Liga", country: "Portugal" },
+  { slug: "tur.1", name: "Süper Lig", country: "Türkei" },
+  { slug: "aut.1", name: "Bundesliga AT", country: "Österreich" },
+  { slug: "bel.1", name: "Pro League", country: "Belgien" },
+  { slug: "sco.1", name: "Premiership", country: "Schottland" },
+  { slug: "uefa.champions", name: "Champions League", country: "Europa" },
+  { slug: "uefa.europa", name: "Europa League", country: "Europa" },
+  { slug: "uefa.europa.conf", name: "Conference League", country: "Europa" },
+];
+
+const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const FORM_GAMES = 10;
+const DAYS_BACK = 150;
+const DAYS_AHEAD = 7;
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400000);
+
+let requestCount = 0;
+async function getJson(url: string): Promise<any | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    requestCount++;
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; CourtEdge/1.0)" } });
+      if (res.ok) return await res.json();
+      if (res.status === 404 || res.status === 400) return null;
+    } catch { /* nochmal */ }
+    await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+  }
+  return null;
+}
+
+/** Kleine Warteschlange, damit nicht hunderte Abfragen gleichzeitig laufen */
+async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
+
+/** Alle Spiele einer Liga im Zeitraum, wochenweise abgefragt (Rückfall: tageweise). */
+async function leagueEvents(slug: string, from: Date, to: Date): Promise<any[]> {
+  const ranges: [Date, Date][] = [];
+  for (let start = from; start <= to; start = addDays(start, 7)) {
+    const end = addDays(start, 6) > to ? to : addDays(start, 6);
+    ranges.push([start, end]);
+  }
+  const chunks = await pool(ranges, 4, async ([a, b]) => {
+    const data = await getJson(`${BASE}/${slug}/scoreboard?dates=${ymd(a)}-${ymd(b)}&limit=200`);
+    if (data && Array.isArray(data.events)) return data.events as any[];
+    // Wochenabfrage klappt nicht: Tag für Tag
+    const days: Date[] = [];
+    for (let d = a; d <= b; d = addDays(d, 1)) days.push(d);
+    const perDay = await pool(days, 3, (d) => getJson(`${BASE}/${slug}/scoreboard?dates=${ymd(d)}`));
+    return perDay.flatMap((x) => (Array.isArray(x?.events) ? x.events : []));
+  });
+  const seen = new Set<string>();
+  return chunks.flat().filter((e) => e?.id && !seen.has(String(e.id)) && seen.add(String(e.id)));
+}
+
+const statValue = (competitor: any, name: string): number | null => {
+  const s = (competitor?.statistics ?? []).find((x: any) => x?.name === name);
+  const n = Number(s?.displayValue ?? s?.value);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Minute aus "19'" oder "45'+2'" – nur die Grundminute zählt für die Halbzeit */
+const baseMinute = (detail: any): number | null => {
+  const text = String(detail?.clock?.displayValue ?? "");
+  const m = text.match(/^(\d+)/);
+  if (m) return Number(m[1]);
+  const secs = Number(detail?.clock?.value);
+  return Number.isFinite(secs) ? Math.floor(secs / 60) : null;
+};
+
+function teamRef(c: any): TeamRef {
+  return {
+    id: String(c?.team?.id ?? ""),
+    name: String(c?.team?.displayName ?? c?.team?.name ?? "?"),
+    abbreviation: String(c?.team?.abbreviation ?? ""),
+    logo: c?.team?.logo ?? c?.team?.logos?.[0]?.href,
+  };
+}
+
+function americanToDecimal(v: unknown): number | undefined {
+  const s = String(v ?? "").trim();
+  if (!s || s === "EVEN") return s === "EVEN" ? 2 : undefined;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n === 0) return undefined;
+  const dec = n > 0 ? 1 + n / 100 : 1 + 100 / Math.abs(n);
+  return Math.round(dec * 100) / 100;
+}
+
+function parseOdds(comp: any): MatchOdds | undefined {
+  const o = comp?.odds?.[0];
+  if (!o) return undefined;
+  const ml = o.moneyline ?? {};
+  const pick = (side: any) => side?.close?.odds ?? side?.current?.odds ?? side?.open?.odds;
+  const odds: MatchOdds = {
+    provider: o.provider?.name,
+    home: americanToDecimal(pick(ml.home)),
+    away: americanToDecimal(pick(ml.away)),
+    draw: americanToDecimal(pick(ml.draw) ?? o.drawOdds?.moneyLine),
+    overUnder: Number.isFinite(Number(o.overUnder)) ? Number(o.overUnder) : undefined,
+    over: americanToDecimal(pick(o.total?.over)),
+    under: americanToDecimal(pick(o.total?.under)),
+  };
+  return Object.values(odds).some((v) => v !== undefined) ? odds : undefined;
+}
+
+/** Ein abgeschlossenes Spiel in zwei Team-Sichten zerlegen */
+function teamMatches(event: any, leagueName: string): [string, TeamMatch][] {
+  const comp = event?.competitions?.[0];
+  const cs = comp?.competitors ?? [];
+  if (cs.length !== 2) return [];
+  const details: any[] = Array.isArray(comp?.details) ? comp.details : [];
+  const goalsTotal = cs.reduce((s: number, c: any) => s + (Number(c?.score) || 0), 0);
+  const goalDetails = details.filter((d) => d?.scoringPlay);
+  // Halbzeitstand nur, wenn die Tor-Einträge vollständig sind
+  const htKnown = goalDetails.length === goalsTotal;
+  const statsKnown = cs.some((c: any) => (statValue(c, "wonCorners") ?? 0) > 0 || (statValue(c, "totalShots") ?? 0) > 0);
+  const cardsKnown = details.length > 0 || goalsTotal === 0;
+
+  return cs.map((c: any): [string, TeamMatch] => {
+    const other = cs.find((x: any) => x !== c);
+    const id = String(c?.team?.id ?? "");
+    const firstHalf = (teamId: string) =>
+      goalDetails.filter((d) => String(d?.team?.id ?? "") === teamId && (baseMinute(d) ?? 99) <= 45).length;
+    const cards = (teamId: string, kind: "yellow" | "red") =>
+      details.filter((d) => String(d?.team?.id ?? "") === teamId && (kind === "yellow" ? d?.yellowCard : d?.redCard)).length;
+    return [id, {
+      eventId: String(event.id),
+      date: String(event.date ?? ""),
+      league: leagueName,
+      opponent: String(other?.team?.displayName ?? "?"),
+      home: c?.homeAway === "home",
+      goalsFor: Number(c?.score) || 0,
+      goalsAgainst: Number(other?.score) || 0,
+      htFor: htKnown ? firstHalf(id) : null,
+      htAgainst: htKnown ? firstHalf(String(other?.team?.id ?? "")) : null,
+      cornersFor: statsKnown ? statValue(c, "wonCorners") : null,
+      cornersAgainst: statsKnown ? statValue(other, "wonCorners") : null,
+      yellowFor: cardsKnown ? cards(id, "yellow") : null,
+      redFor: cardsKnown ? cards(id, "red") : null,
+    }];
+  });
+}
+
+const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null);
+
+function rate(matches: TeamMatch[], test: (m: TeamMatch) => boolean | null): Rate {
+  const usable = matches.map(test).filter((x): x is boolean => x !== null);
+  return { hits: usable.filter(Boolean).length, games: usable.length };
+}
+
+function buildForm(team: TeamRef, all: TeamMatch[]): TeamForm {
+  const matches = all.slice(0, FORM_GAMES);
+  const rates: Record<MarketKey, Rate> = {
+    scored05: rate(matches, (m) => m.goalsFor >= 1),
+    scored15: rate(matches, (m) => m.goalsFor >= 2),
+    over15: rate(matches, (m) => m.goalsFor + m.goalsAgainst >= 2),
+    over25: rate(matches, (m) => m.goalsFor + m.goalsAgainst >= 3),
+    btts: rate(matches, (m) => m.goalsFor >= 1 && m.goalsAgainst >= 1),
+    halfOver05: rate(matches, (m) => (m.htFor === null || m.htAgainst === null ? null : m.htFor + m.htAgainst >= 1)),
+    winOrDraw: rate(matches, (m) => m.goalsFor >= m.goalsAgainst),
+    win: rate(matches, (m) => m.goalsFor > m.goalsAgainst),
+    notLose2: rate(matches, (m) => m.goalsAgainst - m.goalsFor < 2),
+  };
+  return {
+    team,
+    matches,
+    rates,
+    avgGoalsFor: avg(matches.map((m) => m.goalsFor)),
+    avgGoalsAgainst: avg(matches.map((m) => m.goalsAgainst)),
+    avgCornersFor: avg(matches.map((m) => m.cornersFor).filter((x): x is number => x !== null)),
+    avgYellow: avg(matches.map((m) => m.yellowFor).filter((x): x is number => x !== null)),
+  };
+}
+
+export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requests: number }> {
+  requestCount = 0;
+  const today = new Date();
+  const from = addDays(today, -DAYS_BACK);
+  const to = addDays(today, DAYS_AHEAD);
+
+  const perLeague = await pool(LEAGUES, 3, async (league) => ({ league, events: await leagueEvents(league.slug, from, to) }));
+
+  // Formdaten über alle Wettbewerbe hinweg sammeln (Team-IDs sind bei ESPN ligaübergreifend gleich)
+  const history = new Map<string, TeamMatch[]>();
+  const upcoming: { league: FootballLeague; event: any }[] = [];
+  const notes: string[] = [];
+  const now = Date.now();
+
+  for (const { league, events } of perLeague) {
+    let completed = 0;
+    let withCorners = 0;
+    for (const event of events) {
+      const state = event?.status?.type?.state ?? event?.competitions?.[0]?.status?.type?.state;
+      if (event?.status?.type?.completed) {
+        completed++;
+        for (const [teamId, m] of teamMatches(event, league.name)) {
+          if (!teamId) continue;
+          if (m.cornersFor !== null) withCorners += 0.5;
+          const list = history.get(teamId) ?? [];
+          list.push(m);
+          history.set(teamId, list);
+        }
+      } else if (state === "pre" && new Date(event.date).getTime() > now - 3 * 3600000) {
+        upcoming.push({ league, event });
+      }
+    }
+    if (completed > 0 && withCorners / completed < 0.5) notes.push(`${league.name}: keine Ecken-Statistik`);
+    if (events.length === 0) notes.push(`${league.name}: keine Spiele im Zeitraum`);
+  }
+
+  for (const list of history.values()) {
+    const seen = new Set<string>();
+    list.sort((a, b) => b.date.localeCompare(a.date));
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (seen.has(list[i].eventId)) list.splice(i, 1);
+      else seen.add(list[i].eventId);
+    }
+  }
+
+  const matches: UpcomingMatch[] = upcoming
+    .map(({ league, event }): UpcomingMatch | null => {
+      const comp = event?.competitions?.[0];
+      const cs = comp?.competitors ?? [];
+      const h = cs.find((c: any) => c?.homeAway === "home");
+      const a = cs.find((c: any) => c?.homeAway === "away");
+      if (!h || !a) return null;
+      const home = teamRef(h);
+      const away = teamRef(a);
+      return {
+        eventId: String(event.id),
+        date: String(event.date ?? ""),
+        league,
+        status: String(event?.status?.type?.shortDetail ?? ""),
+        home: buildForm(home, history.get(home.id) ?? []),
+        away: buildForm(away, history.get(away.id) ?? []),
+        odds: parseOdds(comp),
+      };
+    })
+    .filter((m): m is UpcomingMatch => m !== null)
+    .sort((x, y) => x.date.localeCompare(y.date));
+
+  return { generatedAt: new Date().toISOString(), leagues: LEAGUES, matches, notes, requests: requestCount };
+}
