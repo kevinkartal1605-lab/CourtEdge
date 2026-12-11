@@ -1,7 +1,7 @@
 /**
  * Baut das NFL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "NFL-Daten").
  */
-import type { NflLeader, NflMarketKey, NflOdds, NflRate, NflSnapshot, NflTeamForm, NflTeamGame, NflTeamRef, NflUpcomingGame } from "./types";
+import type { NflPlayer, NflPlayerGame, NflProjection, NflStanding, NflLeader, NflMarketKey, NflOdds, NflRate, NflSnapshot, NflTeamForm, NflTeamGame, NflTeamRef, NflUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
 const FORM_GAMES = 10;
@@ -174,6 +174,131 @@ function parseLeaders(events: any[]): NflLeader[] {
   return Array.from(out.values());
 }
 
+const COMMON = "https://site.api.espn.com/apis/common/v3/sports/football/nfl";
+const STANDINGS = "https://site.api.espn.com/apis/v2/sports/football/nfl/standings";
+const SKILL = new Set(["QB", "RB", "WR", "TE", "FB"]);
+
+function parseStandings(data: any): NflStanding[] {
+  const out: NflStanding[] = [];
+  const stat = (e: any, ...names: string[]) => {
+    for (const name of names) {
+      const s = (e?.stats ?? []).find((x: any) => x?.name === name);
+      const n = Number(s?.value ?? s?.displayValue);
+      if (Number.isFinite(n)) return n;
+    }
+    return 0;
+  };
+  const walk = (node: any, group?: string) => {
+    if (!node) return;
+    const name = node?.abbreviation ?? node?.name ?? group;
+    for (const e of node?.standings?.entries ?? []) {
+      out.push({
+        team: { id: String(e?.team?.id ?? ""), name: String(e?.team?.displayName ?? "?"), abbreviation: String(e?.team?.abbreviation ?? ""), logo: e?.team?.logos?.[0]?.href },
+        rank: 0, wins: stat(e, "wins"), losses: stat(e, "losses"), ties: stat(e, "ties"),
+        pointsFor: stat(e, "pointsFor"), pointsAgainst: stat(e, "pointsAgainst"), group: name,
+      });
+    }
+    for (const c of node?.children ?? []) walk(c, c?.abbreviation ?? c?.name);
+  };
+  walk(data);
+  const pctOf = (s: NflStanding) => (s.wins + s.ties / 2) / Math.max(1, s.wins + s.losses + s.ties);
+  const seen = new Set<string>();
+  return out.filter((s) => s.team.id && !seen.has(s.team.id) && seen.add(s.team.id))
+    .sort((a, b) => pctOf(b) - pctOf(a) || (b.pointsFor - b.pointsAgainst) - (a.pointsFor - a.pointsAgainst))
+    .map((s, i) => ({ ...s, rank: i + 1 }));
+}
+
+function parseGamelog(data: any): NflPlayerGame[] {
+  const names: string[] = Array.isArray(data?.names) ? data.names : [];
+  const idx = (n: string) => names.indexOf(n);
+  const cols = {
+    passYds: idx("passingYards"), passTd: idx("passingTouchdowns"), completions: idx("completions"), interceptions: idx("interceptions"),
+    rushYds: idx("rushingYards"), rushAtt: idx("rushingAttempts"), rushTd: idx("rushingTouchdowns"),
+    receptions: idx("receptions"), recYds: idx("receivingYards"), recTd: idx("receivingTouchdowns"), targets: idx("receivingTargets"),
+  };
+  const meta = data?.events ?? {};
+  const out: NflPlayerGame[] = [];
+  for (const st of data?.seasonTypes ?? []) {
+    const type = String(st?.displayName ?? st?.name ?? "").toLowerCase();
+    if (type.includes("pre") || type.includes("post")) continue;
+    for (const cat of st?.categories ?? []) {
+      for (const ev of cat?.events ?? []) {
+        const m = meta[String(ev?.eventId)];
+        if (!m) continue;
+        const v = (i: number) => { if (i < 0) return null; const n = Number(String(ev?.stats?.[i] ?? "").replace(/,/g, "")); return Number.isFinite(n) ? n : null; };
+        out.push({
+          eventId: String(ev.eventId),
+          date: String(m.gameDate ?? ""),
+          opponent: String(m?.opponent?.displayName ?? ""),
+          opponentAbbreviation: String(m?.opponent?.abbreviation ?? ""),
+          opponentLogo: m?.opponent?.logo,
+          home: String(m?.atVs ?? "") !== "@",
+          passYds: v(cols.passYds), passTd: v(cols.passTd), completions: v(cols.completions), interceptions: v(cols.interceptions),
+          rushYds: v(cols.rushYds), rushAtt: v(cols.rushAtt), rushTd: v(cols.rushTd),
+          receptions: v(cols.receptions), recYds: v(cols.recYds), recTd: v(cols.recTd), targets: v(cols.targets),
+        });
+      }
+    }
+  }
+  const seen = new Set<string>();
+  return out.filter((g) => (seen.has(g.eventId) ? false : (seen.add(g.eventId), true))).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+async function loadPlayers(teams: NflTeamRef[]): Promise<NflPlayer[]> {
+  const rosters = await pool(teams, 6, async (team) => ({ team, data: await getJson(`${BASE}/teams/${team.id}/roster`) }));
+  const athletes = rosters.flatMap(({ team, data }) =>
+    (data?.athletes ?? []).flatMap((group: any) =>
+      (group?.items ?? []).filter((a: any) => SKILL.has(String(a?.position?.abbreviation ?? ""))).map((a: any) => ({ team, a }))));
+  const players = await pool(athletes, 8, async ({ team, a }): Promise<NflPlayer | null> => {
+    const games = parseGamelog(await getJson(`${COMMON}/athletes/${a.id}/gamelog`));
+    if (!games.length) return null;
+    const sum = (f: (g: NflPlayerGame) => number | null) => games.reduce((x, g) => x + (f(g) ?? 0), 0);
+    const p: NflPlayer = {
+      id: String(a.id),
+      name: String(a.displayName ?? a.fullName ?? "?"),
+      teamId: team.id,
+      teamAbbreviation: team.abbreviation,
+      position: String(a?.position?.abbreviation ?? ""),
+      headshot: a?.headshot?.href,
+      gamesPlayed: games.length,
+      passYds: sum((g) => g.passYds), passTd: sum((g) => g.passTd),
+      rushYds: sum((g) => g.rushYds), rushTd: sum((g) => g.rushTd),
+      receptions: sum((g) => g.receptions), recYds: sum((g) => g.recYds), recTd: sum((g) => g.recTd),
+      games: games.slice(0, 20),
+    };
+    // Kaum eingesetzte Spieler weglassen
+    return p.passYds + p.rushYds + p.recYds >= 50 ? p : null;
+  });
+  return players.filter((p): p is NflPlayer => p !== null)
+    .sort((a, b) => (b.passYds + b.rushYds + b.recYds) - (a.passYds + a.rushYds + a.recYds));
+}
+
+/** Normalverteilung: P(X > 0) bei Mittel m und Streuung s */
+const pAbove = (m: number, s: number) => 0.5 * (1 + erf(m / (s * Math.SQRT2)));
+function erf(x: number) {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return x >= 0 ? y : -y;
+}
+
+function project(game: NflUpcomingGame, leagueAvg: number): NflProjection {
+  const att = (f: NflTeamForm) => f.avgFor ?? leagueAvg;
+  const def = (f: NflTeamForm) => f.avgAgainst ?? leagueAvg;
+  const homePoints = Math.max(6, (att(game.home) * def(game.away)) / leagueAvg + 1.2);
+  const awayPoints = Math.max(6, (att(game.away) * def(game.home)) / leagueAvg - 1.2);
+  const line = game.odds?.overUnder ?? 44.5;
+  const homeWin = pAbove(homePoints - awayPoints, 13.5);
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  return {
+    eventId: game.eventId,
+    homePoints: r1(homePoints), awayPoints: r1(awayPoints),
+    homeWin: r1(homeWin * 100), awayWin: r1((1 - homeWin) * 100),
+    total: r1(homePoints + awayPoints),
+    overLine: r1(pAbove(homePoints + awayPoints - line, 13) * 100),
+    line,
+  };
+}
+
 export async function buildNflSnapshot(): Promise<NflSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
@@ -226,5 +351,14 @@ export async function buildNflSnapshot(): Promise<NflSnapshot & { requests: numb
     };
   }).filter((g): g is NflUpcomingGame => g !== null).sort((x, y) => x.date.localeCompare(y.date));
 
-  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), games, notes, requests: requestCount };
+  const standings = parseStandings(await getJson(STANDINGS));
+  const teamList = standings.length ? standings.map((s) => s.team) : Array.from(new Map(games.flatMap((g) => [g.home.team, g.away.team]).map((t) => [t.id, t])).values());
+  const players = await loadPlayers(teamList);
+  const seasonGames: Record<string, NflTeamGame[]> = {};
+  for (const [id, list] of history) seasonGames[id] = list;
+  const allPts = Array.from(history.values()).flat().map((g) => g.pointsFor);
+  const leagueAvg = allPts.length ? allPts.reduce((a, b) => a + b, 0) / allPts.length : 22;
+  const projections = games.map((g) => project(g, leagueAvg));
+
+  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), players, standings, teamGames: seasonGames, projections, games, notes, requests: requestCount };
 }

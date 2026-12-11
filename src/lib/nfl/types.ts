@@ -58,6 +58,10 @@ export type NflUpcomingGame = {
 export type NflSnapshot = {
   generatedAt: string;
   leaders?: NflLeader[];
+  players?: NflPlayer[];
+  standings?: NflStanding[];
+  teamGames?: Record<string, NflTeamGame[]>;
+  projections?: NflProjection[];
   games: NflUpcomingGame[];
   notes: string[];
 };
@@ -73,4 +77,66 @@ export type NflLeader = {
   value: string;
   numeric: number;
   headshot?: string;
+};
+
+/** Ein Spiel aus dem Spielprotokoll eines Spielers (null = Wert gibt es für die Position nicht) */
+export type NflPlayerGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentAbbreviation: string;
+  opponentLogo?: string;
+  home: boolean;
+  passYds: number | null;
+  passTd: number | null;
+  completions: number | null;
+  interceptions: number | null;
+  rushYds: number | null;
+  rushAtt: number | null;
+  rushTd: number | null;
+  receptions: number | null;
+  recYds: number | null;
+  recTd: number | null;
+  targets: number | null;
+};
+
+export type NflPlayer = {
+  id: string;
+  name: string;
+  teamId: string;
+  teamAbbreviation: string;
+  position: string;
+  headshot?: string;
+  gamesPlayed: number;
+  passYds: number;
+  passTd: number;
+  rushYds: number;
+  rushTd: number;
+  receptions: number;
+  recYds: number;
+  recTd: number;
+  games: NflPlayerGame[];
+};
+
+export type NflStanding = {
+  team: NflTeamRef;
+  rank: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  pointsFor: number;
+  pointsAgainst: number;
+  group?: string;
+};
+
+export type NflProjection = {
+  eventId: string;
+  homePoints: number;
+  awayPoints: number;
+  homeWin: number;
+  awayWin: number;
+  total: number;
+  /** Wahrscheinlichkeit Über die Buchmacher-Linie (bzw. 44,5) */
+  overLine: number;
+  line: number;
 };

@@ -10,6 +10,11 @@ async function main() {
   const withQ = data.games.filter((g) => g.home.rates.q1Over95.games > 0).length;
   const withOdds = data.games.filter((g) => g.odds?.home || g.odds?.overUnder).length;
   console.log(`NFL-Paket fertig: ${data.games.length} anstehende Spiele (${withQ} mit Viertel-Daten, ${withOdds} mit Quoten), ${requests} Abfragen, ${(json.length / 1024).toFixed(0)} KB`);
+  console.log(`Spieler: ${data.players?.length ?? 0}, Tabelle: ${data.standings?.length ?? 0} Teams, Prognosen: ${data.projections?.length ?? 0}`);
+  const top = data.players?.[0];
+  if (top) console.log(`  Top: ${top.name} (${top.position}, ${top.teamAbbreviation}) ${top.gamesPlayed} Spiele, Pass ${top.passYds}, Lauf ${top.rushYds}, Fang ${top.recYds}`);
+  const wr = data.players?.find((p) => p.position === "WR");
+  if (wr) console.log(`  WR: ${wr.name} ${wr.receptions} Catches, ${wr.recYds} Yds, letzte: ${wr.games.slice(0, 3).map((g) => `${g.receptions}/${g.recYds}`).join(" ")}`);
   for (const n of data.notes) console.log(`Hinweis: ${n}`);
   const s = data.games[0];
   if (s) {
