@@ -263,7 +263,7 @@ const NAV = [
 const TITLES: Partial<Record<View, { title: string; text: string }>> = {
   live: { title: "Live", text: "Laufende Spiele und Ergebnisse von heute aus allen Ligen." },
   matchups: { title: "Begegnungen", text: "Alle Spiele der nächsten 7 Tage mit Formanalyse und allen Wettmärkten." },
-  players: { title: "Spieler", text: "Torschützen je Liga – antippen öffnet das Team." },
+  players: { title: "Spieler", text: "Spieler je Liga und Team – antippen öffnet das Spielerprofil." },
   statistics: { title: "Teams", text: "Liga wählen: Tabelle, Form und jedes Team mit eigenen Statistiken." },
   combined: { title: "Kombis", text: "Tipp-Kandidaten aus allen Märkten – mit + direkt in den Schein." },
   slips: { title: "Scheine", text: "Dein aktueller Schein, gespeicherte Scheine und Bilanz." },
@@ -741,6 +741,7 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
   const leagues = (data.leagueData ?? []).filter((l) => l.scorers.length);
   const [league, setLeague] = useState(leagues[0]?.league.slug ?? "");
   const [search, setSearch] = useState("");
+  const [team, setTeam] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(null);
   const players = useMemo(() => collectPlayers(data), [data]);
   const logs = useMemo(() => new Map((data.players ?? []).map((p) => [p.id, p])), [data]);
@@ -750,9 +751,14 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
   if (!current) return <p style={{ color: C.muted }}>Noch keine Spieler vorhanden.</p>;
   const logoOf = (teamId: string) => data.teams?.[teamId]?.team.logo;
   const q = search.trim().toLowerCase();
+  const teamOptions = current.standings.length
+    ? [...current.standings].map((st) => st.team).sort((a, b) => a.name.localeCompare(b.name, "de"))
+    : Array.from(new Map(current.scorers.map((x) => [x.teamId, { id: x.teamId, name: x.team }])).values()).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const list = q
     ? Array.from(players.values()).filter((p) => p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)).sort((a, b) => b.goals - a.goals).slice(0, 40)
-    : current.scorers;
+    : team
+      ? Array.from(players.values()).filter((p) => p.teamId === team).sort((a, b) => b.goals - a.goals)
+      : current.scorers;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -762,7 +768,17 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
         </div>
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Spieler oder Team suchen …" aria-label="Spieler suchen"
           style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 16, padding: "0 14px" }} />
-        {!q && <LeagueSelect leagues={leagues.map((l) => l.league)} value={current.league.slug} onChange={setLeague} />}
+        {!q && <LeagueSelect leagues={leagues.map((l) => l.league)} value={current.league.slug} onChange={(v) => { setLeague(v); setTeam(""); }} />}
+        {!q && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.muted }}>
+            Team
+            <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team auswählen"
+              style={{ flex: 1, minHeight: 44, borderRadius: 12, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontSize: 15, fontWeight: 700, padding: "0 10px" }}>
+              <option value="">Alle Teams</option>
+              {teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+        )}
       </section>
       {list.map((s) => {
         const log = logs.get(s.playerId);
