@@ -34,10 +34,9 @@ function OddsInput({ leg }: { leg: SlipLeg }) {
   );
 }
 
-/** Schwebender Schein-Knopf unten rechts mit Schein und gespeicherten Scheinen */
-export default function SportSlip() {
+/** Inhalt des Scheins (aktuell + gespeichert) – im Overlay und als eigener Reiter nutzbar */
+export function SlipContent() {
   const slip = useSportSlip();
-  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"aktuell" | "gespeichert">("aktuell");
   const [stakeRaw, setStakeRaw] = useState("10");
   const stake = parseNum(stakeRaw) ?? 0;
@@ -52,6 +51,91 @@ export default function SportSlip() {
     background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 800, fontSize: 13, cursor: "pointer",
   });
   const statusColor = (s: SlipStatus) => (s === "gewonnen" ? C.win : s === "verloren" ? C.loss : C.muted);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", gap: 6 }}>
+      <button type="button" style={chip(tab === "aktuell")} onClick={() => setTab("aktuell")}>Aktuell ({slip.legs.length})</button>
+      <button type="button" style={chip(tab === "gespeichert")} onClick={() => setTab("gespeichert")}>Gespeichert ({slip.saved.length})</button>
+    </div>
+
+    {tab === "aktuell" && (
+      slip.legs.length === 0 ? (
+        <p style={{ color: C.muted, margin: 0 }}>Noch keine Tipps. Tippe bei einem Tipp auf „+“.</p>
+      ) : (
+        <>
+          {slip.legs.map((leg) => (
+            <div key={leg.id} style={{ background: C.soft, borderRadius: 12, padding: 10, display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 11, color: C.muted }}>{leg.sport} · {new Date(leg.date).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })}</div>
+                <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{leg.matchLabel}</div>
+                <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{leg.label}{leg.rate !== undefined ? <span style={{ color: C.muted, fontWeight: 400 }}> · {leg.rate} %</span> : null}</div>
+              </div>
+              <OddsInput leg={leg} />
+              <button type="button" onClick={() => slip.remove(leg.id)} aria-label="Tipp entfernen"
+                style={{ width: 40, height: 40, borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, fontSize: 18, cursor: "pointer" }}>×</button>
+            </div>
+          ))}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 14 }}>Gesamtquote <b style={{ color: C.gold, fontSize: 18 }}>{fmt(total)}</b></span>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, marginLeft: "auto" }}>
+              Einsatz
+              <input inputMode="decimal" value={stakeRaw} onChange={(e) => setStakeRaw(e.target.value)}
+                style={{ width: 70, minHeight: 40, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 15, fontWeight: 700, textAlign: "center" }} />
+              €
+            </label>
+          </div>
+          <div style={{ fontSize: 13, color: C.muted }}>Möglicher Gewinn: <b style={{ color: C.win }}>{total ? euro(stake * total) : "Quoten eintragen"}</b></div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={() => { slip.save(stake); setTab("gespeichert"); }}
+              style={{ flex: 2, minHeight: 48, borderRadius: 12, border: "none", background: C.gold, color: C.bg, fontWeight: 900, fontSize: 15, cursor: "pointer" }}>Schein speichern</button>
+            <button type="button" onClick={() => slip.clear()}
+              style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>Leeren</button>
+          </div>
+        </>
+      )
+    )}
+
+    {tab === "gespeichert" && (
+      <>
+        {settled.length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+            <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Einsatz</div><b>{euro(staked)}</b></div>
+            <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Ausgezahlt</div><b>{euro(returned)}</b></div>
+            <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Bilanz</div><b style={{ color: returned - staked >= 0 ? C.win : C.loss }}>{euro(returned - staked)}</b></div>
+          </div>
+        )}
+        {slip.saved.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Noch keine gespeicherten Scheine.</p>}
+        {slip.saved.map((s) => (
+          <div key={s.id} style={{ background: C.soft, borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8, borderLeft: `3px solid ${statusColor(s.status)}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: C.muted }}>
+              <span>{new Date(s.createdAt).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" })} · {s.legs.length} Tipps</span>
+              <span>Quote {fmt(s.totalOdds)} · {euro(s.stake)}</span>
+            </div>
+            {s.legs.map((l) => (
+              <div key={l.id} style={{ fontSize: 12 }}><span style={{ color: C.muted }}>{l.sport}:</span> {l.matchLabel} – <b style={{ color: C.gold }}>{l.label}</b>{l.odds ? ` @ ${fmt(l.odds)}` : ""}</div>
+            ))}
+            <div style={{ display: "flex", gap: 6 }}>
+              {(["offen", "gewonnen", "verloren"] as const).map((st) => (
+                <button type="button" key={st} onClick={() => slip.setStatus(s.id, st)}
+                  style={{ flex: 1, minHeight: 38, borderRadius: 10, border: `1px solid ${s.status === st ? statusColor(st) : C.border}`, background: s.status === st ? statusColor(st) : "transparent", color: s.status === st ? C.bg : C.text, fontWeight: 800, fontSize: 12, cursor: "pointer", textTransform: "capitalize" }}>{st}</button>
+              ))}
+              <button type="button" onClick={() => slip.deleteSaved(s.id)} aria-label="Schein löschen"
+                style={{ width: 40, minHeight: 38, borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, cursor: "pointer" }}>×</button>
+            </div>
+          </div>
+        ))}
+      </>
+    )}
+    </div>
+  );
+}
+
+/** Schwebender Schein-Knopf unten rechts mit Schein und gespeicherten Scheinen */
+export default function SportSlip() {
+  const slip = useSportSlip();
+  const [open, setOpen] = useState(false);
+  const total = totalOddsOf(slip.legs);
 
   return (
     <>
@@ -70,79 +154,7 @@ export default function SportSlip() {
               <button type="button" onClick={() => setOpen(false)} aria-label="Schließen"
                 style={{ width: 44, height: 44, borderRadius: 12, border: `1px solid ${C.border}`, background: C.soft, color: C.text, fontSize: 20, cursor: "pointer" }}>×</button>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" style={chip(tab === "aktuell")} onClick={() => setTab("aktuell")}>Aktuell ({slip.legs.length})</button>
-              <button type="button" style={chip(tab === "gespeichert")} onClick={() => setTab("gespeichert")}>Gespeichert ({slip.saved.length})</button>
-            </div>
-
-            {tab === "aktuell" && (
-              slip.legs.length === 0 ? (
-                <p style={{ color: C.muted, margin: 0 }}>Noch keine Tipps. Tippe bei einem Tipp auf „+“.</p>
-              ) : (
-                <>
-                  {slip.legs.map((leg) => (
-                    <div key={leg.id} style={{ background: C.soft, borderRadius: 12, padding: 10, display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, color: C.muted }}>{leg.sport} · {new Date(leg.date).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })}</div>
-                        <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{leg.matchLabel}</div>
-                        <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{leg.label}{leg.rate !== undefined ? <span style={{ color: C.muted, fontWeight: 400 }}> · {leg.rate} %</span> : null}</div>
-                      </div>
-                      <OddsInput leg={leg} />
-                      <button type="button" onClick={() => slip.remove(leg.id)} aria-label="Tipp entfernen"
-                        style={{ width: 40, height: 40, borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, fontSize: 18, cursor: "pointer" }}>×</button>
-                    </div>
-                  ))}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14 }}>Gesamtquote <b style={{ color: C.gold, fontSize: 18 }}>{fmt(total)}</b></span>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, marginLeft: "auto" }}>
-                      Einsatz
-                      <input inputMode="decimal" value={stakeRaw} onChange={(e) => setStakeRaw(e.target.value)}
-                        style={{ width: 70, minHeight: 40, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 15, fontWeight: 700, textAlign: "center" }} />
-                      €
-                    </label>
-                  </div>
-                  <div style={{ fontSize: 13, color: C.muted }}>Möglicher Gewinn: <b style={{ color: C.win }}>{total ? euro(stake * total) : "Quoten eintragen"}</b></div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="button" onClick={() => { slip.save(stake); setTab("gespeichert"); }}
-                      style={{ flex: 2, minHeight: 48, borderRadius: 12, border: "none", background: C.gold, color: C.bg, fontWeight: 900, fontSize: 15, cursor: "pointer" }}>Schein speichern</button>
-                    <button type="button" onClick={() => slip.clear()}
-                      style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>Leeren</button>
-                  </div>
-                </>
-              )
-            )}
-
-            {tab === "gespeichert" && (
-              <>
-                {settled.length > 0 && (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-                    <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Einsatz</div><b>{euro(staked)}</b></div>
-                    <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Ausgezahlt</div><b>{euro(returned)}</b></div>
-                    <div style={{ background: C.soft, borderRadius: 10, padding: 8 }}><div style={{ fontSize: 11, color: C.muted }}>Bilanz</div><b style={{ color: returned - staked >= 0 ? C.win : C.loss }}>{euro(returned - staked)}</b></div>
-                  </div>
-                )}
-                {slip.saved.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Noch keine gespeicherten Scheine.</p>}
-                {slip.saved.map((s) => (
-                  <div key={s.id} style={{ background: C.soft, borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8, borderLeft: `3px solid ${statusColor(s.status)}` }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: C.muted }}>
-                      <span>{new Date(s.createdAt).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" })} · {s.legs.length} Tipps</span>
-                      <span>Quote {fmt(s.totalOdds)} · {euro(s.stake)}</span>
-                    </div>
-                    {s.legs.map((l) => (
-                      <div key={l.id} style={{ fontSize: 12 }}><span style={{ color: C.muted }}>{l.sport}:</span> {l.matchLabel} – <b style={{ color: C.gold }}>{l.label}</b>{l.odds ? ` @ ${fmt(l.odds)}` : ""}</div>
-                    ))}
-                    <div style={{ display: "flex", gap: 6 }}>
-                      {(["offen", "gewonnen", "verloren"] as const).map((st) => (
-                        <button type="button" key={st} onClick={() => slip.setStatus(s.id, st)}
-                          style={{ flex: 1, minHeight: 38, borderRadius: 10, border: `1px solid ${s.status === st ? statusColor(st) : C.border}`, background: s.status === st ? statusColor(st) : "transparent", color: s.status === st ? C.bg : C.text, fontWeight: 800, fontSize: 12, cursor: "pointer", textTransform: "capitalize" }}>{st}</button>
-                      ))}
-                      <button type="button" onClick={() => slip.deleteSaved(s.id)} aria-label="Schein löschen"
-                        style={{ width: 40, minHeight: 38, borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, cursor: "pointer" }}>×</button>
-                    </div>
-                  </div>
-                ))}
-              </>
-            )}
+            <SlipContent />
           </div>
         </div>
       )}
