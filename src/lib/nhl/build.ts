@@ -1,7 +1,7 @@
 /**
  * Baut das NHL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "Eishockey-Daten").
  */
-import type { NhlLeader, NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
+import type { NhlPlayer, NhlPlayerGame, NhlProjection, NhlStanding, NhlLeader, NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl";
 const FORM_GAMES = 10;
@@ -174,6 +174,137 @@ function parseLeaders(events: any[]): NhlLeader[] {
   return Array.from(out.values());
 }
 
+const COMMON = "https://site.api.espn.com/apis/common/v3/sports/hockey/nhl";
+const STANDINGS = "https://site.api.espn.com/apis/v2/sports/hockey/nhl/standings";
+
+function standingEntries(data: any): any[] {
+  const out: any[] = [];
+  const walk = (node: any) => {
+    if (!node) return;
+    if (Array.isArray(node?.standings?.entries)) out.push(...node.standings.entries);
+    if (Array.isArray(node?.children)) node.children.forEach(walk);
+  };
+  walk(data);
+  return out;
+}
+
+function parseStandings(data: any): NhlStanding[] {
+  const stat = (e: any, ...names: string[]) => {
+    for (const name of names) {
+      const s = (e?.stats ?? []).find((x: any) => x?.name === name);
+      const n = Number(s?.value ?? s?.displayValue);
+      if (Number.isFinite(n)) return n;
+    }
+    return 0;
+  };
+  return standingEntries(data).map((e: any) => ({
+    team: teamRef(e),
+    rank: 0,
+    wins: stat(e, "wins"),
+    losses: stat(e, "losses"),
+    otLosses: stat(e, "otLosses", "overtimeLosses"),
+    points: stat(e, "points"),
+    goalsFor: stat(e, "pointsFor", "goalsFor"),
+    goalsAgainst: stat(e, "pointsAgainst", "goalsAgainst"),
+  })).filter((x) => x.team.id)
+    .sort((a, b) => b.points - a.points || (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst))
+    .map((x, i) => ({ ...x, rank: i + 1 }));
+}
+
+/** Spielprotokoll eines Spielers (Hauptrunde) */
+function parseGamelog(data: any): NhlPlayerGame[] {
+  const names: string[] = Array.isArray(data?.names) ? data.names : [];
+  const idx = (...cands: string[]) => names.findIndex((n) => cands.includes(n));
+  const iG = idx("goals"), iA = idx("assists"), iP = idx("points"), iS = idx("shotsTotal", "shots"), iPM = idx("plusMinus"), iT = idx("timeOnIcePerGame", "timeOnIce");
+  const meta = data?.events ?? {};
+  const out: NhlPlayerGame[] = [];
+  for (const st of data?.seasonTypes ?? []) {
+    const type = String(st?.displayName ?? st?.name ?? "").toLowerCase();
+    if (type.includes("pre") || type.includes("post") || type.includes("playoff")) continue;
+    for (const cat of st?.categories ?? []) {
+      for (const ev of cat?.events ?? []) {
+        const m = meta[String(ev?.eventId)];
+        if (!m) continue;
+        const v = (i: number) => (i >= 0 ? Number(ev?.stats?.[i]) : NaN);
+        out.push({
+          eventId: String(ev.eventId),
+          date: String(m.gameDate ?? ""),
+          opponent: String(m?.opponent?.displayName ?? ""),
+          opponentAbbreviation: String(m?.opponent?.abbreviation ?? ""),
+          opponentLogo: m?.opponent?.logo,
+          home: String(m?.atVs ?? "") !== "@",
+          goals: Number.isFinite(v(iG)) ? v(iG) : 0,
+          assists: Number.isFinite(v(iA)) ? v(iA) : 0,
+          points: Number.isFinite(v(iP)) ? v(iP) : 0,
+          shots: Number.isFinite(v(iS)) ? v(iS) : null,
+          plusMinus: Number.isFinite(v(iPM)) ? v(iPM) : null,
+          toi: iT >= 0 ? String(ev?.stats?.[iT] ?? "") : "",
+        });
+      }
+    }
+  }
+  const seen = new Set<string>();
+  return out.filter((g) => (seen.has(g.eventId) ? false : (seen.add(g.eventId), true))).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+async function loadPlayers(teams: NhlTeamRef[]): Promise<NhlPlayer[]> {
+  const rosters = await pool(teams, 6, async (team) => ({ team, data: await getJson(`${BASE}/teams/${team.id}/roster`) }));
+  const athletes = rosters.flatMap(({ team, data }) =>
+    (data?.athletes ?? []).flatMap((group: any) =>
+      (group?.items ?? []).filter((a: any) => String(a?.position?.abbreviation ?? "") !== "G").map((a: any) => ({ team, a }))));
+  const players = await pool(athletes, 8, async ({ team, a }): Promise<NhlPlayer | null> => {
+    const games = parseGamelog(await getJson(`${COMMON}/athletes/${a.id}/gamelog`));
+    if (!games.length) return null;
+    const sum = (f: (g: NhlPlayerGame) => number | null) => games.reduce((x, g) => x + (f(g) ?? 0), 0);
+    return {
+      id: String(a.id),
+      name: String(a.displayName ?? a.fullName ?? "?"),
+      teamId: team.id,
+      teamAbbreviation: team.abbreviation,
+      position: String(a?.position?.abbreviation ?? ""),
+      headshot: a?.headshot?.href,
+      gamesPlayed: games.length,
+      goals: sum((g) => g.goals),
+      assists: sum((g) => g.assists),
+      points: sum((g) => g.points),
+      shots: sum((g) => g.shots),
+      games: games.slice(0, 20),
+    };
+  });
+  return players.filter((p): p is NhlPlayer => p !== null).sort((a, b) => b.points - a.points);
+}
+
+/** Poisson-Wahrscheinlichkeit P(X = k) */
+const poisson = (l: number, k: number) => { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; };
+
+function project(game: NhlUpcomingGame, leagueGa: number): NhlProjection {
+  const h = game.home, a = game.away;
+  const att = (f: NhlTeamForm) => f.avgGoalsFor ?? leagueGa;
+  const def = (f: NhlTeamForm) => f.avgGoalsAgainst ?? leagueGa;
+  // Erwartete Tore: eigene Offensive × Abwehrschwäche des Gegners, kleiner Heimvorteil
+  const homeGoals = Math.max(0.5, (att(h) * def(a)) / leagueGa * 1.04);
+  const awayGoals = Math.max(0.5, (att(a) * def(h)) / leagueGa * 0.96);
+  let pH = 0, pA = 0, pD = 0, o55 = 0, o65 = 0;
+  for (let x = 0; x <= 12; x++) for (let y = 0; y <= 12; y++) {
+    const p = poisson(homeGoals, x) * poisson(awayGoals, y);
+    if (x > y) pH += p; else if (y > x) pA += p; else pD += p;
+    if (x + y >= 6) o55 += p;
+    if (x + y >= 7) o65 += p;
+  }
+  // Unentschieden nach 60 Min. → Verlängerung, etwa nach Stärke aufgeteilt
+  const share = homeGoals / (homeGoals + awayGoals);
+  return {
+    eventId: game.eventId,
+    homeGoals: Math.round(homeGoals * 100) / 100,
+    awayGoals: Math.round(awayGoals * 100) / 100,
+    homeWin: Math.round((pH + pD * share) * 1000) / 10,
+    awayWin: Math.round((pA + pD * (1 - share)) * 1000) / 10,
+    total: Math.round((homeGoals + awayGoals) * 100) / 100,
+    over55: Math.round(o55 * 1000) / 10,
+    over65: Math.round(o65 * 1000) / 10,
+  };
+}
+
 export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: number }> {
   requestCount = 0;
   const today = new Date();
@@ -225,5 +356,14 @@ export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: numb
     };
   }).filter((g): g is NhlUpcomingGame => g !== null).sort((x, y) => x.date.localeCompare(y.date));
 
-  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), games, notes, requests: requestCount };
+  const standings = parseStandings(await getJson(STANDINGS));
+  const teamList = standings.length ? standings.map((s) => s.team) : Array.from(new Map(games.flatMap((g) => [g.home.team, g.away.team]).map((t) => [t.id, t])).values());
+  const players = await loadPlayers(teamList);
+  const teamGames: Record<string, NhlTeamGame[]> = {};
+  for (const [id, list] of history) teamGames[id] = list;
+  const allGa = Array.from(history.values()).flat().map((g) => g.goalsAgainst);
+  const leagueGa = allGa.length ? allGa.reduce((a, b) => a + b, 0) / allGa.length : 3;
+  const projections = games.map((g) => project(g, leagueGa));
+
+  return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), players, standings, teamGames, projections, games, notes, requests: requestCount };
 }

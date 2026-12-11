@@ -11,6 +11,11 @@ async function main() {
   const withOdds = data.games.filter((g) => g.odds?.home).length;
   console.log(`NHL-Paket fertig: ${data.games.length} anstehende Spiele (${withP1} mit Drittel-Daten, ${withOdds} mit Quoten), ${requests} Abfragen, ${(json.length / 1024).toFixed(0)} KB`);
   for (const n of data.notes) console.log(`Hinweis: ${n}`);
+  console.log(`Spieler: ${data.players?.length ?? 0}, Tabelle: ${data.standings?.length ?? 0} Teams, Prognosen: ${data.projections?.length ?? 0}`);
+  const p0 = data.players?.[0];
+  if (p0) console.log(`  Top-Spieler: ${p0.name} (${p0.teamAbbreviation}) ${p0.gamesPlayed} Sp., ${p0.goals} T, ${p0.assists} A, ${p0.points} P, ${p0.shots} Schüsse; letztes Spiel ${JSON.stringify(p0.games[0])}`);
+  const pr = data.projections?.[0];
+  if (pr) console.log(`  Prognose: ${JSON.stringify(pr)}`);
   const s = data.games[0];
   if (s) {
     console.log(`Beispiel: ${s.away.team.name} @ ${s.home.team.name} (${s.date}) Bilanz ${s.home.record ?? "?"}`);

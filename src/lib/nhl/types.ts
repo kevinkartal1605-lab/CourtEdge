@@ -60,6 +60,11 @@ export type NhlUpcomingGame = {
 
 export type NhlSnapshot = {
   generatedAt: string;
+  players?: NhlPlayer[];
+  standings?: NhlStanding[];
+  /** Alle Saisonspiele je Team (neueste zuerst) */
+  teamGames?: Record<string, NhlTeamGame[]>;
+  projections?: NhlProjection[];
   leaders?: NhlLeader[];
   games: NhlUpcomingGame[];
   notes: string[];
@@ -76,4 +81,49 @@ export type NhlLeader = {
   value: string;
   numeric: number;
   headshot?: string;
+};
+
+/** Ein Spiel aus dem Spielprotokoll eines Spielers */
+export type NhlPlayerGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentAbbreviation: string;
+  opponentLogo?: string;
+  home: boolean;
+  goals: number;
+  assists: number;
+  points: number;
+  shots: number | null;
+  plusMinus: number | null;
+  toi: string;
+};
+
+export type NhlPlayer = {
+  id: string;
+  name: string;
+  teamId: string;
+  teamAbbreviation: string;
+  position: string;
+  headshot?: string;
+  gamesPlayed: number;
+  goals: number;
+  assists: number;
+  points: number;
+  shots: number;
+  /** Letzte Spiele (neueste zuerst, max. 20) */
+  games: NhlPlayerGame[];
+};
+
+export type NhlStanding = { team: NhlTeamRef; rank: number; wins: number; losses: number; otLosses: number; points: number; goalsFor: number; goalsAgainst: number };
+
+export type NhlProjection = {
+  eventId: string;
+  homeGoals: number;
+  awayGoals: number;
+  homeWin: number;
+  awayWin: number;
+  total: number;
+  over55: number;
+  over65: number;
 };
