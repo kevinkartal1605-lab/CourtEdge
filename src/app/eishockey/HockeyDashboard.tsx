@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
 import SportShell from "@/components/sport/SportShell";
 import SportLive from "@/components/sport/SportLive";
@@ -12,7 +13,7 @@ import type { NbaGame } from "@/lib/nba/types";
 import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } from "lucide-react";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
-import type { NhlLeader as Leader, NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
+import type { NhlPlayer, NhlProjection, NhlTeamGame, NhlLeader as Leader, NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
 
 const C = {
   bg: "#110607", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90",
@@ -107,6 +108,22 @@ function FormChips({ form }: { form: TeamForm }) {
   );
 }
 
+const ProjectionContext = createContext<Record<string, NhlProjection>>({});
+const pctText = (n: number) => `${Math.round(n)} %`;
+
+function ProjectionLine({ match }: { match: UpcomingMatch }) {
+  const p = useContext(ProjectionContext)[match.eventId];
+  if (!p) return null;
+  return (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
+      <span style={{ background: "#2a1410", border: `1px solid ${C.gold}`, color: C.gold, borderRadius: 8, padding: "4px 8px", fontWeight: 800 }}>Prognose {fmtNum(p.homeGoals)} : {fmtNum(p.awayGoals)}</span>
+      <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>Sieg {match.home.team.abbreviation} <b>{pctText(p.homeWin)}</b></span>
+      <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>{match.away.team.abbreviation} <b>{pctText(p.awayWin)}</b></span>
+      <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>Über 5,5 <b>{pctText(p.over55)}</b></span>
+    </div>
+  );
+}
+
 function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; initiallyOpen?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [history, setHistory] = useState<"home" | "away" | null>(null);
@@ -135,6 +152,7 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
             {o.overUnder && <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>Ü {fmtNum(o.overUnder)} <b>{fmtOdds(o.over)}</b></span>}
           </div>
         )}
+        <ProjectionLine match={match} />
         <span style={{ fontSize: 12, color: C.gold, fontWeight: 700 }}>{open ? "Analyse schließen" : "Analyse öffnen"}</span>
       </button>
 
@@ -261,63 +279,76 @@ function TipsList({ data }: { data: NhlSnapshot }) {
   );
 }
 
-function TeamProfile({ data, team, onBack }: { data: NhlSnapshot; team: TeamForm; onBack: () => void }) {
-  const [venue, setVenue] = useState<"alle" | "heim" | "auswaerts">("alle");
-  const [range, setRange] = useState<5 | 10>(10);
-  const games = team.games.filter((g) => venue === "alle" || (venue === "heim" ? g.home : !g.home)).slice(0, range);
-  const next = data.games.find((m) => m.home.team.id === team.team.id || m.away.team.id === team.team.id);
-  const w = games.filter((g) => g.goalsFor > g.goalsAgainst).length;
-  const tiles: [string, string][] = [
-    ["Spiele", `${games.length}`],
-    ["Siege-Niederl.", `${w}-${games.length - w}`],
-    ["Tore Ø", fmtNum(avgOf(games.map((g) => g.goalsFor)))],
-    ["Gegentore Ø", fmtNum(avgOf(games.map((g) => g.goalsAgainst)))],
-    ["Über 5,5", `${pctOfList(games.map((g) => g.goalsFor + g.goalsAgainst > 5.5)) ?? "–"} %`],
-    ["1. Drittel Ø", fmtNum(avgOf(games.map((g) => g.p1For)))],
+const backBtn = { alignSelf: "flex-start" as const, minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" };
+const tile = (label: string, value: string, gold = false) => (
+  <div key={label} style={{ background: C.soft, borderRadius: 12, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+    <div style={{ fontSize: 12, color: C.muted }}>{label}</div>
+    <div style={{ fontSize: 24, fontWeight: 900, color: gold ? C.gold : C.text }}>{value}</div>
+  </div>
+);
+const nextGameOf = (data: NhlSnapshot, teamId: string) => data.games.find((m) => m.home.team.id === teamId || m.away.team.id === teamId);
+const leagueGaOf = (data: NhlSnapshot) => {
+  const all = Object.values(data.teamGames ?? {}).flat().map((g) => g.goalsAgainst);
+  return all.length ? all.reduce((a, b) => a + b, 0) / all.length : 3;
+};
+
+/* ---------- Teams ---------- */
+function TeamProfile({ data, teamId, onBack }: { data: NhlSnapshot; teamId: string; onBack: () => void }) {
+  const standing = (data.standings ?? []).find((s) => s.team.id === teamId);
+  const team = standing?.team ?? teamsOf(data).find((t) => t.team.id === teamId)?.team;
+  const games: NhlTeamGame[] = data.teamGames?.[teamId] ?? [];
+  const next = nextGameOf(data, teamId);
+  if (!team) return <p style={{ color: C.muted }}>Keine Daten.</p>;
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const homeG = games.filter((g) => g.home), awayG = games.filter((g) => !g.home);
+  const logoOf = (name: string) => teamsOf(data).find((t) => t.team.name === name)?.team.logo ?? (data.standings ?? []).find((s) => s.team.name === name)?.team.logo;
+  const toPoints = (f: (g: NhlTeamGame) => number | null) => games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: logoOf(g.opponent) }]; });
+  const metrics: ChartMetric[] = [
+    { key: "for", label: "Erzielt", unit: "Tore", points: toPoints((g) => g.goalsFor) },
+    { key: "against", label: "Zugelassen", unit: "Tore", points: toPoints((g) => g.goalsAgainst) },
+    { key: "total", label: "Gesamt", unit: "Tore", points: toPoints((g) => g.goalsFor + g.goalsAgainst) },
+    { key: "p1", label: "1. Drittel", unit: "Tore", points: toPoints((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For + g.p1Against)) },
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <button type="button" onClick={onBack} style={{ alignSelf: "flex-start", minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>← Alle Teams</button>
+      <button type="button" onClick={onBack} style={backBtn}>← Alle Teams</button>
       <section style={{ ...box, display: "flex", alignItems: "center", gap: 14 }}>
-        <Logo src={team.team.logo} name={team.team.name} size={56} />
+        <Logo src={team.logo} name={team.name} size={64} />
         <div>
           <div style={eyebrow}>Teamprofil</div>
-          <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{team.team.name}</h2>
-          <div style={{ fontSize: 12, color: C.muted }}>Bilanz {team.record ?? "–"}</div>
-          <div style={{ marginTop: 6 }}><FormChips form={team} /></div>
+          <h2 style={{ margin: "2px 0 4px", fontSize: 26 }}>{team.name}</h2>
+          {standing && <div style={{ fontSize: 13, color: C.muted }}>Platz {standing.rank} · {standing.wins}-{standing.losses}-{standing.otLosses} · {standing.points} Punkte</div>}
         </div>
       </section>
-      <section style={box}>
-        <div style={eyebrow}>Statistiken</div>
-        <div style={{ display: "flex", gap: 6, margin: "10px 0 6px" }}>
-          <button type="button" style={{ ...chipStyle(venue === "alle"), flex: 1 }} onClick={() => setVenue("alle")}>Alle</button>
-          <button type="button" style={{ ...chipStyle(venue === "heim"), flex: 1 }} onClick={() => setVenue("heim")}>Heim</button>
-          <button type="button" style={{ ...chipStyle(venue === "auswaerts"), flex: 1 }} onClick={() => setVenue("auswaerts")}>Auswärts</button>
-        </div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          <button type="button" style={{ ...chipStyle(range === 5), flex: 1 }} onClick={() => setRange(5)}>Letzte 5</button>
-          <button type="button" style={{ ...chipStyle(range === 10), flex: 1 }} onClick={() => setRange(10)}>Letzte 10</button>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-          {tiles.map(([label, value]) => (
-            <div key={label} style={{ background: C.soft, borderRadius: 10, padding: "8px 10px" }}>
-              <div style={{ fontSize: 11, color: C.muted }}>{label}</div>
-              <div style={{ fontSize: 18, fontWeight: 900 }}>{value}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+        {tile("Tore erzielt / Spiel", fmtNum(avg(games.map((g) => g.goalsFor))), true)}
+        {tile("Tore zugelassen / Spiel", fmtNum(avg(games.map((g) => g.goalsAgainst))))}
+        {tile("Heim-Tore / Spiel", fmtNum(avg(homeG.map((g) => g.goalsFor))))}
+        {tile("Auswärts-Tore / Spiel", fmtNum(avg(awayG.map((g) => g.goalsFor))))}
+      </div>
+      <ThresholdChart
+        eyebrow="TORE-VERLAUF"
+        title={(m) => `${m.label} · letzte Spiele`}
+        metrics={metrics}
+        leg={next ? (m, dir, line, rate) => ({
+          id: `Eishockey:${next.eventId}:team:${teamId}:${m.key}:${dir}:${line}`,
+          sport: "Eishockey", eventId: next.eventId, date: next.date,
+          matchLabel: `${next.away.team.name} @ ${next.home.team.name}`,
+          label: `${m.key === "total" || m.key === "p1" ? "" : `${team.name} `}${m.label === "Gesamt" ? "Tore gesamt" : m.label === "1. Drittel" ? "Tore 1. Drittel" : `Tore ${m.label.toLowerCase()}`}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")}`,
+          rate,
+        }) : undefined}
+      />
       {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
-        <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Letzte Spiele</div>
+        <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Alle Spiele ({games.length})</div>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
           <tbody>
             {games.map((g) => (
               <tr key={g.eventId} style={{ borderTop: `1px solid ${C.border}` }}>
                 <td style={{ padding: 8, color: C.muted, whiteSpace: "nowrap" }}>{shortDate(g.date)}</td>
                 <td style={{ padding: "8px 4px" }}>{g.home ? "vs" : "@"} {g.opponent}</td>
-                <td style={{ padding: "8px 4px", textAlign: "right", fontWeight: 800, color: g.goalsFor > g.goalsAgainst ? C.win : C.loss }}>{g.goalsFor}:{g.goalsAgainst}</td>
-                <td style={{ padding: 8, textAlign: "right", color: C.muted }}>1. Drittel: {g.p1For === null ? "–" : `${g.p1For}:${g.p1Against}`}</td>
+                <td style={{ padding: "8px 4px", textAlign: "right", fontWeight: 800, color: g.goalsFor > g.goalsAgainst ? C.win : C.loss, whiteSpace: "nowrap" }}>{g.goalsFor}:{g.goalsAgainst}{g.decidedIn ? ` ${g.decidedIn}` : ""}</td>
+                <td style={{ padding: 8, textAlign: "right", color: C.muted, whiteSpace: "nowrap" }}>1.D {g.p1For === null ? "–" : `${g.p1For}:${g.p1Against}`}</td>
               </tr>
             ))}
           </tbody>
@@ -328,78 +359,199 @@ function TeamProfile({ data, team, onBack }: { data: NhlSnapshot; team: TeamForm
 }
 
 function TeamsList({ data, teamId, setTeamId }: { data: NhlSnapshot; teamId: string | null; setTeamId: (id: string | null) => void }) {
-  const teams = teamsOf(data);
-  const selected = teams.find((t) => t.team.id === teamId);
-  if (selected) return <TeamProfile data={data} team={selected} onBack={() => setTeamId(null)} />;
+  if (teamId) return <TeamProfile data={data} teamId={teamId} onBack={() => setTeamId(null)} />;
+  const rows = data.standings?.length ? data.standings : [];
   return (
-    <section style={{ ...box, padding: "4px 14px" }}>
-      {teams.map((t, i) => (
-        <button type="button" key={t.team.id} onClick={() => setTeamId(t.team.id)}
-          style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", background: "none", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, color: C.text, cursor: "pointer", textAlign: "left" }}>
-          <span style={{ width: 24, color: C.muted, fontWeight: 800 }}>{i + 1}.</span>
-          <Logo src={t.team.logo} name={t.team.name} size={26} />
-          <span style={{ flex: 1, minWidth: 0 }}><b>{t.team.name}</b><span style={{ display: "block", fontSize: 11, color: C.muted }}>Bilanz {t.record ?? "–"} · Tore Ø {fmtNum(t.avgGoalsFor ?? null)}</span></span>
-          <FormChips form={t} />
-        </button>
-      ))}
+    <section style={{ ...box, padding: 0, overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <thead>
+          <tr style={{ color: C.muted, fontSize: 11, textAlign: "right" }}>
+            <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: 600 }}>#</th>
+            <th style={{ padding: "10px 4px", textAlign: "left", fontWeight: 600 }}>Team</th>
+            <th style={{ padding: "10px 4px", fontWeight: 600 }}>S-N-OT</th>
+            <th style={{ padding: "10px 4px", fontWeight: 600 }}>Tore</th>
+            <th style={{ padding: "10px 8px", fontWeight: 600 }}>Pkt</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.team.id} onClick={() => setTeamId(r.team.id)} style={{ borderTop: `1px solid ${C.border}`, textAlign: "right", cursor: "pointer" }}>
+              <td style={{ padding: "10px 8px", textAlign: "left", color: C.muted, fontWeight: 800 }}>{r.rank}</td>
+              <td style={{ padding: "6px 4px", textAlign: "left" }}>
+                <button type="button" onClick={(e) => { e.stopPropagation(); setTeamId(r.team.id); }} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: 0, color: C.text, padding: 0, cursor: "pointer", minHeight: 36, textAlign: "left" }}>
+                  <Logo src={r.team.logo} name={r.team.name} size={24} /><b>{r.team.name}</b>
+                </button>
+              </td>
+              <td style={{ padding: "6px 4px", whiteSpace: "nowrap" }}>{r.wins}-{r.losses}-{r.otLosses}</td>
+              <td style={{ padding: "6px 4px", whiteSpace: "nowrap" }}>{r.goalsFor}:{r.goalsAgainst}</td>
+              <td style={{ padding: "6px 8px", fontWeight: 900, color: C.gold }}>{r.points}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
 
-function PlayersList({ data, onOpenTeam }: { data: NhlSnapshot; onOpenTeam: (id: string) => void }) {
-  const leaders: Leader[] = data.leaders ?? [];
-  const categories = Array.from(new Set(leaders.map((l) => l.category)));
-  const [category, setCategory] = useState(categories[0] ?? "");
-  const [playerId, setPlayerId] = useState<string | null>(null);
-  if (playerId) {
-    const rows = leaders.filter((l) => l.playerId === playerId);
-    const p = rows[0];
-    const next = data.games.find((m) => m.home.team.id === p?.teamId || m.away.team.id === p?.teamId);
-    if (p) return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <button type="button" onClick={() => setPlayerId(null)} style={{ alignSelf: "flex-start", minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>← Alle Spieler</button>
-        <section style={{ ...box, display: "flex", alignItems: "center", gap: 14 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={p.headshot || `https://a.espncdn.com/i/headshots/nhl/players/full/${p.playerId}.png`} alt="" width={84} height={84} style={{ width: 84, height: 84, borderRadius: "50%", objectFit: "cover", background: C.soft, border: `2px solid ${C.gold}` }} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
-          <div>
-            <div style={eyebrow}>Spielerprofil</div>
-            <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{p.name}</h2>
-            <button type="button" onClick={() => onOpenTeam(p.teamId)} style={{ background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer" }}>{p.team} ›</button>
-          </div>
-        </section>
-        <section style={box}>
-          <div style={eyebrow}>Saisonwerte</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, marginTop: 10 }}>
-            {rows.map((r) => (
-              <div key={r.category} style={{ background: C.soft, borderRadius: 10, padding: "10px 12px" }}>
-                <div style={{ fontSize: 11, color: C.muted }}>{r.category}</div>
-                <div style={{ fontSize: 20, fontWeight: 900, color: C.gold }}>{r.value}</div>
+/* ---------- Spieler ---------- */
+function playerProjection(data: NhlSnapshot, p: NhlPlayer) {
+  const next = nextGameOf(data, p.teamId);
+  if (!next) return null;
+  const opp = next.home.team.id === p.teamId ? next.away : next.home;
+  const factor = (opp.avgGoalsAgainst ?? leagueGaOf(data)) / leagueGaOf(data);
+  const last10 = p.games.slice(0, 10);
+  const blend = (f: (g: NhlPlayer["games"][number]) => number | null, season: number) => {
+    const recent = last10.length ? last10.reduce((a, g) => a + (f(g) ?? 0), 0) / last10.length : 0;
+    const seasonAvg = p.gamesPlayed ? season / p.gamesPlayed : 0;
+    return 0.6 * recent + 0.4 * seasonAvg;
+  };
+  return {
+    next, opp,
+    goals: blend((g) => g.goals, p.goals) * factor,
+    assists: blend((g) => g.assists, p.assists) * factor,
+    points: blend((g) => g.points, p.points) * factor,
+    shots: blend((g) => g.shots, p.shots),
+  };
+}
+
+function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot; player: NhlPlayer; onBack: () => void; onOpenTeam: (id: string) => void }) {
+  const proj = playerProjection(data, player);
+  const team = (data.standings ?? []).find((s) => s.team.id === player.teamId)?.team;
+  const toPoints = (f: (g: NhlPlayer["games"][number]) => number | null) => player.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo }]; });
+  const metrics: ChartMetric[] = [
+    { key: "points", label: "Punkte", unit: "Punkte", points: toPoints((g) => g.points) },
+    { key: "goals", label: "Tore", unit: "Tore", points: toPoints((g) => g.goals) },
+    { key: "assists", label: "Assists", unit: "Assists", points: toPoints((g) => g.assists) },
+    { key: "shots", label: "Schüsse", unit: "Schüsse", points: toPoints((g) => g.shots) },
+  ];
+  const per = (n: number) => fmtNum(player.gamesPlayed ? n / player.gamesPlayed : null);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <button type="button" onClick={onBack} style={backBtn}>← Alle Spieler</button>
+      <section style={{ ...box, display: "flex", alignItems: "center", gap: 14 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={player.headshot || `https://a.espncdn.com/i/headshots/nhl/players/full/${player.id}.png`} alt="" width={96} height={96}
+          style={{ width: 96, height: 96, borderRadius: "50%", objectFit: "cover", background: C.soft, border: `3px solid ${C.gold}` }}
+          onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={eyebrow}>Spielerprofil · {player.position}</div>
+          <h2 style={{ margin: "2px 0 4px", fontSize: 26 }}>{player.name}</h2>
+          <button type="button" onClick={() => onOpenTeam(player.teamId)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer" }}>
+            <Logo src={team?.logo} name={player.teamAbbreviation} size={20} />{team?.name ?? player.teamAbbreviation} ›
+          </button>
+        </div>
+      </section>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+        {tile("Spiele", `${player.gamesPlayed}`)}
+        {tile("Punkte / Spiel", per(player.points), true)}
+        {tile("Tore / Spiel", per(player.goals))}
+        {tile("Assists / Spiel", per(player.assists))}
+        {tile("Schüsse / Spiel", per(player.shots))}
+        {tile("Saison T-A-P", `${player.goals}-${player.assists}-${player.points}`)}
+      </div>
+      {proj && (
+        <section style={{ ...box, border: `1px solid ${C.gold}` }}>
+          <div style={eyebrow}>Prognose nächstes Spiel</div>
+          <div style={{ fontSize: 13, color: C.muted, margin: "4px 0 10px" }}>{proj.next.home.team.id === player.teamId ? "vs" : "@"} {proj.opp.team.name} · {dayLabel(proj.next.date)} {timeLabel(proj.next.date)}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+            {[["Punkte", proj.points], ["Tore", proj.goals], ["Assists", proj.assists], ["Schüsse", proj.shots]].map(([l, v]) => (
+              <div key={l as string} style={{ background: C.soft, borderRadius: 10, padding: "8px 6px", textAlign: "center" }}>
+                <div style={{ fontSize: 11, color: C.muted }}>{l}</div>
+                <div style={{ fontSize: 20, fontWeight: 900, color: C.gold }}>{fmtNum(v as number)}</div>
               </div>
             ))}
           </div>
+          <p style={{ margin: "8px 0 0", fontSize: 11, color: C.muted }}>60 % letzte 10 Spiele + 40 % Saisonschnitt, angepasst an die Gegentore des Gegners.</p>
         </section>
-        {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
-      </div>
-    );
-  }
-  const list = leaders.filter((l) => l.category === category).sort((a, b) => b.numeric - a.numeric);
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
-        {categories.map((cat) => <button type="button" key={cat} style={{ ...chipStyle(cat === category), flexShrink: 0 }} onClick={() => setCategory(cat)}>{cat}</button>)}
-      </div>
-      {list.length === 0 && <p style={{ color: C.muted }}>Noch keine Spielerwerte vorhanden.</p>}
-      <section style={{ ...box, padding: "4px 14px" }}>
-        {list.map((l, i) => (
-          <button type="button" key={l.playerId + l.category} onClick={() => setPlayerId(l.playerId)}
-            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", background: "none", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, color: C.text, cursor: "pointer", textAlign: "left" }}>
-            <span style={{ width: 24, color: C.muted, fontWeight: 800 }}>{i + 1}.</span>
-            <span style={{ flex: 1, minWidth: 0 }}><b>{l.name}</b><span style={{ display: "block", fontSize: 11, color: C.muted }}>{l.team}</span></span>
-            <b style={{ fontSize: 16, color: C.gold, textAlign: "right" }}>{l.value}</b>
-          </button>
-        ))}
+      )}
+      <ThresholdChart
+        eyebrow="LEISTUNGSVERLAUF"
+        title={(m) => `${m.label} der letzten Spiele`}
+        metrics={metrics}
+        leg={proj ? (m, dir, line, rate) => ({
+          id: `Eishockey:${proj.next.eventId}:player:${player.id}:${m.key}:${dir}:${line}`,
+          sport: "Eishockey", eventId: proj.next.eventId, date: proj.next.date,
+          matchLabel: `${proj.next.away.team.name} @ ${proj.next.home.team.name}`,
+          label: `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
+          rate,
+        }) : undefined}
+      />
+      <section style={{ ...box, padding: 0, overflowX: "auto" }}>
+        <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Spielprotokoll</div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+          <thead><tr style={{ color: C.muted, fontSize: 10 }}>
+            <th style={{ textAlign: "left", padding: "6px 8px" }}>Datum</th><th style={{ textAlign: "left", padding: "6px 4px" }}>Gegner</th>
+            <th style={{ padding: "6px 4px" }}>T</th><th style={{ padding: "6px 4px" }}>A</th><th style={{ padding: "6px 4px" }}>P</th><th style={{ padding: "6px 4px" }}>S</th><th style={{ padding: "6px 8px" }}>Zeit</th>
+          </tr></thead>
+          <tbody>
+            {player.games.map((g) => (
+              <tr key={g.eventId} style={{ borderTop: `1px solid ${C.border}`, textAlign: "center" }}>
+                <td style={{ padding: 8, color: C.muted, textAlign: "left", whiteSpace: "nowrap" }}>{shortDate(g.date)}</td>
+                <td style={{ padding: "8px 4px", textAlign: "left" }}>{g.home ? "vs" : "@"} {g.opponentAbbreviation}</td>
+                <td style={{ padding: 4 }}>{g.goals}</td><td style={{ padding: 4 }}>{g.assists}</td>
+                <td style={{ padding: 4, fontWeight: 800, color: C.gold }}>{g.points}</td><td style={{ padding: 4 }}>{g.shots ?? "–"}</td>
+                <td style={{ padding: 8, color: C.muted }}>{g.toi || "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
-      <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Die besten Spieler der Teams, die in den nächsten Tagen spielen (Werte von ESPN).</p>
+    </div>
+  );
+}
+
+function PlayersList({ data, onOpenTeam }: { data: NhlSnapshot; onOpenTeam: (id: string) => void }) {
+  const players = data.players ?? [];
+  const [search, setSearch] = useState("");
+  const [team, setTeam] = useState("alle");
+  const [limit, setLimit] = useState(40);
+  const [playerId, setPlayerId] = useState<string | null>(null);
+  const selected = players.find((p) => p.id === playerId);
+  if (selected) return <PlayerProfile data={data} player={selected} onBack={() => setPlayerId(null)} onOpenTeam={onOpenTeam} />;
+  const teams = (data.standings ?? []).map((s) => s.team).sort((a, b) => a.name.localeCompare(b.name));
+  const logoOf = (id: string) => teams.find((t) => t.id === id)?.logo;
+  const q = search.trim().toLowerCase();
+  const list = players.filter((p) => (team === "alle" || p.teamId === team) && (!q || p.name.toLowerCase().includes(q)));
+  const per = (p: NhlPlayer, n: number) => (p.gamesPlayed ? (n / p.gamesPlayed).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "–");
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <section style={{ ...box, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ color: C.muted }}>Spieler suchen und Profil öffnen.</span>
+          <span style={{ background: "#3a1414", color: C.gold, borderRadius: 999, padding: "4px 12px", fontWeight: 800 }}>{players.length} Spieler</span>
+        </div>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Spieler suchen …" aria-label="Spieler suchen"
+          style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 16, padding: "0 14px" }} />
+        <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team"
+          style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 16, padding: "0 10px" }}>
+          <option value="alle">Alle Teams</option>
+          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </section>
+      {list.slice(0, limit).map((p) => (
+        <button type="button" key={p.id} onClick={() => { setPlayerId(p.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          style={{ ...box, borderLeft: `4px solid ${C.gold}`, textAlign: "left", color: C.text, cursor: "pointer", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.headshot || `https://a.espncdn.com/i/headshots/nhl/players/full/${p.id}.png`} alt="" width={72} height={72} loading="lazy"
+              style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", background: C.soft, border: `3px solid ${C.gold}` }}
+              onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 22, fontWeight: 900, textTransform: "uppercase" }}>{p.name}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, color: C.muted }}><Logo src={logoOf(p.teamId)} name={p.teamAbbreviation} size={20} />{p.teamAbbreviation} · {p.position}</div>
+            </div>
+            <span style={{ color: C.gold, fontSize: 22 }}>›</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", textAlign: "center", borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+            <div><div style={{ fontSize: 12, color: C.muted }}>TORE</div><div style={{ fontSize: 24, fontWeight: 900, color: C.gold }}>{p.goals}</div><div style={{ fontSize: 10, color: C.muted }}>{per(p, p.goals)} / Sp.</div></div>
+            <div><div style={{ fontSize: 12, color: C.muted }}>ASSISTS</div><div style={{ fontSize: 24, fontWeight: 900 }}>{p.assists}</div><div style={{ fontSize: 10, color: C.muted }}>{per(p, p.assists)} / Sp.</div></div>
+            <div><div style={{ fontSize: 12, color: C.muted }}>PUNKTE</div><div style={{ fontSize: 24, fontWeight: 900 }}>{p.points}</div><div style={{ fontSize: 10, color: C.muted }}>{per(p, p.points)} / Sp.</div></div>
+          </div>
+          <span style={{ color: C.muted, fontWeight: 700 }}>Spielerprofil öffnen ›</span>
+        </button>
+      ))}
+      {list.length > limit && <button type="button" onClick={() => setLimit(limit + 40)} style={{ ...chipStyle(false), minHeight: 48 }}>Mehr Spieler anzeigen ({list.length - limit})</button>}
+      {list.length === 0 && <p style={{ color: C.muted }}>Kein Spieler gefunden.</p>}
     </div>
   );
 }
@@ -448,6 +600,7 @@ export default function HockeyDashboard() {
   const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
+    <ProjectionContext.Provider value={Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p]))}>
     <SportShell sport="eishockey" sportName="Eishockey" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
       {error && <p style={{ color: C.loss }}>{error}</p>}
@@ -456,7 +609,7 @@ export default function HockeyDashboard() {
         <>
           {view === "overview" && (
             <Overview games={games} live={live} slips={slipsForOverview} kombiCount={slip.legs.length}
-              teamCount={teamsOf(data).length} recent={[]} spotlight={heroes}
+              teamCount={data.standings?.length ?? teamsOf(data).length} recent={[]} spotlight={heroes}
               onNavigate={(t) => go(t as View)} onOpenRecent={() => undefined}
               config={{
                 title: "EISHOCKEY",
@@ -483,6 +636,7 @@ export default function HockeyDashboard() {
       )}
       {view !== "slips" && <SportSlip />}
     </SportShell>
+    </ProjectionContext.Provider>
   );
 }
 
