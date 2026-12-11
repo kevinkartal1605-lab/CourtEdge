@@ -518,11 +518,108 @@ function TeamsView({ data, league, setLeague, teamId, setTeamId }: { data: Footb
   );
 }
 
-/* ---------- Torschützen ---------- */
+/* ---------- Spieler (Torschützen + Spielerprofil) ---------- */
+type PlayerAgg = Scorer & { leagues: string[]; goalList: NonNullable<Scorer["goalList"]> };
+
+function collectPlayers(data: FootballSnapshot): Map<string, PlayerAgg> {
+  const map = new Map<string, PlayerAgg>();
+  for (const l of data.leagueData ?? []) {
+    for (const s of l.scorers) {
+      const e = map.get(s.playerId) ?? { ...s, goals: 0, penalties: 0, leagues: [], goalList: [] };
+      e.goals += s.goals; e.penalties += s.penalties;
+      if (!e.leagues.includes(l.league.name)) e.leagues.push(l.league.name);
+      e.goalList.push(...(s.goalList ?? []));
+      map.set(s.playerId, e);
+    }
+  }
+  for (const p of map.values()) p.goalList.sort((a, b) => b.date.localeCompare(a.date));
+  return map;
+}
+
+function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnapshot; player: PlayerAgg; onBack: () => void; openTeam: (id: string) => void }) {
+  const season = data.teams?.[player.teamId];
+  const teamGames = season?.matches ?? [];
+  const goalDays = new Set(player.goalList.map((g) => g.date.slice(0, 10)));
+  const gamesWithGoal = teamGames.filter((m) => goalDays.has(m.date.slice(0, 10))).length;
+  const last5 = teamGames.slice(0, 5);
+  const last10 = teamGames.slice(0, 10);
+  const scoredIn = (list: TeamMatch[]) => list.filter((m) => goalDays.has(m.date.slice(0, 10))).length;
+  const teamGoals = teamGames.reduce((sum, m) => sum + m.goalsFor, 0);
+  const firstHalf = player.goalList.filter((g) => (parseInt(g.minute, 10) || 99) <= 45).length;
+  const next = data.matches.find((m) => m.home.team.id === player.teamId || m.away.team.id === player.teamId);
+  const tiles: [string, string][] = [
+    ["Tore", `${player.goals}`],
+    ["Davon Elfmeter", `${player.penalties}`],
+    ["Tore 1. Halbzeit", `${firstHalf}`],
+    ["Trifft in", teamGames.length ? `${gamesWithGoal} von ${teamGames.length} Spielen` : "–"],
+    ["Letzte 5 Spiele", `${scoredIn(last5)} mit Tor`],
+    ["Letzte 10 Spiele", `${scoredIn(last10)} mit Tor`],
+    ["Anteil Teamtore", teamGoals ? `${Math.round((player.goals / teamGoals) * 100)} %` : "–"],
+    ["Torschütze-Quote", teamGames.length ? `${Math.round((gamesWithGoal / teamGames.length) * 100)} %` : "–"],
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <button type="button" onClick={onBack} style={{ alignSelf: "flex-start", minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>← Alle Spieler</button>
+      <section style={{ ...card, display: "flex", alignItems: "center", gap: 14 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`https://a.espncdn.com/i/headshots/soccer/players/full/${player.playerId}.png`} alt="" width={84} height={84}
+          style={{ width: 84, height: 84, borderRadius: "50%", objectFit: "cover", background: C.soft, border: `2px solid ${C.gold}` }}
+          onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={eyebrow}>Spielerprofil</div>
+          <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{player.name}</h2>
+          <button type="button" onClick={() => openTeam(player.teamId)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer" }}>
+            <Logo src={season?.team.logo} name={player.team} size={18} />{player.team} ›
+          </button>
+          <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{player.leagues.join(" · ")}</div>
+        </div>
+      </section>
+      <section style={card}>
+        <div style={eyebrow}>Statistiken</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, marginTop: 10 }}>
+          {tiles.map(([label, value]) => (
+            <div key={label} style={{ background: C.soft, borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ fontSize: 11, color: C.muted }}>{label}</div>
+              <div style={{ fontSize: 18, fontWeight: 900, color: label === "Tore" ? C.gold : C.text }}>{value}</div>
+            </div>
+          ))}
+        </div>
+        <p style={{ margin: "8px 0 0", fontSize: 11, color: C.muted }}>„Torschütze-Quote“ = Anteil der Teamspiele dieser Saison, in denen er getroffen hat (Basis für „Torschütze jederzeit“).</p>
+      </section>
+      {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
+      <section style={{ ...card, padding: 0, overflowX: "auto" }}>
+        <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Alle Tore ({player.goalList.length})</div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+          <thead>
+            <tr style={{ color: C.muted, fontSize: 10 }}>
+              <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>Datum</th>
+              <th style={{ textAlign: "left", padding: "6px 4px", fontWeight: 600 }}>Gegner</th>
+              <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Minute</th>
+            </tr>
+          </thead>
+          <tbody>
+            {player.goalList.map((g, i) => (
+              <tr key={i} style={{ borderTop: `1px solid ${C.border}` }}>
+                <td style={{ padding: 8, color: C.muted, whiteSpace: "nowrap" }}>{shortDate(g.date)}</td>
+                <td style={{ padding: "8px 4px" }}>{g.opponent}<div style={{ fontSize: 10, color: C.muted }}>{g.league}</div></td>
+                <td style={{ padding: 8, textAlign: "right", fontWeight: 800 }}>{g.minute}{g.penalty ? " (E)" : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
+
 function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id: string) => void }) {
   const leagues = (data.leagueData ?? []).filter((l) => l.scorers.length);
   const [league, setLeague] = useState(leagues[0]?.league.slug ?? "");
+  const [playerId, setPlayerId] = useState<string | null>(null);
+  const players = useMemo(() => collectPlayers(data), [data]);
   const current: LeagueData | undefined = leagues.find((l) => l.league.slug === league) ?? leagues[0];
+  const selected = playerId ? players.get(playerId) : undefined;
+  if (selected) return <PlayerProfile data={data} player={selected} onBack={() => setPlayerId(null)} openTeam={openTeam} />;
   if (!current) return <p style={{ color: C.muted }}>Noch keine Torschützen vorhanden.</p>;
   const logoOf = (teamId: string) => data.teams?.[teamId]?.team.logo;
   return (
@@ -530,7 +627,7 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
       <LeagueSelect leagues={leagues.map((l) => l.league)} value={current.league.slug} onChange={setLeague} />
       <section style={{ ...card, padding: "4px 14px" }}>
         {current.scorers.map((s, i) => (
-          <button type="button" key={s.playerId} onClick={() => openTeam(s.teamId)}
+          <button type="button" key={s.playerId} onClick={() => { setPlayerId(s.playerId); window.scrollTo({ top: 0, behavior: "smooth" }); }}
             style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", background: "none", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, color: C.text, cursor: "pointer", textAlign: "left" }}>
             <span style={{ width: 24, color: C.muted, fontWeight: 800 }}>{i + 1}.</span>
             <Logo src={logoOf(s.teamId)} name={s.team} size={22} />
@@ -539,7 +636,7 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
           </button>
         ))}
       </section>
-      <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Gezählt aus allen erfassten Spielen dieser Saison (ohne Eigentore).</p>
+      <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Spieler antippen für das Spielerprofil. Gezählt aus allen erfassten Spielen dieser Saison (ohne Eigentore).</p>
     </div>
   );
 }
