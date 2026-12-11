@@ -33,6 +33,7 @@ import SlipsView from "./SlipsView";
 import { useSavedSlips, type SavedSlip } from "./useSavedSlips";
 import { EmptyState } from "./shared";
 import { useBackNavigation } from "./useBackNavigation";
+import SportTabs from "../sport/SportTabs";
 
 type View = "overview" | "live" | "matchups" | "combined" | "statistics" | "players" | "slips";
 
@@ -83,30 +84,6 @@ function Navigation({
           </button>
         );
       })}
-      {/* Wechsel in den Fußball-Bereich (eigene Seite) */}
-      <a href="/fussball" className={styles.navButton} style={{ textDecoration: "none" }}>
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 7l4 3-1.5 4.5h-5L8 10z" />
-          <path d="M12 2v5M16 10l5-1.5M14.5 14.5l3 4.5M9.5 14.5l-3 4.5M8 10L3 8.5" />
-        </svg>
-        <span>Fußball</span>
-      </a>
-      <a href="/eishockey" className={styles.navButton} style={{ textDecoration: "none" }}>
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 3l7 13h-3a3 3 0 0 0-3 3v1h7l-1-4" />
-          <path d="M20 3l-7 13h3a3 3 0 0 1 3 3v1h-7" />
-          <ellipse cx="12" cy="21" rx="3" ry="1" />
-        </svg>
-        <span>Eishockey</span>
-      </a>
-      <a href="/nfl" className={styles.navButton} style={{ textDecoration: "none" }}>
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-35 12 12)" />
-          <path d="M9 15l6-6M10.5 10.5l1 1M12.5 8.5l1 1M8.5 12.5l1 1" />
-        </svg>
-        <span>NFL</span>
-      </a>
     </nav>
   );
 }
@@ -397,6 +374,7 @@ export default function CourtVisionDashboard({
             {demoMode ? "Beispielmodus" : "Spielplan aktiv"}
           </div>
 
+          <SportTabs active="nba" />
           <div className={styles.navLabel}>MENÜ</div>
           <Navigation activeView={activeView} onChange={(view) => { setPlayerFocus(null); setTeamFocus(null); setActiveView(view); }} />
 

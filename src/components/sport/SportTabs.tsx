@@ -1,0 +1,41 @@
+"use client";
+
+import type { ReactNode } from "react";
+import styles from "../courtvision/CourtVisionDashboard.module.css";
+
+export type SportKey = "nba" | "fussball" | "eishockey" | "nfl";
+
+const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] = [
+  {
+    key: "nba", href: "/", label: "NBA",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M2 12h20M12 2v20M5 5c3 3 3 11 0 14M19 5c-3 3-3 11 0 14" /></svg>,
+  },
+  {
+    key: "fussball", href: "/fussball", label: "Fußball",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 7l4 3-1.5 4.5h-5L8 10z" /><path d="M12 2v5M16 10l5-1.5M14.5 14.5l3 4.5M9.5 14.5l-3 4.5M8 10L3 8.5" /></svg>,
+  },
+  {
+    key: "eishockey", href: "/eishockey", label: "Eishockey",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 3l7 13h-3a3 3 0 0 0-3 3v1h7l-1-4" /><path d="M20 3l-7 13h3a3 3 0 0 1 3 3v1h-7" /></svg>,
+  },
+  {
+    key: "nfl", href: "/nfl", label: "NFL",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-35 12 12)" /><path d="M9 15l6-6M10.5 10.5l1 1M12.5 8.5l1 1M8.5 12.5l1 1" /></svg>,
+  },
+];
+
+/** Die vier Sportarten als oberste Reiter (über Dashboard, Live, Begegnungen …) */
+export default function SportTabs({ active }: { active: SportKey }) {
+  return (
+    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, width: "100%", marginBottom: 10 }}>
+      {SPORTS.map((s) => (
+        <a key={s.key} href={s.href} aria-current={s.key === active ? "page" : undefined}
+          className={`${styles.navButton} ${s.key === active ? styles.navButtonActive : ""}`}
+          style={{ textDecoration: "none", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 3, padding: "8px 2px", textAlign: "center", width: "auto", minHeight: 52 }}>
+          {s.icon}
+          <span style={{ fontSize: 11 }}>{s.label}</span>
+        </a>
+      ))}
+    </nav>
+  );
+}

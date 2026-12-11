@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Bebas_Neue, Oswald } from "next/font/google";
 import type { NbaGame } from "../../lib/nba/types";
 import { germanDetail, type LiveGame } from "./LiveCenter";
@@ -43,8 +43,22 @@ const teamKey = (abbr?: string) => {
   const upper = String(abbr ?? "").toUpperCase();
   return ALIASES[upper] ?? upper;
 };
-const logo = (abbr?: string) => (abbr ? `https://a.espncdn.com/i/teamlogos/nba/500/${teamKey(abbr).toLowerCase()}.png` : "");
-const headshot = (id: string) => `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`;
+const nbaLogo = (abbr?: string) => (abbr ? `https://a.espncdn.com/i/teamlogos/nba/500/${teamKey(abbr).toLowerCase()}.png` : "");
+const nbaHeadshot = (id: string) => `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`;
+
+/** Für andere Sportarten: eigener Titel, Logos und Spielerfotos */
+export type OverviewConfig = {
+  title?: string;
+  tagline?: string;
+  heroesTitle?: string;
+  logoOf?: (abbr?: string) => string;
+  headshotOf?: (id: string) => string;
+  /** Text vor der Uhrzeit des nächsten Spiels (Standard: „Heute Nacht“) */
+  nextLabel?: (date?: string) => string;
+};
+const ConfigContext = createContext<OverviewConfig>({});
+const useLogo = () => useContext(ConfigContext).logoOf ?? nbaLogo;
+const useHeadshot = () => useContext(ConfigContext).headshotOf ?? nbaHeadshot;
 
 const money = (value: number) =>
   `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €`;
@@ -98,6 +112,7 @@ const CSS = `
 const BOLT = "M34 0 L12 58 L30 58 L18 120 L50 46 L32 46 L44 0 Z";
 
 function Logo({ abbr, size }: { abbr?: string; size: number }) {
+  const logo = useLogo();
   const src = logo(abbr);
   if (!src) return <span style={{ width: size, height: size }} />;
   return (
@@ -109,6 +124,7 @@ function Logo({ abbr, size }: { abbr?: string; size: number }) {
 }
 
 function Face({ id, size, border = C.gold, overlap = 0 }: { id: string; size: number; border?: string; overlap?: number }) {
+  const headshot = useHeadshot();
   return (
     <span style={{ width: size, height: size, borderRadius: "50%", overflow: "hidden", border: `2px solid ${border}`, background: "#1a0507", marginLeft: overlap, flexShrink: 0, display: "inline-block" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -119,7 +135,16 @@ function Face({ id, size, border = C.gold, overlap = 0 }: { id: string; size: nu
   );
 }
 
-export default function Overview({
+export default function Overview(props: Parameters<typeof OverviewInner>[0] & { config?: OverviewConfig }) {
+  const { config, ...rest } = props;
+  return (
+    <ConfigContext.Provider value={config ?? {}}>
+      <OverviewInner {...rest} />
+    </ConfigContext.Provider>
+  );
+}
+
+function OverviewInner({
   games, live, slips, kombiCount, teamCount, recent, spotlight = [], onNavigate, onOpenRecent, footer,
 }: {
   games: NbaGame[];
@@ -134,6 +159,8 @@ export default function Overview({
   onOpenRecent: (item: RecentItem) => void;
   footer?: ReactNode;
 }) {
+  const config = useContext(ConfigContext);
+  const headshot = useHeadshot();
   const now = Date.now();
   const running = Object.values(live).filter((game) => game.state === "in");
   // „Heute" = der aktuelle NBA-Spieltag: laufende Spiele und alles, was in den nächsten 24 Std. beginnt.
@@ -156,7 +183,7 @@ export default function Overview({
   const homeAbbr = firstLive ? liveHome?.abbreviation : nextGame?.homeTeam.abbreviation;
   const heroLabel = firstLive
     ? `${running.length > 1 ? `${running.length} Spiele live` : "Live"} · ${germanDetail(firstLive.detail)}`
-    : nextGame ? `Heute Nacht · ${time(nextGame.date)}` : "Spieltag beendet";
+    : nextGame ? `${config.nextLabel ? config.nextLabel(nextGame.date) : "Heute Nacht"} · ${time(nextGame.date)}` : "Spieltag beendet";
 
   const heroes = spotlight.slice(0, 3);
   const centerFaces = (spotlight.length > 3 ? spotlight.slice(3, 6) : spotlight.slice(0, 3));
@@ -190,8 +217,8 @@ export default function Overview({
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 12, letterSpacing: 4, color: C.red, fontWeight: 600 }}>{dateLine}</div>
-            <h1 className="cvh-metal" style={{ margin: "2px 0 0", fontFamily: display.style.fontFamily, fontSize: 52, lineHeight: .95, fontWeight: 400, letterSpacing: 2 }}>COURTVISION</h1>
-            <div style={{ fontSize: 11, letterSpacing: 6, color: C.muted }}>DIE NACHT DER HELDEN</div>
+            <h1 className="cvh-metal" style={{ margin: "2px 0 0", fontFamily: display.style.fontFamily, fontSize: 52, lineHeight: .95, fontWeight: 400, letterSpacing: 2 }}>{config.title ?? "COURTVISION"}</h1>
+            <div style={{ fontSize: 11, letterSpacing: 6, color: C.muted }}>{config.tagline ?? "DIE NACHT DER HELDEN"}</div>
           </div>
           <button type="button" className="cvh-press" aria-label="Spieler oder Team suchen" onClick={() => onNavigate("players")}
             style={{ width: 50, height: 50, borderRadius: "50%", border: `2px solid ${C.gold}`, background: "radial-gradient(circle at 35% 30%, #c4232b, #5a0c12)", boxShadow: "0 0 16px rgba(226,61,61,.5)", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
@@ -255,7 +282,7 @@ export default function Overview({
         {heroes.length > 0 && (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-              <h2 style={h2}>DIE HELDEN DES ABENDS</h2>
+              <h2 style={h2}>{config.heroesTitle ?? "DIE HELDEN DES ABENDS"}</h2>
               <button type="button" className="cvh-press" onClick={() => onNavigate("combined")}
                 style={{ all: "unset", cursor: "pointer", fontSize: 13, letterSpacing: 1, color: C.gold, whiteSpace: "nowrap" }}>
                 {kombiCount ? `PICKS · ${kombiCount} IN KOMBI ›` : "PICKS ›"}

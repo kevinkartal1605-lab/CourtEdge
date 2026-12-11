@@ -2,6 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
+import SportShell from "@/components/sport/SportShell";
+import SportLive from "@/components/sport/SportLive";
+import { useSportSlip } from "@/components/sport/useSportSlip";
+import Overview from "@/components/courtvision/Overview";
+import type { LiveGame } from "@/components/courtvision/LiveCenter";
+import type { LiveEvent } from "@/app/api/sport-live/route";
+import type { NbaGame } from "@/lib/nba/types";
+import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } from "lucide-react";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { FootballSnapshot, LeagueData, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamSeason, UpcomingMatch } from "@/lib/football/types";
@@ -204,23 +212,26 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
   );
 }
 
-type View = "dashboard" | "spiele" | "tipps" | "teams" | "torschuetzen" | "scheine";
+type View = "overview" | "live" | "matchups" | "combined" | "statistics" | "players" | "slips";
 
-const NAV: { id: View; label: string }[] = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "spiele", label: "Spiele" },
-  { id: "tipps", label: "Tipp-Kandidaten" },
-  { id: "teams", label: "Teams" },
-  { id: "torschuetzen", label: "Torschützen" },
-  { id: "scheine", label: "Scheine" },
+const NAV = [
+  { id: "overview" as const, label: "Dashboard", icon: LayoutDashboard },
+  { id: "live" as const, label: "Live", icon: Radio },
+  { id: "matchups" as const, label: "Begegnungen", icon: Swords },
+  { id: "players" as const, label: "Spieler", icon: Users },
+  { id: "statistics" as const, label: "Teams", icon: BarChart3 },
+  { id: "combined" as const, label: "Kombis", icon: Layers3 },
+  { id: "slips" as const, label: "Scheine", icon: Trophy },
 ];
 
-const SPORTS = [
-  { href: "/", label: "NBA" },
-  { href: "/fussball", label: "Fußball", active: true },
-  { href: "/eishockey", label: "Eishockey" },
-  { href: "/nfl", label: "NFL" },
-];
+const TITLES: Partial<Record<View, { title: string; text: string }>> = {
+  live: { title: "Live", text: "Laufende Spiele und Ergebnisse von heute aus allen Ligen." },
+  matchups: { title: "Begegnungen", text: "Alle Spiele der nächsten 7 Tage mit Formanalyse und allen Wettmärkten." },
+  players: { title: "Spieler", text: "Torschützen je Liga – antippen öffnet das Team." },
+  statistics: { title: "Teams", text: "Liga wählen: Tabelle, Form und jedes Team mit eigenen Statistiken." },
+  combined: { title: "Kombis", text: "Tipp-Kandidaten aus allen Märkten – mit + direkt in den Schein." },
+  slips: { title: "Scheine", text: "Dein aktueller Schein, gespeicherte Scheine und Bilanz." },
+};
 
 const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 14 } as const;
 const eyebrow = { fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: C.gold, textTransform: "uppercase" as const };
@@ -250,80 +261,6 @@ function FormRow({ matches }: { matches: TeamMatch[] }) {
         return <span key={m.eventId} title={`${m.opponent} ${m.goalsFor}:${m.goalsAgainst}`} style={{ width: 18, height: 18, borderRadius: 4, fontSize: 10, fontWeight: 800, display: "grid", placeItems: "center", background: r === "S" ? "#17402a" : r === "U" ? "#3d3418" : "#47191a", color: r === "S" ? C.win : r === "U" ? C.draw : C.loss }}>{r}</span>;
       })}
     </span>
-  );
-}
-
-/* ---------- Dashboard ---------- */
-function DashboardView({ data, openTeam, openLeague }: { data: FootballSnapshot; openTeam: (id: string) => void; openLeague: (slug: string) => void }) {
-  const now = Date.now();
-  const soon = data.matches.filter((m) => new Date(m.date).getTime() < now + 36 * 3600000);
-  const topTips = useMemo(
-    () => soon.flatMap(candidatesFor).filter((c) => c.p >= 80 && c.rate.games >= 8).sort((a, b) => b.p - a.p || b.rate.games - a.rate.games).slice(0, 8),
-    [soon]
-  );
-  const scorers = (data.leagueData ?? []).flatMap((l) => l.scorers.map((s) => ({ ...s, league: l.league.name }))).sort((a, b) => b.goals - a.goals).slice(0, 5);
-  const leaders = (data.leagueData ?? []).filter((l) => l.standings.length);
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <section style={card}>
-        <div style={eyebrow}>Nächste 36 Stunden</div>
-        <h2 style={{ margin: "4px 0 10px", fontSize: 20 }}>{soon.length} Spiele</h2>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {soon.slice(0, 6).map((m) => <MatchCard key={m.eventId} match={m} />)}
-          {soon.length > 6 && <p style={{ margin: 0, fontSize: 12, color: C.muted }}>Alle weiteren Spiele unter „Spiele“.</p>}
-        </div>
-      </section>
-
-      <section style={card}>
-        <div style={eyebrow}>Top-Tipps</div>
-        <h2 style={{ margin: "4px 0 10px", fontSize: 20 }}>Ab 80 % in den letzten 10 Spielen</h2>
-        {topTips.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Gerade keine Tipps über 80 %.</p>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {topTips.map((c, i) => (
-            <div key={`${c.leg.id}-${i}`} style={{ display: "flex", alignItems: "center", gap: 10, background: C.soft, borderRadius: 10, padding: "8px 10px" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 11, color: C.muted }}>{c.match.league.name} · {timeLabel(c.match.date)}</div>
-                <div style={{ fontSize: 13, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.match.home.team.name} – {c.match.away.team.name}</div>
-                <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>{c.label}</div>
-              </div>
-              <b style={{ fontSize: 18, color: rateColor(c.p) }}>{c.p} %</b>
-              <AddToSlip leg={c.leg} />
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section style={card}>
-        <div style={eyebrow}>Tabellenführer</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 6, marginTop: 8 }}>
-          {leaders.map((l) => (
-            <button type="button" key={l.league.slug} onClick={() => openLeague(l.league.slug)}
-              style={{ textAlign: "left", background: C.soft, border: `1px solid ${C.border}`, borderRadius: 10, padding: "8px 10px", color: C.text, cursor: "pointer", minHeight: 56 }}>
-              <div style={{ fontSize: 11, color: C.muted }}>{l.league.name}</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, fontSize: 13 }}>
-                <Logo src={l.standings[0].team.logo} name={l.standings[0].team.name} size={18} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.standings[0].team.name}</span>
-              </div>
-              <div style={{ fontSize: 11, color: C.gold }}>{l.standings[0].points} Punkte</div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section style={card}>
-        <div style={eyebrow}>Torschützen</div>
-        <h2 style={{ margin: "4px 0 10px", fontSize: 20 }}>Die Besten aller Ligen</h2>
-        {scorers.map((s, i) => (
-          <button type="button" key={s.playerId + s.league} onClick={() => openTeam(s.teamId)}
-            style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "8px 4px", background: "none", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, color: C.text, cursor: "pointer", textAlign: "left" }}>
-            <span style={{ width: 22, color: C.muted, fontWeight: 800 }}>{i + 1}.</span>
-            <span style={{ flex: 1, minWidth: 0 }}><b>{s.name}</b><span style={{ display: "block", fontSize: 11, color: C.muted }}>{s.team} · {s.league}</span></span>
-            <b style={{ fontSize: 18, color: C.gold }}>{s.goals}</b>
-          </button>
-        ))}
-      </section>
-    </div>
   );
 }
 
@@ -610,9 +547,11 @@ function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id
 export default function FootballDashboard() {
   const [data, setData] = useState<FootballSnapshot | null>(null);
   const [error, setError] = useState("");
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>("overview");
   const [teamsLeague, setTeamsLeague] = useState("ger.1");
   const [teamId, setTeamId] = useState<string | null>(null);
+  const [live, setLive] = useState<Record<string, LiveGame>>({});
+  const slip = useSportSlip();
 
   useEffect(() => {
     fetch("/api/football", { cache: "no-store" })
@@ -622,53 +561,89 @@ export default function FootballDashboard() {
         setData(json as FootballSnapshot);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Fehler beim Laden."));
+    // Live-Stand fürs Dashboard einmal laden
+    fetch("/api/sport-live?sport=soccer", { cache: "no-store" }).then((r) => r.json()).then((json) => setLive(toLiveMap(json.events ?? []))).catch(() => undefined);
   }, []);
 
-  const go = (v: View) => { setView(v); if (v !== "teams") setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const openTeam = (id: string) => { setTeamId(id); setView("teams"); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const openLeague = (slug: string) => { setTeamsLeague(slug); setTeamId(null); setView("teams"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const go = (v: View) => { setView(v); if (v !== "statistics") setTeamId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  const soon = useMemo(() => (data?.matches ?? []).filter((m) => new Date(m.date).getTime() < Date.now() + 24 * 3600000), [data]);
+  const logos = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of data?.matches ?? []) for (const t of [m.home.team, m.away.team]) if (t.abbreviation && t.logo) map[t.abbreviation.toUpperCase()] = t.logo;
+    for (const e of Object.values(live)) for (const t of e.teams) if (t.abbreviation && t.logo) map[t.abbreviation.toUpperCase()] = t.logo;
+    return map;
+  }, [data, live]);
+  const games = useMemo(() => (data?.matches ?? []).map((m) => ({
+    id: m.eventId, date: m.date, status: "scheduled",
+    homeTeam: { id: m.home.team.id, name: m.home.team.name, abbreviation: m.home.team.abbreviation },
+    awayTeam: { id: m.away.team.id, name: m.away.team.name, abbreviation: m.away.team.abbreviation },
+  })) as unknown as NbaGame[], [data]);
+  const heroes = useMemo(() => {
+    const ids = new Set(soon.flatMap((m) => [m.home.team.id, m.away.team.id]));
+    return (data?.leagueData ?? []).flatMap((l) => l.scorers).filter((s) => ids.has(s.teamId))
+      .sort((a, b) => b.goals - a.goals).slice(0, 6)
+      .map((s) => ({ id: s.playerId, name: s.name, team: data?.teams?.[s.teamId]?.team.abbreviation ?? "" }));
+  }, [data, soon]);
+  const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
-    <main style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "Arial, Helvetica, sans-serif" }}>
-      <header style={{ position: "sticky", top: 0, zIndex: 50, background: "rgba(17,6,7,.96)", borderBottom: `1px solid ${C.border}`, backdropFilter: "blur(6px)" }}>
-        <div style={{ maxWidth: 900, margin: "0 auto", padding: "10px 12px 0" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 2, color: C.gold }}>COURTEDGE</div>
-              <div style={{ fontSize: 20, fontWeight: 900 }}>Fußball</div>
-            </div>
-            <nav aria-label="Sportart" style={{ display: "flex", gap: 4 }}>
-              {SPORTS.map((s) => (
-                <a key={s.href} href={s.href} aria-current={s.active ? "page" : undefined}
-                  style={{ padding: "6px 10px", borderRadius: 999, fontSize: 12, fontWeight: 800, textDecoration: "none", color: s.active ? C.bg : C.muted, background: s.active ? C.gold : "transparent", border: `1px solid ${s.active ? C.gold : C.border}` }}>{s.label}</a>
-              ))}
-            </nav>
-          </div>
-          <nav aria-label="Bereiche" style={{ display: "flex", gap: 4, overflowX: "auto", marginTop: 8 }}>
-            {NAV.map((n) => (
-              <button type="button" key={n.id} onClick={() => go(n.id)} aria-current={view === n.id ? "page" : undefined}
-                style={{ flexShrink: 0, minHeight: 44, padding: "0 14px", background: "none", border: 0, borderBottom: `3px solid ${view === n.id ? C.gold : "transparent"}`, color: view === n.id ? C.text : C.muted, fontWeight: 800, fontSize: 14, cursor: "pointer" }}>{n.label}</button>
-            ))}
-          </nav>
-        </div>
-      </header>
-
-      <div style={{ maxWidth: 900, margin: "0 auto", padding: "14px 12px 96px" }}>
-        {error && <p style={{ color: C.loss }}>{error}</p>}
-        {!data && !error && <p style={{ color: C.muted }}>Lade Fußball-Daten …</p>}
-        {data && (
-          <>
-            {data.generatedAt && <div style={{ fontSize: 11, color: C.muted, marginBottom: 10 }}>Stand: {new Date(data.generatedAt).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" })} · Daten: ESPN</div>}
-            {view === "dashboard" && <DashboardView data={data} openTeam={openTeam} openLeague={openLeague} />}
-            {view === "spiele" && <GamesView data={data} />}
-            {view === "tipps" && <TipsView data={data} />}
-            {view === "teams" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} />}
-            {view === "torschuetzen" && <ScorersView data={data} openTeam={openTeam} />}
-            {view === "scheine" && <section style={card}><SlipContent /></section>}
-          </>
-        )}
-      </div>
-      {view !== "scheine" && <SportSlip />}
-    </main>
+    <SportShell sport="fussball" sportName="Fußball" nav={NAV} active={view} onChange={go} titles={TITLES}
+      dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
+      {error && <p style={{ color: C.loss }}>{error}</p>}
+      {!data && !error && <p style={{ color: C.muted }}>Lade Fußball-Daten …</p>}
+      {data && (
+        <>
+          {view === "overview" && (
+            <Overview
+              games={games}
+              live={live}
+              slips={slipsForOverview}
+              kombiCount={slip.legs.length}
+              teamCount={Object.keys(data.teams ?? {}).length}
+              recent={[]}
+              spotlight={heroes}
+              onNavigate={(t) => go(t as View)}
+              onOpenRecent={() => undefined}
+              config={{
+                title: "FUSSBALL",
+                tagline: "DER TAG DER TORE",
+                heroesTitle: "DIE TORJÄGER DES TAGES",
+                logoOf: (abbr) => (abbr ? logos[abbr.toUpperCase()] ?? "" : ""),
+                headshotOf: (id) => `https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png`,
+                nextLabel: (date) => {
+                  const d = date ? new Date(date) : null;
+                  const today = new Date().toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+                  return d && d.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" }) === today ? "Heute" : "Morgen";
+                },
+              }}
+            />
+          )}
+          {view === "live" && <SportLive sport="soccer" onEvents={(events) => setLive(toLiveMap(events))} />}
+          {view === "matchups" && <GamesView data={data} />}
+          {view === "combined" && <TipsView data={data} />}
+          {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} />}
+          {view === "players" && <ScorersView data={data} openTeam={openTeam} />}
+          {view === "slips" && <section style={card}><SlipContent /></section>}
+          <div style={{ height: 80 }} />
+        </>
+      )}
+      {view !== "slips" && <SportSlip />}
+    </SportShell>
   );
+}
+
+function toLiveMap(events: LiveEvent[]): Record<string, LiveGame> {
+  const map: Record<string, LiveGame> = {};
+  for (const e of events) {
+    map[e.id] = {
+      id: e.id, state: e.state, detail: e.detail, startTime: e.date,
+      teams: [
+        { abbreviation: e.home.abbreviation, name: e.home.name, logo: e.home.logo, score: e.home.score, homeAway: "home" },
+        { abbreviation: e.away.abbreviation, name: e.away.name, logo: e.away.logo, score: e.away.score, homeAway: "away" },
+      ],
+    };
+  }
+  return map;
 }
