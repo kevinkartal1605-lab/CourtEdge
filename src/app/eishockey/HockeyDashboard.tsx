@@ -33,8 +33,8 @@ const MATCH_MARKETS: { key: MarketKey; label: string }[] = [
   { key: "after2Over35", label: "Nach 2 Dritteln über 3,5" },
 ];
 
-const pct = (r: Rate) => (r.games ? Math.round((r.hits / r.games) * 100) : null);
-const combined = (a: Rate, b: Rate): Rate => ({ hits: a.hits + b.hits, games: a.games + b.games });
+const pct = (r?: Rate) => (r && r.games ? Math.round((r.hits / r.games) * 100) : null);
+const combined = (a?: Rate, b?: Rate): Rate => ({ hits: (a?.hits ?? 0) + (b?.hits ?? 0), games: (a?.games ?? 0) + (b?.games ?? 0) });
 const rateColor = (p: number | null) => (p === null ? C.muted : p >= 80 ? C.win : p >= 60 ? C.gold : C.text);
 const fmtOdds = (n?: number) => (n ? n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "–");
 const fmtNum = (n: number | null) => (n === null ? "–" : n.toLocaleString("de-DE", { maximumFractionDigits: 1 }));
@@ -61,7 +61,7 @@ function candidatesFor(match: UpcomingMatch): Candidate[] {
     for (const m of TEAM_MARKETS) {
       const r = form.rates[m.key];
       const p = pct(r);
-      if (p === null) continue;
+      if (!r || p === null) continue;
       const odds = m.key === "win" ? match.odds?.[side] : m.key === "puckPlus15" ? (side === "home" ? (match.odds?.puckLineHome === 1.5 ? match.odds?.puckHome : undefined) : (match.odds?.puckLineHome === -1.5 ? match.odds?.puckAway : undefined)) : m.key === "puckMinus15" ? (side === "home" ? (match.odds?.puckLineHome === -1.5 ? match.odds?.puckHome : undefined) : (match.odds?.puckLineHome === 1.5 ? match.odds?.puckAway : undefined)) : undefined;
       out.push({ match, label: m.label, team: form.team.name, rate: r, p, odds });
     }
