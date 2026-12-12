@@ -829,7 +829,9 @@ export default function FootballDashboard() {
       .then(async (r) => {
         const json = await r.json();
         if (!r.ok) throw new Error(json.error ?? "Fußball-Daten konnten nicht geladen werden.");
-        setData(json as FootballSnapshot);
+        // Spiele, die schon länger als 3 Std. laufen, sind vorbei – nicht mehr als „anstehend“ zeigen
+        const snap = json as FootballSnapshot;
+        setData({ ...snap, matches: snap.matches.filter((m) => new Date(m.date).getTime() > Date.now() - 3 * 3600000) });
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Fehler beim Laden."));
     // Live-Stand fürs Dashboard einmal laden

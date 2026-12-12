@@ -689,7 +689,9 @@ export default function NflDashboard() {
       .then(async (r) => {
         const json = await r.json();
         if (!r.ok) throw new Error(json.error ?? "Daten konnten nicht geladen werden.");
-        setData(json as NflSnapshot);
+        // Spiele, die schon länger als 3 Std. laufen, sind vorbei – nicht mehr als „anstehend“ zeigen
+        const snap = json as NflSnapshot;
+        setData({ ...snap, games: snap.games.filter((m) => new Date(m.date).getTime() > Date.now() - 3 * 3600000) });
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Fehler beim Laden."));
     fetch("/api/sport-live?sport=nfl", { cache: "no-store" }).then((r) => r.json()).then((json) => setLive(toLiveMap(json.events ?? []))).catch(() => undefined);
