@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
@@ -660,6 +661,10 @@ function PlayerGamelogBlock({ data, player, next }: { data: FootballSnapshot; pl
   );
 }
 
+function leagueSlugOf(data: FootballSnapshot, teamId: string): string | undefined {
+  return (data.leagueData ?? []).find((l) => l.standings.some((st) => st.team.id === teamId) || l.scorers.some((x) => x.teamId === teamId))?.league.slug;
+}
+
 function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnapshot; player: PlayerAgg; onBack: () => void; openTeam: (id: string) => void }) {
   const log = (data.players ?? []).find((p) => p.id === player.playerId);
   const season = data.teams?.[player.teamId];
@@ -699,6 +704,7 @@ function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnaps
           <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{player.leagues.join(" · ")}</div>
         </div>
       </section>
+      <AthleteBioCard sport="soccer" id={player.playerId} league={log?.leagueSlug ?? leagueSlugOf(data, player.teamId)} />
       {log && <PlayerGamelogBlock data={data} player={log} next={next} />}
       <section style={card}>
         <div style={eyebrow}>Statistiken</div>

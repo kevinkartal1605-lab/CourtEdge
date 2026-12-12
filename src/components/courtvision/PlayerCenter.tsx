@@ -20,6 +20,7 @@ import { resolveTeamAbbreviation, getPlayerImage, valueText, optionalValue, shor
 import type { RecentItem } from "./Overview";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import { useBackNavigation } from "./useBackNavigation";
+import AthleteBioCard from "../sport/AthleteBioCard";
 import VsPanel from "./VsPanel";
 
 type PlayerEntry = {
@@ -469,6 +470,8 @@ function PlayerProfile({
           {season && <p>{season.gamesPlayed} absolvierte Spiele · {valueText(season.minutesPerGame)} Minuten pro Spiel</p>}
         </div>
       </div>
+
+      <AthleteBioCard sport="nba" id={String(player.id)} />
 
       <div className={styles.profileStatsGrid}>
         {[

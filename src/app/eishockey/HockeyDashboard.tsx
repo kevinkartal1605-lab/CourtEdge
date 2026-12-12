@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
@@ -476,6 +477,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
           </button>
         </div>
       </section>
+      <AthleteBioCard sport="nhl" id={player.id} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
         {tile("Spiele", `${player.gamesPlayed}`)}
         {tile("Punkte / Spiel", per(player.points), true)}
