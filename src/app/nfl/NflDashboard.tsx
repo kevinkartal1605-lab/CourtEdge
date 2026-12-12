@@ -15,6 +15,7 @@ import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } fro
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { NflPlayer, NflPlayerGame, NflProjection, NflTeamGame, NflLeader as Leader, NflMarketKey as MarketKey, NflRate as Rate, NflSnapshot, NflTeamForm as TeamForm, NflUpcomingGame as UpcomingMatch } from "@/lib/nfl/types";
+import { ScorerContext, ScorerPicks, AllScorerPicks, anytime, type ScorerPick } from "@/components/sport/ScorerPicks";
 
 const C = {
   bg: "#110607", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90",
@@ -116,6 +117,39 @@ function ProjectionLine({ match }: { match: UpcomingMatch }) {
   );
 }
 
+/** Touchdown-Prognose (Anytime TD, ohne Pass-TDs): nur Spieler ab 40 % */
+function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
+  const all = Object.values(data.teamGames ?? {}).flat().map((g) => g.pointsAgainst);
+  const leaguePa = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 22;
+  const byTeam = new Map<string, NflPlayer[]>();
+  for (const p of data.players ?? []) byTeam.set(p.teamId, [...(byTeam.get(p.teamId) ?? []), p]);
+  const out: Record<string, ScorerPick[]> = {};
+  for (const m of data.games) {
+    const picks: ScorerPick[] = [];
+    for (const [own, opp] of [[m.home, m.away], [m.away, m.home]] as const) {
+      const factor = opp.avgAgainst ? Math.min(1.3, Math.max(0.75, opp.avgAgainst / leaguePa)) : 1;
+      for (const p of byTeam.get(own.team.id) ?? []) {
+        if (p.gamesPlayed < 4) continue;
+        const td = (g: PGame) => (g.rushTd ?? 0) + (g.recTd ?? 0);
+        const last = p.games.slice(0, 6);
+        const recent = last.length ? last.reduce((a, g) => a + td(g), 0) / last.length : 0;
+        const lambda = (0.55 * recent + 0.45 * ((p.rushTd + p.recTd) / p.gamesPlayed)) * factor;
+        const pct = anytime(lambda);
+        if (pct < 40) continue;
+        const hits = last.filter((g) => td(g) > 0).length;
+        picks.push({
+          playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
+          detail: `${p.rushTd + p.recTd} TDs in ${p.gamesPlayed} Sp. · TD in ${hits} der letzten ${last.length}`,
+          leg: legFor(m, `NFL:${m.eventId}:td:${p.id}`, `${p.name} erzielt einen Touchdown`, Math.round(pct)),
+        });
+      }
+    }
+    picks.sort((a, b) => b.pct - a.pct);
+    if (picks.length) out[m.eventId] = picks.slice(0, 4);
+  }
+  return out;
+}
+
 function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; initiallyOpen?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [history, setHistory] = useState<"home" | "away" | null>(null);
@@ -147,6 +181,7 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
         <ProjectionLine match={match} />
         <span style={{ fontSize: 12, color: C.gold, fontWeight: 700 }}>{open ? "Analyse schließen" : "Analyse öffnen"}</span>
       </button>
+      <ScorerPicks eventId={match.eventId} title="Touchdown-Prognose" />
 
       {open && (
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -661,6 +696,7 @@ export default function NflDashboard() {
   }, []);
 
   const openPlayer = (id: string) => { setPlayerId(id); setView("players"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const scorers = useMemo(() => (data ? nflScorers(data) : {}), [data]);
   const projections = useMemo(() => Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p])), [data]);
   const go = (v: View) => { setView(v); if (v === "statistics" && v !== view) setTeamId(null); if (v === "players" && v !== view) setPlayerId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
@@ -689,6 +725,7 @@ export default function NflDashboard() {
   const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
+    <ScorerContext.Provider value={scorers}>
     <ProjectionContext.Provider value={projections}>
     <SportShell sport="nfl" sportName="NFL" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
@@ -716,7 +753,12 @@ export default function NflDashboard() {
           )}
           {view === "live" && <SportLive sport="nfl" onEvents={(events) => setLive(toLiveMap(events))} />}
           {view === "matchups" && <GamesList data={data} />}
-          {view === "combined" && <TipsList data={data} />}
+          {view === "combined" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <AllScorerPicks title="Touchdown-Prognose" intro="Spieler mit mindestens 40 % Chance auf einen Touchdown (Lauf oder Fang) – aus TD-Quote und Abwehr des Gegners." onOpenPlayer={openPlayer} />
+              <TipsList data={data} />
+            </div>
+          )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} onOpenPlayer={openPlayer} />}
           {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onBack={backToPlayers} onOpenTeam={openTeam} />}
           {view === "slips" && <section style={box}><SlipContent /></section>}
@@ -726,6 +768,7 @@ export default function NflDashboard() {
       {view !== "slips" && <SportSlip />}
     </SportShell>
     </ProjectionContext.Provider>
+    </ScorerContext.Provider>
   );
 }
 

@@ -15,6 +15,7 @@ import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } fro
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { NhlPlayer, NhlProjection, NhlTeamGame, NhlLeader as Leader, NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
+import { ScorerContext, ScorerPicks, AllScorerPicks, anytime, type ScorerPick } from "@/components/sport/ScorerPicks";
 
 const C = {
   bg: "#110607", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90",
@@ -125,6 +126,38 @@ function ProjectionLine({ match }: { match: UpcomingMatch }) {
   );
 }
 
+/** Torschützen-Prognose: nur Spieler mit echter Chance (ab 35 %) */
+function nhlScorers(data: NhlSnapshot): Record<string, ScorerPick[]> {
+  const forms = data.games.flatMap((g) => [g.home, g.away]).map((f) => f.avgGoalsAgainst).filter((x): x is number => x !== null);
+  const leagueGa = forms.length ? forms.reduce((a, b) => a + b, 0) / forms.length : 3;
+  const byTeam = new Map<string, NhlPlayer[]>();
+  for (const p of data.players ?? []) byTeam.set(p.teamId, [...(byTeam.get(p.teamId) ?? []), p]);
+  const out: Record<string, ScorerPick[]> = {};
+  for (const m of data.games) {
+    const picks: ScorerPick[] = [];
+    for (const [own, opp] of [[m.home, m.away], [m.away, m.home]] as const) {
+      const factor = opp.avgGoalsAgainst ? Math.min(1.25, Math.max(0.8, opp.avgGoalsAgainst / leagueGa)) : 1;
+      for (const p of byTeam.get(own.team.id) ?? []) {
+        if (p.gamesPlayed < 5) continue;
+        const last = p.games.slice(0, 10);
+        const recent = last.length ? last.reduce((a, g) => a + g.goals, 0) / last.length : 0;
+        const lambda = (0.6 * recent + 0.4 * (p.goals / p.gamesPlayed)) * factor;
+        const pct = anytime(lambda);
+        if (pct < 35) continue;
+        const hits = last.filter((g) => g.goals > 0).length;
+        picks.push({
+          playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
+          detail: `${p.goals} Tore in ${p.gamesPlayed} Sp. · traf in ${hits} der letzten ${last.length}`,
+          leg: { ...metaOf(m), id: `Eishockey:${m.eventId}:scorer:${p.id}`, label: `${p.name} trifft (Torschütze)` } as SlipLeg,
+        });
+      }
+    }
+    picks.sort((a, b) => b.pct - a.pct);
+    if (picks.length) out[m.eventId] = picks.slice(0, 4);
+  }
+  return out;
+}
+
 function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; initiallyOpen?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [history, setHistory] = useState<"home" | "away" | null>(null);
@@ -156,6 +189,7 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
         <ProjectionLine match={match} />
         <span style={{ fontSize: 12, color: C.gold, fontWeight: 700 }}>{open ? "Analyse schließen" : "Analyse öffnen"}</span>
       </button>
+      <ScorerPicks eventId={match.eventId} title="Torschützen-Prognose" />
 
       {open && (
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -601,9 +635,11 @@ export default function HockeyDashboard() {
       .filter((l) => (seen.has(l.playerId) ? false : (seen.add(l.playerId), true))).slice(0, 6)
       .map((l) => ({ id: l.playerId, name: l.name, team: l.teamAbbreviation }));
   }, [data, soon]);
+  const scorers = useMemo(() => (data ? nhlScorers(data) : {}), [data]);
   const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
+    <ScorerContext.Provider value={scorers}>
     <ProjectionContext.Provider value={Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p]))}>
     <SportShell sport="eishockey" sportName="Eishockey" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
@@ -631,7 +667,12 @@ export default function HockeyDashboard() {
           )}
           {view === "live" && <SportLive sport="nhl" onEvents={(events) => setLive(toLiveMap(events))} />}
           {view === "matchups" && <GamesList data={data} />}
-          {view === "combined" && <TipsList data={data} />}
+          {view === "combined" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <AllScorerPicks title="Torschützen-Prognose" intro="Spieler mit mindestens 35 % Chance auf ein Tor – aus Torquote (letzte 10 + Saison) und Abwehr des Gegners." />
+              <TipsList data={data} />
+            </div>
+          )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} />}
           {view === "slips" && <section style={box}><SlipContent /></section>}
@@ -641,6 +682,7 @@ export default function HockeyDashboard() {
       {view !== "slips" && <SportSlip />}
     </SportShell>
     </ProjectionContext.Provider>
+    </ScorerContext.Provider>
   );
 }
 
