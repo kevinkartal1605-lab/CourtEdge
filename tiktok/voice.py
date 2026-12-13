@@ -21,7 +21,15 @@ async def main():
     mode = sys.argv[1]
     voices = [v for v in await edge_tts.list_voices() if v["Locale"].startswith("de-")]
     print("DEUTSCHE STIMMEN:", ", ".join(f'{v["ShortName"]} ({v["Gender"]})' for v in voices))
-    if mode == "samples":
+    if mode == "extra":
+        for name in ["de-DE-ConradNeural", "de-DE-KatjaNeural", "de-DE-AmalaNeural", "de-DE-KillianNeural", "de-DE-FlorianMultilingualNeural", "de-DE-SeraphinaMultilingualNeural"]:
+            try:
+                await say(f"Hi. Tipps des Tages: Jahmyr Gibbs erzielt einen Touchdown. 19 Touchdowns in nur 12 Spielen.", name, f"{OUT}/{name}.mp3")
+                print("OK", name)
+            except Exception as e:
+                print("FEHLT", name, type(e).__name__)
+                if os.path.exists(f"{OUT}/{name}.mp3"): os.remove(f"{OUT}/{name}.mp3")
+    elif mode == "samples":
         for v in voices:
             name = v["ShortName"].split("-")[-1].replace("Neural", "").replace("Multilingual", "")
             await say(f"Hi, ich bin {name}. Tipps des Tages: Jahmyr Gibbs erzielt einen Touchdown. 19 Touchdowns in nur 12 Spielen.", v["ShortName"], f"{OUT}/{v['ShortName']}.mp3")
