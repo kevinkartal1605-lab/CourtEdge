@@ -1,0 +1,26 @@
+name: TikTok-Stimme
+
+# Erzeugt Sprachaufnahmen mit edge-tts (kostenlose Edge-Vorlesestimmen) – nur von Hand gestartet.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "samples = Hörbeispiel aller deutschen Stimmen, scenes = Video-Text sprechen"
+        default: samples
+      voice:
+        description: "Stimme für scenes, z. B. de-DE-ConradNeural"
+        default: de-DE-ConradNeural
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "edge-tts==7.*"
+      - run: python tiktok/voice.py "${{ inputs.mode }}" "${{ inputs.voice }}"
+      - name: Als Text ins Protokoll (zum Abholen)
+        run: cd out && tar czf ../voice.tgz . && cd .. && echo "VOICE_TGZ_START" && base64 -w0 voice.tgz && echo && echo "VOICE_TGZ_END"
