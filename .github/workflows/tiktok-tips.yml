@@ -1,0 +1,17 @@
+name: TikTok-Tipps
+
+# Rechnet die „Tipps des Tages" für ein TikTok-Video aus (nur von Hand gestartet).
+on:
+  workflow_dispatch:
+
+jobs:
+  tips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tipps ausrechnen
+        run: npx -y tsx@4 scripts/tiktok-tips.ts
