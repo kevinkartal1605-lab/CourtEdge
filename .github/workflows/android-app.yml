@@ -1,0 +1,46 @@
+name: Android-App
+
+# Baut CourtEdge als Android-App (APK zum direkten Installieren) über Expo – nur von Hand gestartet.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Expo-Schlüssel prüfen
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then echo "::error::EXPO_TOKEN fehlt in den Repo-Secrets"; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Expo-Projekt anlegen (aktuelle Vorlage) und unsere Dateien einsetzen
+        run: |
+          npx -y create-expo-app@latest mobile --template blank-typescript --no-install
+          cp mobile-src/App.tsx mobile-src/app.json mobile-src/eas.json mobile/
+          cp mobile-src/assets/* mobile/assets/
+          cd mobile
+          npm install
+          npx expo install react-native-webview react-native-safe-area-context expo-status-bar
+
+      - name: Mit dem Expo-Konto verbinden
+        working-directory: mobile
+        run: |
+          npx -y eas-cli@latest whoami
+          npx -y eas-cli@latest init --non-interactive --force
+
+      - name: APK in der Expo-Cloud bauen
+        working-directory: mobile
+        run: |
+          npx -y eas-cli@latest build -p android --profile apk --non-interactive --wait --json > build.json
+          cat build.json
+          echo "APK_URL $(jq -r '.[0].artifacts.applicationArchiveUrl // .[0].artifacts.buildUrl' build.json)"
