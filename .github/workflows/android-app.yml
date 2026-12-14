@@ -27,10 +27,11 @@ jobs:
         run: |
           npx -y create-expo-app@latest mobile --template blank-typescript --no-install
           cp mobile-src/App.tsx mobile-src/app.json mobile-src/eas.json mobile/
+          if [ -f mobile-src/google-services.json ]; then cp mobile-src/google-services.json mobile/; else echo "::error::mobile-src/google-services.json fehlt"; exit 1; fi
           cp mobile-src/assets/* mobile/assets/
           cd mobile
           npm install
-          npx expo install react-native-webview react-native-safe-area-context expo-status-bar
+          npx expo install react-native-webview react-native-safe-area-context expo-status-bar expo-notifications expo-constants expo-device
 
       - name: Mit dem Expo-Konto verbinden
         working-directory: mobile

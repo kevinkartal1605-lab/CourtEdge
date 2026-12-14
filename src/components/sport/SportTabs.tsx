@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { pushToken, syncFavorites } from "./useFavorites";
 import styles from "../courtvision/CourtVisionDashboard.module.css";
 
 export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten";
@@ -30,6 +31,13 @@ const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] 
 
 /** Die vier Sportarten als oberste Reiter (über Dashboard, Live, Begegnungen …) */
 export default function SportTabs({ active }: { active: SportKey }) {
+  // In der CourtEdge-App: Push-Schlüssel + Favoriten beim Server anmelden
+  useEffect(() => {
+    const sync = () => syncFavorites();
+    if (pushToken()) sync();
+    window.addEventListener("courtedge-push-token", sync);
+    return () => window.removeEventListener("courtedge-push-token", sync);
+  }, []);
   return (
     <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 5, width: "100%", marginBottom: 10 }}>
       {SPORTS.map((s) => (

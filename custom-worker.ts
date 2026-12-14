@@ -2,10 +2,11 @@
 // der die Daten-Updates bei GitHub anstößt. GitHubs eigener Zeitplan läuft zu unzuverlässig.
 // @ts-ignore – Datei entsteht erst beim Build
 import { default as handler } from "./.open-next/worker.js";
+import { runInjuryCheck, runNotifications } from "./src/lib/favorites/notify";
 
 const REPO = "kevinkartal1605-lab/courtedge";
 
-type Env = { GH_DISPATCH_TOKEN?: string };
+type Env = { GH_DISPATCH_TOKEN?: string; DATA?: Parameters<typeof runNotifications>[0] };
 
 /** Welche Pakete zu welcher (UTC-)Stunde neu gebaut werden */
 function jobsFor(hour: number): string[] {
@@ -19,7 +20,14 @@ function jobsFor(hour: number): string[] {
 
 export default {
   fetch: handler.fetch,
-  async scheduled(event: { scheduledTime: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+  async scheduled(event: { scheduledTime: number; cron: string }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    // Alle 2 Minuten: Benachrichtigungen für Favoriten
+    if (event.cron === "*/2 * * * *") {
+      if (env.DATA) ctx.waitUntil(runNotifications(env.DATA, event.scheduledTime).then((r) => console.log("Benachrichtigungen:", r)));
+      return;
+    }
+    // Stündlich: Verletzungen der Favoriten
+    if (env.DATA) ctx.waitUntil(runInjuryCheck(env.DATA).then((r) => console.log("Verletzungen:", r)));
     if (!env.GH_DISPATCH_TOKEN) return;
     const hour = new Date(event.scheduledTime).getUTCHours();
     ctx.waitUntil(Promise.all(jobsFor(hour).map((wf) =>

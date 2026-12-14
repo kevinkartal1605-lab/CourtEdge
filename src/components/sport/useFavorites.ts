@@ -38,8 +38,19 @@ function read(): Favorite[] {
 function write(list: Favorite[]) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* voll/gesperrt */ }
   window.dispatchEvent(new Event(EVENT));
-  // Für Benachrichtigungen auch beim Server ablegen (falls eingerichtet)
-  fetch("/api/favorites", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device: deviceId(), favorites: list }) }).catch(() => undefined);
+  syncFavorites(list);
+}
+
+/** Push-Schlüssel der CourtEdge-App (setzt die App selbst in die Seite) */
+export function pushToken(): string | null {
+  try { return localStorage.getItem("courtedge-push-token"); } catch { return null; }
+}
+
+/** Favoriten + Push-Schlüssel beim Server ablegen – damit Benachrichtigungen wissen, worauf sie achten sollen */
+export function syncFavorites(list: Favorite[] = read()) {
+  const token = pushToken();
+  if (!token && !list.length) return;
+  fetch("/api/favorites", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device: deviceId(), token, favorites: list }) }).catch(() => undefined);
 }
 
 /** Zufällige Geräte-Kennung (bleibt auf dem Gerät) */
