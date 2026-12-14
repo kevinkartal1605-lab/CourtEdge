@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useSportSlip, type SlipLeg } from "./useSportSlip";
+import { FavLineButton } from "./FavButtons";
+import type { Favorite } from "./useFavorites";
 
 /**
  * Leistungsverlauf wie in der NBA-App: Balken der letzten Spiele, verschiebbare
@@ -15,13 +17,15 @@ const fmt = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 1,
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
 
 export default function ThresholdChart({
-  eyebrow, title, metrics, leg, periods = [5, 10, 15],
+  eyebrow, title, metrics, leg, favLine, periods = [5, 10, 15],
 }: {
   eyebrow: string;
   title: (metric: ChartMetric) => string;
   metrics: ChartMetric[];
   /** Baut den Schein-Eintrag; ohne Angabe gibt es keinen Wettschein-Knopf */
   leg?: (metric: ChartMetric, direction: "OVER" | "UNDER", line: number, rate: number) => SlipLeg;
+  /** Baut den Favoriten für „Line merken“; null = für diesen Markt nicht möglich */
+  favLine?: (metric: ChartMetric, direction: "OVER" | "UNDER", line: number) => Omit<Favorite, "key" | "addedAt"> | null;
   periods?: number[];
 }) {
   const slip = useSportSlip();
@@ -82,12 +86,15 @@ export default function ThresholdChart({
         <div style={{ textAlign: "center", fontSize: 18, fontWeight: 800 }}>
           {direction === "OVER" ? "Über" : "Unter"} {fmt(line)} {metric.unit} · <span style={{ color: rate >= 70 ? C.win : rate >= 50 ? C.gold : C.loss }}>{hits}/{points.length} · {rate} %</span>
         </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {slipLeg && (
           <button type="button" onClick={() => slip.toggle(slipLeg)} aria-pressed={added}
-            style={{ alignSelf: "flex-start", minHeight: 50, padding: "0 22px", border: 0, background: added ? C.gold : `linear-gradient(180deg, #d63a3a, #9e1d22)`, color: added ? C.bg : "#fff2c2", fontWeight: 900, fontSize: 18, letterSpacing: 1, cursor: "pointer" }}>
+            style={{ minHeight: 50, padding: "0 22px", border: 0, background: added ? C.gold : `linear-gradient(180deg, #d63a3a, #9e1d22)`, color: added ? C.bg : "#fff2c2", fontWeight: 900, fontSize: 18, letterSpacing: 1, cursor: "pointer" }}>
             {added ? "✓ Im Schein" : "Zum Wettschein"}
           </button>
         )}
+        {(() => { const f = favLine?.(metric, direction, line); return f ? <FavLineButton fav={f} /> : null; })()}
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12, color: C.muted }}>

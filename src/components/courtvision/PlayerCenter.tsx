@@ -21,6 +21,7 @@ import type { RecentItem } from "./Overview";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import { useBackNavigation } from "./useBackNavigation";
 import AthleteBioCard from "../sport/AthleteBioCard";
+import { FavStar, FavLineButton } from "../sport/FavButtons";
 import VsPanel from "./VsPanel";
 
 type PlayerEntry = {
@@ -467,6 +468,7 @@ function PlayerProfile({
           <span className={styles.sectionEyebrow}>SPIELERPROFIL</span>
           <h2>{player.name}</h2>
           <span className={styles.profileTeam}><TeamLogo abbreviation={player.team} size={27} />{player.team || "Team nicht verfügbar"}</span>
+          <div style={{ margin: "8px 0" }}><FavStar fav={{ kind: "player", sport: "nba", id: String(player.id), name: player.name, teamId: player.team || undefined, team: player.team, image: getPlayerImage(player.id) }} /></div>
           {season && <p>{season.gamesPlayed} absolvierte Spiele · {valueText(season.minutesPerGame)} Minuten pro Spiel</p>}
         </div>
       </div>
@@ -627,6 +629,12 @@ function PlayerProfile({
             >
               Zum Wettschein
             </button>
+            {(metric === "points" || metric === "rebounds" || metric === "assists") && (() => {
+              const l = customThreshold.trim() ? Number(customThreshold.replace(",", ".")) : threshold;
+              if (!Number.isFinite(l) || l < 0) return null;
+              const label = metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : "Assists";
+              return <FavLineButton fav={{ kind: "line", target: "player", sport: "nba", id: String(player.id), name: player.name, teamId: player.team || undefined, team: player.team, image: getPlayerImage(player.id), stat: metric, statLabel: label, unit: label, line: l, dir: betDirection }} />;
+            })()}
           </div>
         </div>
 

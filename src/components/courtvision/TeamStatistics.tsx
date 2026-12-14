@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { FavStar } from "../sport/FavButtons";
 import {
   ChevronRight,
   ArrowLeft,
@@ -81,6 +82,7 @@ export default function TeamStatistics({
             <span className={styles.sectionEyebrow}>TEAMPROFIL</span>
             <h2>{selected.team.name}</h2>
             <span className={styles.profileTeam}>{selected.team.abbreviation}</span>
+            <div style={{ margin: "8px 0" }}><FavStar fav={{ kind: "team", sport: "nba", id: selected.team.abbreviation, name: selected.team.name, image: `https://a.espncdn.com/i/teamlogos/nba/500/${selected.team.abbreviation.toLowerCase()}.png` }} /></div>
             <p>{teamRecentGames.length} Spiele in der aktuellen Auswahl</p>
           </div>
         </div>

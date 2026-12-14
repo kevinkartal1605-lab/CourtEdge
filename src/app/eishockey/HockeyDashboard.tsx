@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { FavStar } from "@/components/sport/FavButtons";
+import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
@@ -353,6 +355,7 @@ function TeamProfile({ data, teamId, onBack }: { data: NhlSnapshot; teamId: stri
         <div>
           <div style={eyebrow}>Teamprofil</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 26 }}>{team.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "team", sport: "nhl", id: teamId, name: team.name, image: team.logo }} /></div>
           {standing && <div style={{ fontSize: 13, color: C.muted }}>Platz {standing.rank} · {standing.wins}-{standing.losses}-{standing.otLosses} · {standing.points} Punkte</div>}
         </div>
       </section>
@@ -363,6 +366,7 @@ function TeamProfile({ data, teamId, onBack }: { data: NhlSnapshot; teamId: stri
         {tile("Auswärts-Tore / Spiel", fmtNum(avg(awayG.map((g) => g.goalsFor))))}
       </div>
       <ThresholdChart
+        favLine={(m, dir, line) => ["for", "against", "total"].includes(m.key) ? { kind: "line", target: "team", sport: "nhl", id: teamId, name: team.name, image: team.logo, stat: m.key, statLabel: m.label, unit: `Tore ${m.key === "for" ? "erzielt" : m.key === "against" ? "kassiert" : "gesamt"}`, line, dir } : null}
         eyebrow="TORE-VERLAUF"
         title={(m) => `${m.label} · letzte Spiele`}
         metrics={metrics}
@@ -472,6 +476,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
         <div style={{ minWidth: 0 }}>
           <div style={eyebrow}>Spielerprofil · {player.position}</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 26 }}>{player.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "player", sport: "nhl", id: player.id, name: player.name, teamId: player.teamId, team: player.teamAbbreviation, image: player.headshot || `https://a.espncdn.com/i/headshots/nhl/players/full/${player.id}.png` }} /></div>
           <button type="button" onClick={() => onOpenTeam(player.teamId)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer" }}>
             <Logo src={team?.logo} name={player.teamAbbreviation} size={20} />{team?.name ?? player.teamAbbreviation} ›
           </button>
@@ -502,6 +507,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
         </section>
       )}
       <ThresholdChart
+        favLine={(m, dir, line) => PLAYER_STATS.nhl[m.key] ? { kind: "line", target: "player", sport: "nhl", id: player.id, name: player.name, teamId: player.teamId, team: player.teamAbbreviation, image: player.headshot || `https://a.espncdn.com/i/headshots/nhl/players/full/${player.id}.png`, stat: m.key, statLabel: m.label, unit: m.unit, line, dir } : null}
         eyebrow="LEISTUNGSVERLAUF"
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={metrics}

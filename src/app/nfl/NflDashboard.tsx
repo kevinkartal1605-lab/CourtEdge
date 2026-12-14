@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { FavStar } from "@/components/sport/FavButtons";
+import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
@@ -368,6 +370,7 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
         <div>
           <div style={eyebrow}>Teamprofil</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{team.team.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "team", sport: "nfl", id: team.team.id, name: team.team.name, image: team.team.logo }} /></div>
           <div style={{ fontSize: 12, color: C.muted }}>Bilanz {team.record ?? "–"}{st ? ` · Platz ${st.rank} der Liga${st.group ? ` · ${st.group}` : ""}` : ""}</div>
           <div style={{ marginTop: 6 }}><FormChips form={team} /></div>
         </div>
@@ -393,6 +396,7 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
         </div>
       </section>
       <ThresholdChart
+        favLine={(m, dir, line) => ["for", "against", "total"].includes(m.key) ? { kind: "line", target: "team", sport: "nfl", id: team.team.id, name: team.team.name, image: team.team.logo, stat: m.key, statLabel: m.label, unit: `Punkte ${m.key === "for" ? "erzielt" : m.key === "against" ? "kassiert" : "gesamt"}`, line, dir } : null}
         eyebrow="PUNKTE-VERLAUF"
         title={(m) => `${m.label} · letzte Spiele`}
         metrics={teamMetrics(data, team.games)}
@@ -537,6 +541,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
         <div style={{ minWidth: 0 }}>
           <div style={eyebrow}>Spielerprofil · {player.position}</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 24, textTransform: "uppercase" }}>{player.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "player", sport: "nfl", id: player.id, name: player.name, teamId: player.teamId, team: player.teamAbbreviation, image: player.headshot || headshot(player.id) }} /></div>
           <button type="button" onClick={() => onOpenTeam(player.teamId)} style={{ background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
             <Logo src={team?.team.logo} name={team?.team.name ?? ""} size={20} />{team?.team.name ?? player.teamAbbreviation} ›
           </button>
@@ -567,6 +572,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
         </section>
       )}
       <ThresholdChart
+        favLine={(m, dir, line) => PLAYER_STATS.nfl[m.key] ? { kind: "line", target: "player", sport: "nfl", id: player.id, name: player.name, teamId: player.teamId, team: player.teamAbbreviation, image: player.headshot || headshot(player.id), stat: m.key, statLabel: m.label, unit: m.unit, line, dir } : null}
         eyebrow="LEISTUNGSVERLAUF"
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={playerMetrics(player)}

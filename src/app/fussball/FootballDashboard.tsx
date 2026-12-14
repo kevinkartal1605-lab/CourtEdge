@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { FavStar } from "@/components/sport/FavButtons";
+import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
@@ -475,6 +477,7 @@ function TeamProfile({ data, teamId, onBack, openTeam }: { data: FootballSnapsho
         <div style={{ minWidth: 0 }}>
           <div style={eyebrow}>Teamprofil</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{season.team.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "team", sport: "soccer", id: teamId, name: season.team.name, image: season.team.logo, league: leagueSlugOf(data, teamId) }} /></div>
           {leagueRows.map(({ league, row }) => (
             <div key={league.slug} style={{ fontSize: 12, color: C.muted }}>{league.name}: <b style={{ color: C.text }}>Platz {row.rank}</b> · {row.points} Punkte · {row.goalsFor}:{row.goalsAgainst}</div>
           ))}
@@ -505,6 +508,7 @@ function TeamProfile({ data, teamId, onBack, openTeam }: { data: FootballSnapsho
       </section>
 
       <ThresholdChart
+        favLine={(m, dir, line) => ["for", "against", "total"].includes(m.key) ? { kind: "line", target: "team", sport: "soccer", id: teamId, name: season.team.name, image: season.team.logo, league: leagueSlugOf(data, teamId), stat: m.key, statLabel: m.label, unit: `Tore ${m.key === "for" ? "erzielt" : m.key === "against" ? "kassiert" : "gesamt"}`, line, dir } : null}
         eyebrow="TORE-VERLAUF"
         title={(m) => `${m.label} · letzte Spiele`}
         metrics={teamMetrics(data, season.matches)}
@@ -646,6 +650,7 @@ function PlayerGamelogBlock({ data, player, next }: { data: FootballSnapshot; pl
         </section>
       )}
       <ThresholdChart
+        favLine={(m, dir, line) => PLAYER_STATS.soccer[m.key] ? { kind: "line", target: "player", sport: "soccer", id: player.id, name: player.name, teamId: player.teamId, team: undefined, image: `https://a.espncdn.com/i/headshots/soccer/players/full/${player.id}.png`, league: player.leagueSlug, stat: m.key, statLabel: m.label, unit: m.unit, line, dir } : null}
         eyebrow="LEISTUNGSVERLAUF"
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={metrics}
@@ -698,6 +703,7 @@ function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnaps
         <div style={{ minWidth: 0 }}>
           <div style={eyebrow}>Spielerprofil</div>
           <h2 style={{ margin: "2px 0 4px", fontSize: 24 }}>{player.name}</h2>
+          <div style={{ margin: "6px 0" }}><FavStar fav={{ kind: "player", sport: "soccer", id: player.playerId, name: player.name, teamId: player.teamId, team: player.team, league: log?.leagueSlug ?? leagueSlugOf(data, player.teamId), image: `https://a.espncdn.com/i/headshots/soccer/players/full/${player.playerId}.png` }} /></div>
           <button type="button" onClick={() => openTeam(player.teamId)} style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: 0, color: C.gold, padding: 0, fontWeight: 700, cursor: "pointer" }}>
             <Logo src={season?.team.logo} name={player.team} size={18} />{player.team} ›
           </button>

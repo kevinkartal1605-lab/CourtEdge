@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import styles from "../courtvision/CourtVisionDashboard.module.css";
 
-export type SportKey = "nba" | "fussball" | "eishockey" | "nfl";
+export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten";
 
 const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] = [
   {
@@ -22,18 +22,22 @@ const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] 
     key: "nfl", href: "/nfl", label: "NFL",
     icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-35 12 12)" /><path d="M9 15l6-6M10.5 10.5l1 1M12.5 8.5l1 1M8.5 12.5l1 1" /></svg>,
   },
+  {
+    key: "favoriten", href: "/favoriten", label: "Favoriten",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" /></svg>,
+  },
 ];
 
 /** Die vier Sportarten als oberste Reiter (über Dashboard, Live, Begegnungen …) */
 export default function SportTabs({ active }: { active: SportKey }) {
   return (
-    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, width: "100%", marginBottom: 10 }}>
+    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 5, width: "100%", marginBottom: 10 }}>
       {SPORTS.map((s) => (
         <a key={s.key} href={s.href} aria-current={s.key === active ? "page" : undefined}
           className={`${styles.navButton} ${s.key === active ? styles.navButtonActive : ""}`}
           style={{ textDecoration: "none", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 3, padding: "8px 2px", textAlign: "center", width: "auto", minHeight: 52 }}>
           {s.icon}
-          <span style={{ fontSize: 11 }}>{s.label}</span>
+          <span style={{ fontSize: 10, letterSpacing: 0.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
         </a>
       ))}
     </nav>
