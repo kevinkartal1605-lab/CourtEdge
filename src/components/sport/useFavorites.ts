@@ -6,7 +6,7 @@ import type { FavSport } from "@/lib/favorites/stats";
 /** Ein Favorit: Spieler, Team oder eine Line („Curry über 21,5 Punkte“) */
 export type Favorite = {
   key: string;
-  kind: "player" | "team" | "line";
+  kind: "player" | "team" | "line" | "game";
   sport: FavSport;
   /** Spieler-ID (bei Team-Lines und Teams die Team-ID) */
   id: string;
@@ -22,6 +22,8 @@ export type Favorite = {
   unit?: string;
   line?: number;
   dir?: "OVER" | "UNDER";
+  /** nur bei Spielen: Anstoß */
+  date?: string;
   addedAt: number;
 };
 
@@ -33,7 +35,11 @@ export function favKey(f: Pick<Favorite, "kind" | "sport" | "id" | "stat" | "lin
 }
 
 function read(): Favorite[] {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? "[]") as Favorite[]; } catch { return []; }
+  try {
+    const all = JSON.parse(localStorage.getItem(KEY) ?? "[]") as Favorite[];
+    // Gemerkte Spiele einen Tag nach Anstoß automatisch vergessen
+    return all.filter((f) => f.kind !== "game" || !f.date || new Date(f.date).getTime() > Date.now() - 24 * 3600000);
+  } catch { return []; }
 }
 function write(list: Favorite[]) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* voll/gesperrt */ }

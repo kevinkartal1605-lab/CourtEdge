@@ -27,3 +27,17 @@ export function FavLineButton({ fav }: { fav: NewFav }) {
     </button>
   );
 }
+
+/** Kleiner Stern vor einem Spiel: Benachrichtigung bei Anfang und Ende */
+export function GameStar({ fav }: { fav: NewFav }) {
+  const { has, toggle } = useFavorites();
+  const on = has(favKey(fav));
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); toggle(fav); }} aria-pressed={on}
+      aria-label={on ? "Keine Benachrichtigung mehr für dieses Spiel" : "Benachrichtigung bei Anfang und Ende"}
+      title={on ? "Benachrichtigung an" : "Benachrichtigung bei Anfang und Ende"}
+      style={{ flex: "0 0 auto", width: 34, height: 34, borderRadius: 999, border: `1px solid ${on ? "#e8b339" : "rgba(232,179,57,.35)"}`, background: on ? "#e8b339" : "transparent", color: on ? "#1a0507" : "#e8b339", fontSize: 17, lineHeight: 1, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+      {on ? "★" : "☆"}
+    </button>
+  );
+}

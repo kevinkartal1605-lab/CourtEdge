@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { GameStar } from "../sport/FavButtons";
 import { Plus, Check } from "lucide-react";
 
 import type { NbaGame, GameForecast, TeamSeasonStat, TeamGameSummary } from "../../lib/nba/types";
@@ -386,9 +387,11 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
               const h = lg?.teams.find((t) => t.abbreviation === g.homeTeam.abbreviation.toUpperCase() || t.homeAway === "home")?.score;
               const rowRest = forecasts.find((f) => f.gameId === g.id)?.rest;
               return (
-                <button key={g.id} type="button" onClick={() => setSelectedId(g.id)}
+                <div key={g.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <GameStar fav={{ kind: "game", sport: "nba", id: String(g.id), name: `${g.awayTeam.abbreviation} @ ${g.homeTeam.abbreviation}`, date: g.date }} />
+                <button type="button" onClick={() => setSelectedId(g.id)}
                   style={{
-                    width: "100%", boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px minmax(0,1fr)", alignItems: "center", gap: 6, padding: "9px 8px", margin: "2px 0",
+                    flex: 1, minWidth: 0, boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px minmax(0,1fr)", alignItems: "center", gap: 6, padding: "9px 8px", margin: "2px 0",
                     borderRadius: 10, border: `1px solid ${active ? C.orange : "transparent"}`, background: active ? "rgba(226, 60, 60,.10)" : "transparent",
                     color: C.text, cursor: "pointer",
                   }}>
@@ -400,6 +403,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: 7, justifyContent: "flex-end", fontWeight: 800, fontSize: 13, minWidth: 0 }}>{rowRest?.home.backToBack && <RestBadge rest={rowRest.home} compact />}{g.homeTeam.abbreviation}<Logo abbr={g.homeTeam.abbreviation} size={22} /></span>
                 </button>
+                </div>
               );
             })}
           </div>

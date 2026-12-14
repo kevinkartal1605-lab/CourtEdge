@@ -7,7 +7,7 @@ import { fetchLiveStats } from "./espn";
 import { ESPN_PATH, PLAYER_STATS, TEAM_STATS, espnNumber, sportLabel, statValue, type FavSport } from "./stats";
 
 type KV = { get(k: string, t: "json"): Promise<any>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void> };
-type Fav = { key: string; kind: "player" | "team" | "line"; sport: FavSport; id: string; name: string; teamId?: string; league?: string; target?: "player" | "team"; stat?: string; unit?: string; line?: number; dir?: "OVER" | "UNDER" };
+type Fav = { key: string; kind: "player" | "team" | "line" | "game"; date?: string; sport: FavSport; id: string; name: string; teamId?: string; league?: string; target?: "player" | "team"; stat?: string; unit?: string; line?: number; dir?: "OVER" | "UNDER" };
 type Device = { id: string; token: string | null; favorites: Fav[] };
 type Game = { eventId: string; sport: FavSport; league?: string; date: string; state: string; detail: string; teams: { id: string; abbr: string; name: string; score: number | null }[] };
 type Msg = { to: string; title: string; body: string; data?: Record<string, string> };
@@ -78,6 +78,16 @@ export async function runNotifications(kv: KV, now = Date.now()): Promise<string
       msgs.push({ to: d.token!, title, body, data: { url: HREF[sport] } });
     };
     for (const f of d.favorites) {
+      // Gemerkte Spiele: Nachricht bei Anfang und Ende
+      if (f.kind === "game") {
+        const g = games.find((x) => x.sport === f.sport && x.eventId === f.id);
+        if (!g) continue;
+        const score = () => { const [h, a] = g.teams; return a && h && a.score !== null && h.score !== null ? `${a.abbr || a.name} ${a.score} : ${h.score} ${h.abbr || h.name}` : label(g); };
+        const icon = f.sport === "nba" ? "🏀" : f.sport === "nhl" ? "🏒" : f.sport === "nfl" ? "🏈" : "⚽";
+        if (g.state === "in") send(`gstart:${g.eventId}`, `${icon} Los geht's: ${f.name}`, `${sportLabel[f.sport]} – das Spiel läuft`, f.sport);
+        if (g.state === "post") send(`gend:${g.eventId}`, `🏁 Endstand: ${f.name}`, score(), f.sport);
+        continue;
+      }
       const teamId = f.kind === "team" || f.target === "team" ? f.id : f.teamId;
       const game = games.find((g) => g.sport === f.sport && teamOf(g, teamId) && (g.state === "in" || g.state === "post" || new Date(g.date).getTime() > now - 6 * 3600000));
       if (!game) continue;

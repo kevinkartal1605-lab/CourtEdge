@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Star, TrendingUp, Users, Shield } from "lucide-react";
+import { Bell, Star, TrendingUp, Users, Shield } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
 import { useFavorites, type Favorite } from "@/components/sport/useFavorites";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
@@ -9,14 +9,16 @@ import { PLAYER_STATS, TEAM_STATS, sportLabel, statValue, type FavSport } from "
 import type { LogGame, SchedGame } from "@/lib/favorites/espn";
 
 const C = { bg: "#0b0405", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e5574f", win: "#6fd492", loss: "#e5574f" };
-type View = "all" | "lines" | "players" | "teams";
+type View = "all" | "games" | "lines" | "players" | "teams";
 const NAV = [
   { id: "all" as const, label: "Alle", icon: Star },
+  { id: "games" as const, label: "Spiele", icon: Bell },
   { id: "lines" as const, label: "Lines", icon: TrendingUp },
   { id: "players" as const, label: "Spieler", icon: Users },
   { id: "teams" as const, label: "Teams", icon: Shield },
 ];
 const TITLES = {
+  games: { title: "Spiele", text: "Spiele mit Benachrichtigung bei Anfang und Ende – einfach den Stern vor einem Spiel antippen." },
   lines: { title: "Lines", text: "Deine gemerkten Lines mit Trefferquote, nächstem Spiel und Live-Stand." },
   players: { title: "Spieler", text: "Deine Lieblingsspieler mit den letzten Spielen und dem nächsten Termin." },
   teams: { title: "Teams", text: "Deine Teams mit Form, Ergebnissen und nächstem Spiel." },
@@ -192,12 +194,23 @@ function TeamCard({ f, onRemove }: { f: Favorite; onRemove: () => void }) {
   );
 }
 
+function GameCard({ f, onRemove }: { f: Favorite; onRemove: () => void }) {
+  return (
+    <Shell f={f} onRemove={onRemove}>
+      <span style={{ fontSize: 13, color: C.muted }}>
+        {f.date ? when(f.date) : ""} · 🔔 Benachrichtigung bei Anfang und Ende
+      </span>
+    </Shell>
+  );
+}
+
 export default function FavoritesDashboard() {
   const { list, remove } = useFavorites();
   const [view, setView] = useState<View>("all");
   useBackNavigation("fav-view", view, setView, "all");
-  const shown = list.filter((f) => view === "all" || (view === "lines" ? f.kind === "line" : view === "players" ? f.kind === "player" : f.kind === "team"))
-    .sort((a, b) => (a.kind === b.kind ? b.addedAt - a.addedAt : a.kind === "line" ? -1 : b.kind === "line" ? 1 : a.kind === "player" ? -1 : 1));
+  const order = { game: 0, line: 1, player: 2, team: 3 } as const;
+  const shown = list.filter((f) => view === "all" || (view === "lines" ? f.kind === "line" : view === "players" ? f.kind === "player" : view === "games" ? f.kind === "game" : f.kind === "team"))
+    .sort((a, b) => (a.kind === b.kind ? (a.kind === "game" ? (a.date ?? "").localeCompare(b.date ?? "") : b.addedAt - a.addedAt) : order[a.kind] - order[b.kind]));
   return (
     <SportShell sport="favoriten" sportName="Favoriten" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={`${list.length} gemerkt`}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 90 }}>
@@ -212,9 +225,10 @@ export default function FavoritesDashboard() {
           <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 18, color: C.muted, lineHeight: 1.5 }}>
             <b style={{ color: C.text, display: "block", marginBottom: 6 }}>Noch nichts gemerkt.</b>
             So kommt was rein: Öffne ein <b style={{ color: C.text }}>Spieler- oder Teamprofil</b> und tippe auf <b style={{ color: C.gold }}>☆ Favorisieren</b>.
-            Für eine Line stell im Leistungsverlauf die Linie ein (z. B. Curry Über 21,5 Punkte) und tippe auf <b style={{ color: C.gold }}>☆ Line merken</b>.
+            Für Benachrichtigungen zu einem Spiel tippe in den Begegnungen auf den <b style={{ color: C.gold }}>☆ vor dem Spiel</b>. Für eine Line stell im Leistungsverlauf die Linie ein (z. B. Curry Über 21,5 Punkte) und tippe auf <b style={{ color: C.gold }}>☆ Line merken</b>.
           </section>
-        ) : shown.map((f) => f.kind === "line" ? <LineCard key={f.key} f={f} onRemove={() => remove(f.key)} />
+        ) : shown.map((f) => f.kind === "game" ? <GameCard key={f.key} f={f} onRemove={() => remove(f.key)} />
+          : f.kind === "line" ? <LineCard key={f.key} f={f} onRemove={() => remove(f.key)} />
           : f.kind === "player" ? <PlayerCard key={f.key} f={f} onRemove={() => remove(f.key)} />
           : <TeamCard key={f.key} f={f} onRemove={() => remove(f.key)} />)}
       </div>

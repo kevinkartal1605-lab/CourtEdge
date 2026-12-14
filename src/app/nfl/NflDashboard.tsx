@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { FavStar } from "@/components/sport/FavButtons";
+import { FavStar, GameStar } from "@/components/sport/FavButtons";
 import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
@@ -160,10 +160,13 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
   const cell = { padding: "8px 6px", textAlign: "right" as const, fontWeight: 800 };
 
   return (
-    <article style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, overflow: "hidden" }}>
+    <article style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, overflow: "hidden", position: "relative" }}>
+      <div style={{ position: "absolute", top: 6, right: 8, zIndex: 2 }}>
+        <GameStar fav={{ kind: "game", sport: "nfl", id: match.eventId, name: `${match.away.team.abbreviation} @ ${match.home.team.abbreviation}`, date: match.date }} />
+      </div>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
         style={{ width: "100%", background: "none", border: 0, color: C.text, textAlign: "left", padding: 12, cursor: "pointer", display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.muted, fontWeight: 700 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.muted, fontWeight: 700, paddingRight: 44, minHeight: 22, alignItems: "center" }}>
           <span>NFL{match.week ? ` · ${match.week}` : ""}</span><span>{timeLabel(match.date)}</span>
         </div>
         {(["home", "away"] as const).map((side) => (
