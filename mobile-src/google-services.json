@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "424692645584",
+    "project_id": "courtedge-2d67b",
+    "storage_bucket": "courtedge-2d67b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:424692645584:android:2fef3ca4a8d6b4cb4768d5",
+        "android_client_info": {
+          "package_name": "com.kevinkartal.courtedge"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHfdCbvBQRBYA_ChERBSH13_S4mtJbT0c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
