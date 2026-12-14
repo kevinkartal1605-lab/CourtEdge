@@ -3,7 +3,9 @@
   // KV_NAMESPACE_ID wird beim Deploy von der GitHub Action automatisch ersetzt.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "courtedge",
-  "main": ".open-next/worker.js",
+  "main": "custom-worker.ts",
+  // Jede Stunde: Daten-Updates bei GitHub anstoßen (siehe custom-worker.ts)
+  "triggers": { "crons": ["7 * * * *"] },
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
