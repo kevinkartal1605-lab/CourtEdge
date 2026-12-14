@@ -9,7 +9,8 @@ import { ESPN_PATH, PLAYER_STATS, TEAM_STATS, espnNumber, sportLabel, statValue,
 type KV = { get(k: string, t: "json"): Promise<any>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void> };
 type Fav = { key: string; kind: "player" | "team" | "line" | "game"; date?: string; sport: FavSport; id: string; name: string; teamId?: string; league?: string; target?: "player" | "team"; stat?: string; unit?: string; line?: number; dir?: "OVER" | "UNDER" };
 type Device = { id: string; token: string | null; favorites: Fav[] };
-type Game = { eventId: string; sport: FavSport; league?: string; date: string; state: string; detail: string; teams: { id: string; abbr: string; name: string; score: number | null }[] };
+type Goal = { minute: string; player: string; teamId: string; own: boolean; penalty: boolean };
+type Game = { eventId: string; sport: FavSport; league?: string; date: string; state: string; detail: string; teams: { id: string; abbr: string; name: string; score: number | null }[]; goals: Goal[] };
 type Msg = { to: string; title: string; body: string; data?: Record<string, string> };
 
 const SITE = "https://site.api.espn.com/apis/site/v2/sports";
@@ -36,6 +37,11 @@ async function scoreboard(sport: FavSport, league?: string): Promise<Game[]> {
     return {
       eventId: String(e.id), sport, league, date: String(e.date ?? ""), state: String(st.state ?? ""), detail: String(st.shortDetail ?? ""),
       teams: (c?.competitors ?? []).map((x: any) => ({ id: String(x?.team?.id ?? ""), abbr: String(x?.team?.abbreviation ?? ""), name: String(x?.team?.shortDisplayName ?? x?.team?.displayName ?? ""), score: espnNumber(x?.score) })),
+      // Fußball: Torschützen stehen direkt im Spielplan
+      goals: sport !== "soccer" ? [] : (c?.details ?? []).filter((d: any) => d?.scoringPlay).map((d: any) => ({
+        minute: String(d?.clock?.displayValue ?? ""), player: String(d?.athletesInvolved?.[0]?.shortName ?? d?.athletesInvolved?.[0]?.displayName ?? ""),
+        teamId: String(d?.team?.id ?? ""), own: Boolean(d?.ownGoal), penalty: Boolean(d?.penaltyKick),
+      })),
     } as Game;
   });
 }
@@ -77,14 +83,34 @@ export async function runNotifications(kv: KV, now = Date.now()): Promise<string
       sent[key] = now;
       msgs.push({ to: d.token!, title, body, data: { url: HREF[sport] } });
     };
+    /** Fußball: jede Torszene einmal melden */
+    const goalAlerts = (g: Game) => {
+      if (g.sport !== "soccer" || (g.state !== "in" && g.state !== "post")) return;
+      const [h, a] = g.teams;
+      if (!h || !a || h.score === null || a.score === null) return;
+      const total = h.score + a.score;
+      for (let n = 1; n <= total; n++) {
+        const goal = g.goals[n - 1];
+        // Nur das neueste Tor ausführlich, ältere (z. B. beim ersten Durchlauf) still als erledigt merken
+        if (n < total) { if (!sent[`goal:${g.eventId}:${n}`]) sent[`goal:${g.eventId}:${n}`] = now; continue; }
+        const scorer = goal?.player ? ` – ${goal.player}${goal.penalty ? " (Elfmeter)" : ""}${goal.own ? " (Eigentor)" : ""}${goal.minute ? ` ${goal.minute}` : ""}` : "";
+        send(`goal:${g.eventId}:${n}`, `⚽ Tor! ${h.name} ${h.score}:${a.score} ${a.name}`, `${scorer.replace(/^ – /, "") || g.detail}`, "soccer");
+      }
+    };
+    const alerted = new Set<string>();
     for (const f of d.favorites) {
       // Gemerkte Spiele: Nachricht bei Anfang und Ende
       if (f.kind === "game") {
         const g = games.find((x) => x.sport === f.sport && x.eventId === f.id);
         if (!g) continue;
-        const score = () => { const [h, a] = g.teams; return a && h && a.score !== null && h.score !== null ? `${a.abbr || a.name} ${a.score} : ${h.score} ${h.abbr || h.name}` : label(g); };
+        const score = () => {
+          const [h, a] = g.teams;
+          if (!a || !h || a.score === null || h.score === null) return label(g);
+          return g.sport === "soccer" ? `${h.name} ${h.score}:${a.score} ${a.name}` : `${a.abbr || a.name} ${a.score} : ${h.score} ${h.abbr || h.name}`;
+        };
         const icon = f.sport === "nba" ? "🏀" : f.sport === "nhl" ? "🏒" : f.sport === "nfl" ? "🏈" : "⚽";
         if (g.state === "in") send(`gstart:${g.eventId}`, `${icon} Los geht's: ${f.name}`, `${sportLabel[f.sport]} – das Spiel läuft`, f.sport);
+        if (!alerted.has(g.eventId)) { alerted.add(g.eventId); goalAlerts(g); }
         if (g.state === "post") send(`gend:${g.eventId}`, `🏁 Endstand: ${f.name}`, score(), f.sport);
         continue;
       }
@@ -92,6 +118,8 @@ export async function runNotifications(kv: KV, now = Date.now()): Promise<string
       const game = games.find((g) => g.sport === f.sport && teamOf(g, teamId) && (g.state === "in" || g.state === "post" || new Date(g.date).getTime() > now - 6 * 3600000));
       if (!game) continue;
       const start = new Date(game.date).getTime();
+      // Fußball-Teams als Favorit: auch Tore melden
+      if (f.kind === "team" && !alerted.has(game.eventId)) { alerted.add(game.eventId); goalAlerts(game); }
 
       // 1) Spiel startet bald (nur Spieler/Teams, nicht jede Line einzeln)
       if (f.kind !== "line" && game.state === "pre" && start - now <= 35 * 60000 && start - now > -5 * 60000) {
