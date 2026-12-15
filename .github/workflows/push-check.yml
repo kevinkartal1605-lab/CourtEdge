@@ -1,0 +1,26 @@
+name: Push-Check
+
+# Diagnose: was liegt für Benachrichtigungen im Speicher? (nur von Hand)
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Speicher lesen
+        run: |
+          NS=$(bash scripts/cf-kv-id.sh)
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$NS"
+          get() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/values/$1"; echo; }
+          echo "== fav-index"; IDX=$(get fav-index); echo "$IDX"
+          for d in $(echo "$IDX" | jq -r '.[]?'); do
+            echo "== fav:$d"; get "fav:$d" | jq -c '{token: (.token // "KEIN TOKEN" | .[0:22]), updatedAt, favs: [.favorites[]? | {kind, sport, name, id, teamId, stat, line, dir, date}]}'
+            echo "== notified:$d"; get "notified:$d"
+          done
+          echo "== injury-state"; get injury-state | head -c 600
