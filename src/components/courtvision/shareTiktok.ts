@@ -66,6 +66,7 @@ function unit(pick: Pick): string {
     case "PTS": case "TEAM": case "TOTAL": return "Punkte";
     case "REB": return "Rebounds";
     case "AST": return "Assists";
+    case "3PM": return "Dreier";
     default: return "";
   }
 }

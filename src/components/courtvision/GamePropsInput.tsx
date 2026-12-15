@@ -6,7 +6,7 @@ import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/type
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
 
-type Market = "points" | "rebounds" | "assists";
+type Market = "points" | "rebounds" | "assists" | "threes";
 type Dir = "OVER" | "UNDER";
 
 export type GamePropsHandlers = {
@@ -27,10 +27,20 @@ const parseLine = (raw: string) => {
   return raw.trim() !== "" && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
+function threesOf(g: PlayerProjection["recentGames"][number]): number | null {
+  const v = (g as { threePointersMadePerGame?: number }).threePointersMadePerGame;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
 function playerValue(p: PlayerProjection, market: Market) {
+  if (market === "threes") {
+    // Dreier: Schnitt der letzten 15 Spiele (wie bei Rebounds/Assists)
+    const xs = (p.recentGames ?? []).slice(0, 15).map(threesOf).filter((x): x is number => x !== null);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : (p as { threePointersMadePerGame?: number }).threePointersMadePerGame ?? 0;
+  }
   return projectedValue(p, market === "points" ? "PTS" : market === "rebounds" ? "REB" : "AST");
 }
 function playerHistory(p: PlayerProjection, market: Market) {
+  if (market === "threes") return (p.recentGames ?? []).slice(0, 15).map(threesOf).filter((x): x is number => x !== null);
   return (p.recentGames ?? []).slice(0, 15).map((g) => market === "points" ? g.points : market === "rebounds" ? g.rebounds : g.assists);
 }
 
@@ -279,7 +289,7 @@ export default function GamePropsInput({
     [forecast, market]
   );
   const visiblePlayers = showAll ? players : players.slice(0, 10);
-  const marketCode = market === "points" ? "PTS" : market === "rebounds" ? "REB" : "AST";
+  const marketCode = market === "points" ? "PTS" : market === "rebounds" ? "REB" : market === "threes" ? "3PM" : "AST";
 
   const playerRows: Row[] = visiblePlayers.map((p) => ({
     key: `${p.id}-${market}`,
@@ -334,7 +344,7 @@ export default function GamePropsInput({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, letterSpacing: 1 }}>SPIELER</span>
         <div style={{ display: "flex", gap: 5 }}>
-          {([["points", "Punkte"], ["rebounds", "Rebounds"], ["assists", "Assists"]] as const).map(([k, l]) => (
+          {([["points", "Punkte"], ["rebounds", "Rebounds"], ["assists", "Assists"], ["threes", "Dreier"]] as const).map(([k, l]) => (
             <button type="button" key={k} style={chip(market === k)} onClick={() => setMarket(k)}>{l}</button>
           ))}
         </div>
@@ -347,7 +357,7 @@ export default function GamePropsInput({
           {showAll ? "Weniger anzeigen" : `Alle ${players.length} Spieler anzeigen`}
         </button>
       )}
-      {market !== "points" && <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Bei Rebounds und Assists ist die Prognose der Schnitt der letzten 15 Spiele.</p>}
+      {market !== "points" && <p style={{ margin: "8px 0 0", fontSize: 10, color: C.muted }}>Bei Rebounds, Assists und Dreiern ist die Prognose der Schnitt der letzten 15 Spiele.</p>}
     </section>
   );
 }

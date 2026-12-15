@@ -114,6 +114,7 @@ function betLabel(pick: SlipPick) {
     case "TOTAL": return `${dir} ${num(pick.line)} Gesamtpunkte`;
     case "REB": return `${dir} ${num(pick.line)} Rebounds`;
     case "AST": return `${dir} ${num(pick.line)} Assists`;
+    case "3PM": return `${dir} ${num(pick.line)} Dreier`;
     default: return `${dir} ${num(pick.line)} Punkte`;
   }
 }

@@ -34,7 +34,7 @@ export type Pick = {
   teamAbbreviation?: string;
   gameLabel: string;
   type: "Spieler" | "Team" | "Gesamtpunkte";
-  market?: "PTS" | "REB" | "AST" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
+  market?: "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
   name: string;
   value: number;
   line: number;

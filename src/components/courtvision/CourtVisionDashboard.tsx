@@ -123,7 +123,7 @@ export default function CourtVisionDashboard({
   }, []);
   const [selectedGameId, setSelectedGameId] = useState("");
   const [slipSelectedIds, setSlipSelectedIds] = useState<string[]>([]);
-  const [manualSlipPicks, setManualSlipPicks] = useState<Array<{ id: string; gameId: string; playerId: string; playerName: string; market: "PTS" | "REB" | "AST" | "DD" | "TD"; direction: "OVER" | "UNDER"; line: number; venue?: "all" | "home" | "away" }>>([]);
+  const [manualSlipPicks, setManualSlipPicks] = useState<Array<{ id: string; gameId: string; playerId: string; playerName: string; market: "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD"; direction: "OVER" | "UNDER"; line: number; venue?: "all" | "home" | "away" }>>([]);
   const [manualTeamSlipPicks, setManualTeamSlipPicks] = useState<Array<{ id: string; gameId: string; teamAbbreviation: string; teamName: string; direction: "OVER" | "UNDER"; line: number; recentValues: number[]; venue?: "all" | "home" | "away" }>>([]);
   const [manualOdds, setManualOdds] = useState<Record<string, number>>({});
   const [restoredSlipPicks, setRestoredSlipPicks] = useState<Pick[]>([]);
@@ -233,7 +233,7 @@ export default function CourtVisionDashboard({
 
   function addPlayerPickToSlip(
     playerId: string,
-    market: "points" | "rebounds" | "assists" | "double-double" | "triple-double",
+    market: "points" | "rebounds" | "assists" | "threes" | "double-double" | "triple-double",
     direction: "OVER" | "UNDER",
     line: number,
     venue: "all" | "home" | "away"
@@ -259,6 +259,8 @@ export default function CourtVisionDashboard({
         ? "REB"
         : market === "assists"
           ? "AST"
+          : market === "threes"
+            ? "3PM"
           : market === "double-double"
             ? "DD"
             : "TD";
@@ -268,7 +270,7 @@ export default function CourtVisionDashboard({
       gameId: forecast.gameId,
       playerId: projection.id,
       playerName: projection.playerName,
-      market: marketCode as "PTS" | "REB" | "AST" | "DD" | "TD",
+      market: marketCode as "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD",
       direction,
       line,
       venue,
@@ -297,13 +299,13 @@ export default function CourtVisionDashboard({
     setRestoredSlipPicks((current) => [...current.filter((item) => !snapshots.some((pick) => pick.id === item.id)), ...snapshots]);
 
     const restoredPlayerPicks = slip.picks
-      .filter((pick) => pick.id.startsWith("manual-player-") && pick.type === "Spieler" && pick.playerId && ["PTS", "REB", "AST", "DD", "TD"].includes(pick.market ?? ""))
+      .filter((pick) => pick.id.startsWith("manual-player-") && pick.type === "Spieler" && pick.playerId && ["PTS", "REB", "AST", "3PM", "DD", "TD"].includes(pick.market ?? ""))
       .map((pick) => ({
         id: pick.id,
         gameId: pick.gameId,
         playerId: String(pick.playerId),
         playerName: pick.name,
-        market: pick.market as "PTS" | "REB" | "AST" | "DD" | "TD",
+        market: pick.market as "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD",
         direction: pick.direction as "OVER" | "UNDER",
         line: pick.line,
         venue: pick.venue ?? "all",

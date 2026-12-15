@@ -33,7 +33,7 @@ function evaluatePick(pick: SavedPick, game: GameResult) {
     if (adjustedMargin === 0) return { result: "push" as const, actualValue: adjustedMargin };
     return { result: adjustedMargin > 0 ? "gewonnen" as const : "verloren" as const, actualValue: adjustedMargin };
   }
-  if (pick.market === "PTS" || pick.market === "REB" || pick.market === "AST" || pick.market === "DD" || pick.market === "TD") {
+  if (pick.market === "PTS" || pick.market === "REB" || pick.market === "AST" || pick.market === "3PM" || pick.market === "DD" || pick.market === "TD") {
     // Zuerst über die ESPN-ID zuordnen. Falls die gespeicherte App-ID aus
     // einer anderen Datenquelle stammt, zusätzlich den Spielernamen verwenden.
     const wantedId = String(pick.playerId ?? "");

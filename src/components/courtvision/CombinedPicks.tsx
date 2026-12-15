@@ -36,7 +36,7 @@ type ManualPick = {
   gameId: string;
   playerId: string;
   playerName: string;
-  market: "PTS" | "REB" | "AST" | "DD" | "TD";
+  market: "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD";
   direction: "OVER" | "UNDER";
   line: number;
   venue?: "all" | "home" | "away";
@@ -170,7 +170,7 @@ function PickHistoryChart({ pick }: { pick: Pick }) {
   const linePercent = Math.min(100, Math.max(0, (pick.line / maxValue) * 100));
   const hits = chartValues.filter((value) => pickHit(pick, value)).length;
   const sample = chartValues.length;
-  const marketLabel = isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
+  const marketLabel = isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
 
   return (
     <div style={{ marginTop: 16, padding: 13, borderRadius: 12, background: "#1f080a", border: "1px solid #3f372c" }}>
@@ -444,7 +444,7 @@ export default function CombinedPicks({
         };
       } else {
         const history = playerHistory
-          .map((gameStat) => manual.market === "PTS" ? gameStat.points : manual.market === "REB" ? gameStat.rebounds : gameStat.assists)
+          .map((gameStat) => manual.market === "PTS" ? gameStat.points : manual.market === "REB" ? gameStat.rebounds : manual.market === "3PM" ? Number((gameStat as { threePointersMadePerGame?: number }).threePointersMadePerGame ?? NaN) : gameStat.assists)
           .filter((value) => Number.isFinite(value) && value >= 0)
           .slice(0, 15);
         // Die Quote muss exakt zur manuell gewählten Linie und Richtung passen.
@@ -622,7 +622,7 @@ export default function CombinedPicks({
                   ? `Siegwahrscheinlichkeit: ${pick.value.toFixed(1)}%`
                   : pick.market === "HANDICAP"
                     ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1)}`
-                    : `Linie: ${pick.line.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : "Punkte"}`}
+                    : `Linie: ${pick.line.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : "Punkte"}`}
           </span>
         </div>
 
@@ -631,7 +631,7 @@ export default function CombinedPicks({
             ? `Modellprognose: ${pick.value.toFixed(1)}% Siegchance`
             : pick.market === "HANDICAP"
               ? `Erwartete Punktedifferenz: ${pick.value.toFixed(1)}`
-              : `Modellprognose: ${pick.value.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : "Punkte"}`}
+              : `Modellprognose: ${pick.value.toFixed(1)} ${pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : "Punkte"}`}
         </small>
         {pick.bookmaker && pick.odds !== undefined && (
           <div style={{ color: "#75d99c", fontSize: 11, marginTop: 4 }}>

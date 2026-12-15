@@ -22,6 +22,7 @@ function marketName(pick: SettledPick) {
     case "PTS": return "Punkte";
     case "REB": return "Rebounds";
     case "AST": return "Assists";
+    case "3PM": return "Dreier";
     case "DD": return "Double-Double";
     case "TD": return "Triple-Double";
     case "TEAM": return "Team-Punkte";

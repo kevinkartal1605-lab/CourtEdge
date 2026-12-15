@@ -80,7 +80,7 @@ function liveStatus(pick: LivePickInput, game: GameResult): LivePickStatus {
   let target = line;
   if (market === "TEAM") current = game.teamScores[String(pick.teamAbbreviation ?? "").toUpperCase()];
   else if (market === "TOTAL") current = game.gameTotal;
-  else if (["PTS", "REB", "AST", "DD", "TD"].includes(market)) {
+  else if (["PTS", "REB", "AST", "3PM", "DD", "TD"].includes(market)) {
     const wantedId = String(pick.playerId ?? "");
     const wantedName = norm(pick.playerName);
     const player = game.players.find((p) => wantedId && p.playerId === wantedId)
