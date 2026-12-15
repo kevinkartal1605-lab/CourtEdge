@@ -461,7 +461,7 @@ export default function CombinedPicks({
           type: "Spieler",
           market: manual.market,
           name: manual.playerName || player.playerName,
-          value: projectedValue(player, manual.market),
+          value: manual.market === "3PM" ? (history.length ? history.reduce((a, b) => a + b, 0) / history.length : 0) : projectedValue(player, manual.market),
           factors: player.adjustments,
           line: manual.line,
           direction: manual.direction,
