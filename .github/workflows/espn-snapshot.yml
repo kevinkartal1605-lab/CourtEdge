@@ -70,8 +70,14 @@ jobs:
         if: steps.check.outputs.ready == 'true' && env.PROPLINE_API_KEY != ''
         continue-on-error: true
         run: |
-          npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-odds.ts nba-odds.json
           ID=$(bash scripts/cf-kv-id.sh)
+          # Bremse fürs Gratis-Limit (1.000 Abfragen/Tag, eine Abfrage kostet ~35): höchstens alle 90 Minuten
+          LAST=$(curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/nba-odds" 2>/dev/null | jq -r '.updatedAt // empty' 2>/dev/null || true)
+          if [ -n "$LAST" ] && [ $(( $(date +%s) - $(date -d "$LAST" +%s) )) -lt 5400 ]; then
+            echo "Quoten sind jünger als 90 Minuten ($LAST) – übersprungen."; exit 0
+          fi
+          npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-odds.ts nba-odds.json
           curl -fsS -X PUT \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             -H "Content-Type: application/octet-stream" \
