@@ -2,7 +2,7 @@
   "expo": {
     "name": "CourtEdge",
     "slug": "courtedge",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.kevinkartal.courtedge",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#2a0809"
@@ -27,6 +27,14 @@
         "expo-notifications",
         {
           "color": "#e8b339"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "CourtEdge speichert deine Tipp-Bilder in der Galerie.",
+          "savePhotosPermission": "CourtEdge speichert deine Tipp-Bilder in der Galerie.",
+          "isAccessMediaLocationEnabled": false
         }
       ]
     ]

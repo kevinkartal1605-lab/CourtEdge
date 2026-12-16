@@ -1,3 +1,4 @@
+import { nativeShareFiles, nativeShareText } from "./nativeShare";
 /*
  * Schein teilen: als Bild (PNG, per Canvas gezeichnet) und als Text.
  * Auf dem Handy öffnet sich das Teilen-Menü (WhatsApp, Telegram …),
@@ -199,6 +200,7 @@ export type ShareOutcome = "shared" | "downloaded" | "copied" | "cancelled";
 /** Bild über das Teilen-Menü (Handy) oder als Download (PC). */
 export async function shareImage(blob: Blob, fileName: string, text?: string): Promise<ShareOutcome> {
   const file = new File([blob], fileName, { type: "image/png" });
+  if (await nativeShareFiles([file], text)) return "shared";
   if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text });
@@ -221,6 +223,7 @@ export async function shareImage(blob: Blob, fileName: string, text?: string): P
 
 /** Text über das Teilen-Menü (Handy) oder in die Zwischenablage (PC). */
 export async function shareText(text: string): Promise<ShareOutcome> {
+  if (nativeShareText(text)) return "shared";
   if (typeof navigator !== "undefined" && navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
     try {
       await navigator.share({ text });

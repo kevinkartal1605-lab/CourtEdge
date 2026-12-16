@@ -1,10 +1,55 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Linking, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Linking, Platform, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation } from "react-native-webview";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
+import * as MediaLibrary from "expo-media-library";
+import * as Sharing from "expo-sharing";
+import * as Clipboard from "expo-clipboard";
+import { File, Paths } from "expo-file-system";
+
+/** Base64 → Bytes (ohne Zusatzpakete) */
+function base64ToBytes(b64: string): Uint8Array {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const lookup = new Uint8Array(256);
+  for (let i = 0; i < chars.length; i++) lookup[chars.charCodeAt(i)] = i;
+  const clean = b64.replace(/[^A-Za-z0-9+/]/g, "");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let o = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = lookup[clean.charCodeAt(i)], b = lookup[clean.charCodeAt(i + 1)];
+    const c = lookup[clean.charCodeAt(i + 2)], d = lookup[clean.charCodeAt(i + 3)];
+    out[o++] = (a << 2) | (b >> 4);
+    if (i + 2 < clean.length) out[o++] = ((b & 15) << 4) | (c >> 2);
+    if (i + 3 < clean.length) out[o++] = ((c & 3) << 6) | d;
+  }
+  return out.subarray(0, o);
+}
+
+type ShareJob = { count: number; text?: string; files: { name: string; data: string }[] };
+
+/** Bilder aus der Seite: eins → Teilen-Menü, mehrere → Galerie. Beschreibung in die Zwischenablage. */
+async function finishShare(job: ShareJob) {
+  const uris: string[] = [];
+  for (const f of job.files) {
+    const file = new File(Paths.cache, f.name.replace(/[^\w.-]/g, "_"));
+    if (file.exists) file.delete();
+    file.create();
+    file.write(base64ToBytes(f.data));
+    uris.push(file.uri);
+  }
+  if (job.text) await Clipboard.setStringAsync(job.text);
+  if (uris.length === 1 && (await Sharing.isAvailableAsync())) {
+    await Sharing.shareAsync(uris[0], { mimeType: "image/png", dialogTitle: "Teilen" });
+    return;
+  }
+  const perm = await MediaLibrary.requestPermissionsAsync(true);
+  if (!perm.granted) { Alert.alert("Keine Erlaubnis", "Erlaube CourtEdge den Zugriff auf Fotos, damit die Bilder gespeichert werden können."); return; }
+  for (const uri of uris) await MediaLibrary.createAssetAsync(uri);
+  Alert.alert("Gespeichert", `${uris.length} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}\nIn TikTok: + → Foto → Bilder auswählen.`);
+}
 
 // Benachrichtigungen auch zeigen, wenn die App offen ist
 Notifications.setNotificationHandler({
@@ -65,6 +110,27 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
+  // Nachrichten aus der Seite (Teilen von Bildern/Text)
+  const jobs = useRef<Record<string, ShareJob>>({});
+  const onMessage = useCallback(async (event: { nativeEvent: { data: string } }) => {
+    let msg: { type?: string; id?: string; count?: number; text?: string; name?: string; data?: string };
+    try { msg = JSON.parse(event.nativeEvent.data); } catch { return; }
+    try {
+      if (msg.type === "share-text" && msg.text) { await Share.share({ message: msg.text }); return; }
+      if (msg.type === "copy-text" && msg.text) { await Clipboard.setStringAsync(msg.text); return; }
+      if (!msg.id) return;
+      if (msg.type === "share-begin") jobs.current[msg.id] = { count: msg.count ?? 0, text: msg.text, files: [] };
+      else if (msg.type === "share-file" && msg.name && msg.data) jobs.current[msg.id]?.files.push({ name: msg.name, data: msg.data });
+      else if (msg.type === "share-end") {
+        const job = jobs.current[msg.id];
+        delete jobs.current[msg.id];
+        if (job?.files.length) await finishShare(job);
+      }
+    } catch (e) {
+      Alert.alert("Teilen hat nicht geklappt", String(e));
+    }
+  }, []);
+
   const onNav = useCallback((nav: WebViewNavigation) => { canGoBack.current = nav.canGoBack; }, []);
 
   return (
@@ -85,6 +151,7 @@ export default function App() {
           source={{ uri }}
           style={[styles.web, offline && { display: "none" }]}
           onNavigationStateChange={onNav}
+          onMessage={onMessage}
           onLoadEnd={() => { setLoading(false); giveToken(); }}
           onError={() => setOffline(true)}
           pullToRefreshEnabled
@@ -93,7 +160,7 @@ export default function App() {
           allowsBackForwardNavigationGestures
           setSupportMultipleWindows={false}
           overScrollMode="never"
-          applicationNameForUserAgent="CourtEdgeApp/1.0"
+          applicationNameForUserAgent="CourtEdgeApp/1.2"
           // Fremde Links (z. B. Buchmacher) im normalen Browser öffnen
           onShouldStartLoadWithRequest={(req) => {
             try {

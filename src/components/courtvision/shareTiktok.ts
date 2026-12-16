@@ -11,6 +11,7 @@
  * Der Account-Name wird als Wasserzeichen eingeblendet.
  */
 
+import { nativeShareFiles } from "./nativeShare";
 import type { Pick } from "./CombinedPicks";
 import { TEAM_COLORS, buildRow, isHit, isMilestone, type Row } from "./AnalysisBoard";
 import { shareText, type ShareOutcome } from "./shareSlip";
@@ -566,6 +567,8 @@ export async function shareTiktokSlides(picks: Pick[], handle: string, sheetOnly
   const files = blobs.map((blob, i) => new File([blob], `nba-tipps-${key}-${String(i).padStart(2, "0")}.png`, { type: "image/png" }));
   const caption = tiktokCaption(picks, handle, record);
 
+  // In der App: Bilder an die App geben (Galerie bzw. Teilen-Menü)
+  if (await nativeShareFiles(files, caption)) return files.length > 1 ? "downloaded" : "shared";
   if (typeof navigator !== "undefined" && navigator.canShare?.({ files })) {
     try {
       await navigator.share({ files, text: caption });
@@ -767,6 +770,7 @@ export async function shareResultImage(picks: ResultPick[], handle: string, crea
   const blob = await resultImage(picks, handle, createdAt);
   const caption = resultCaption(picks, handle, createdAt);
   const file = new File([blob], `nba-ergebnis-${dayKey(new Date(createdAt)).key}.png`, { type: "image/png" });
+  if (await nativeShareFiles([file], caption)) return "shared";
   if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text: caption });

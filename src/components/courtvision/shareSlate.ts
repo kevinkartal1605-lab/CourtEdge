@@ -14,6 +14,7 @@
 import type { GameForecast, NbaGame } from "../../lib/nba/types";
 import { TEAM_COLORS } from "./AnalysisBoard";
 import { shareText, type ShareOutcome } from "./shareSlip";
+import { nativeShareFiles } from "./nativeShare";
 import { loadRecord, rememberTips, type TipRecord } from "./tipHistory";
 import { C, H, PAD, W, background, drawRecordBox, fit, frame, inSafeArea, resolveFonts, roundRect, toBlob, type Fonts } from "./shareTiktok";
 
@@ -309,6 +310,7 @@ export async function shareSlate(games: NbaGame[], forecasts: GameForecast[], ha
   remember(key, label, rows, o);
   const caption = slateCaption(rows, label, record, handle, o);
   const file = new File([blob], `${o.filePrefix}-${key}.png`, { type: "image/png" });
+  if (await nativeShareFiles([file], caption)) return "shared";
   if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text: caption });

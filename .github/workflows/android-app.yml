@@ -31,7 +31,7 @@ jobs:
           cp mobile-src/assets/* mobile/assets/
           cd mobile
           npm install
-          npx expo install react-native-webview react-native-safe-area-context expo-status-bar expo-notifications expo-constants expo-device
+          npx expo install react-native-webview react-native-safe-area-context expo-status-bar expo-notifications expo-constants expo-device expo-media-library expo-sharing expo-file-system expo-clipboard
 
       - name: Mit dem Expo-Konto verbinden
         working-directory: mobile
