@@ -56,7 +56,6 @@ async function finishShare(job: ShareJob) {
   if (!perm.granted) { Alert.alert("Keine Erlaubnis", "Erlaube CourtEdge den Zugriff auf Fotos, damit die Bilder gespeichert werden können."); return; }
   for (const uri of uris) await MediaLibrary.createAssetAsync(uri);
   Alert.alert("Gespeichert", `${uris.length} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}`);
-} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}\nIn TikTok: + → Foto → Bilder auswählen.`);
 }
 
 // Benachrichtigungen auch zeigen, wenn die App offen ist
