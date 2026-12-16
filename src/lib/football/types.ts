@@ -1,3 +1,5 @@
+import type { MatchBook } from "./propline";
+
 export type FootballLeague = { slug: string; name: string; country: string };
 
 export type TeamRef = { id: string; name: string; abbreviation: string; logo?: string };
@@ -60,6 +62,8 @@ export type UpcomingMatch = {
   home: TeamForm;
   away: TeamForm;
   odds?: MatchOdds;
+  /** Quoten von Winamax/Tipico/Unibet – kommt erst im Browser dazu (Knopf „Quoten laden“) */
+  book?: MatchBook;
 };
 
 export type Standing = {

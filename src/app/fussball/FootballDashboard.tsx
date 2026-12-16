@@ -20,6 +20,9 @@ import type { NbaGame } from "@/lib/nba/types";
 import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } from "lucide-react";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
+import { findBook, priceFor, type MatchBook } from "@/lib/football/propline";
+import { BookRows, FootballDataContext, OddsBar, ScorerOddsList } from "./FootballOdds";
+import { useFootballOdds } from "./useFootballOdds";
 import type { FootballPlayer, FootballSnapshot, LeagueData, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamSeason, UpcomingMatch } from "@/lib/football/types";
 
 const C = {
@@ -42,6 +45,24 @@ const shortDate = (iso: string) =>
 const metaOf = (m: UpcomingMatch): MatchMeta => ({ sport: "Fußball", eventId: m.eventId, date: m.date, matchLabel: `${m.home.team.name} – ${m.away.team.name}` });
 
 const short = (name: string) => (name.length > 16 ? name.split(" ").filter((w) => w.length > 2)[0] ?? name : name);
+
+/** Auswahl im Wettmarkt → Schlüssel in den geladenen Quoten */
+function priceKey(title: string, index: number, text: string): string | null {
+  if (title === "Ergebnis (1X2)") return ["1", "X", "2"][index] ?? null;
+  if (title === "Doppelte Chance") return text;
+  if (title === "Beide Teams treffen") return text === "Ja" ? "btts-ja" : "btts-nein";
+  const total = title === "Tore Gesamt" ? text.match(/^(Über|Unter) (\d+),(\d)$/) : null;
+  return total ? `${total[1] === "Über" ? "o" : "u"}${total[2]}.${total[3]}` : null;
+}
+
+function withBook(groups: BoardGroup[], book?: MatchBook): BoardGroup[] {
+  if (!book) return groups;
+  return groups.map((g) => ({ ...g, options: g.options.map((o, i) => {
+    const key = priceKey(g.title, i, o.text);
+    const price = key ? priceFor(book, key) : undefined;
+    return price ? { ...o, odds: price.odds, source: price.source } : o;
+  }) }));
+}
 
 function groupsFor(m: UpcomingMatch): BoardGroup[] {
   const H = m.home.matches;
@@ -114,14 +135,14 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
     ladder(`${m.away.team.name} Ecken`, A.map((g) => g.cornersFor), [3.5, 4.5, 5.5, 6.5], undefined, { maxUnder: 5.5 }),
     ladder("Gelbe Karten Gesamt", both.map((g) => sum(g.yellowFor, g.yellowAgainst)), [2.5, 3.5, 4.5, 5.5], undefined, { maxUnder: 4.5 }),
   ];
-  return groups.filter((g) => g.options.some((x) => x.rate));
+  return withBook(groups.filter((g) => g.options.some((x) => x.rate)), m.book);
 }
 
-type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg };
+type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; source?: string; leg: SlipLeg };
 
 function candidatesFor(match: UpcomingMatch): Candidate[] {
   return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
-    match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
+    match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, source: x.option.source, leg: x.leg,
   }));
 }
 
@@ -202,7 +223,8 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
             <FormChips form={match[side]} />
           </div>
         ))}
-        {o && (o.home || o.overUnder) && (
+        <BookRows match={match} />
+        {!match.book && o && (o.home || o.overUnder) && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
             {o.home && <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>1 <b>{fmtOdds(o.home)}</b></span>}
             {o.draw && <span style={{ background: C.soft, borderRadius: 8, padding: "4px 8px" }}>X <b>{fmtOdds(o.draw)}</b></span>}
@@ -216,6 +238,7 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
 
       {open && (
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <ScorerOddsList match={match} />
           <MarketBoard meta={metaOf(match)} groups={groupsFor(match)} />
 
           <div style={{ display: "flex", gap: 6 }}>
@@ -312,7 +335,7 @@ function FormRow({ matches }: { matches: TeamMatch[] }) {
 }
 
 /* ---------- Spiele ---------- */
-function GamesView({ data }: { data: FootballSnapshot }) {
+function GamesView({ data, odds }: { data: FootballSnapshot; odds: ReturnType<typeof useFootballOdds> }) {
   const [league, setLeague] = useState("alle");
   const leagues = data.leagues.filter((l) => data.matches.some((m) => m.league.slug === l.slug));
   const matches = data.matches.filter((m) => league === "alle" || m.league.slug === league);
@@ -324,6 +347,7 @@ function GamesView({ data }: { data: FootballSnapshot }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <LeagueSelect leagues={leagues} value={league} onChange={setLeague} withAll />
+      <OddsBar odds={odds} league={league} leagues={leagues} />
       {matches.length === 0 && <p style={{ color: C.muted }}>Keine Spiele in den nächsten 7 Tagen.</p>}
       {byDay.map(([day, list]) => (
         <section key={day} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -336,7 +360,7 @@ function GamesView({ data }: { data: FootballSnapshot }) {
 }
 
 /* ---------- Tipp-Kandidaten ---------- */
-function TipsView({ data }: { data: FootballSnapshot }) {
+function TipsView({ data, odds }: { data: FootballSnapshot; odds: ReturnType<typeof useFootballOdds> }) {
   const [league, setLeague] = useState("alle");
   const [threshold, setThreshold] = useState(80);
   const leagues = data.leagues.filter((l) => data.matches.some((m) => m.league.slug === l.slug));
@@ -350,6 +374,7 @@ function TipsView({ data }: { data: FootballSnapshot }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <LeagueSelect leagues={leagues} value={league} onChange={setLeague} withAll />
+      <OddsBar odds={odds} league={league} leagues={leagues} />
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span style={{ fontSize: 13, color: C.muted }}>Mindestens</span>
         {[70, 80, 90].map((t) => <button type="button" key={t} style={chip(threshold === t)} onClick={() => setThreshold(t)}>{t} %</button>)}
@@ -364,7 +389,7 @@ function TipsView({ data }: { data: FootballSnapshot }) {
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 20, fontWeight: 900, color: rateColor(c.p) }}>{c.p} %</div>
-            <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · ${fmtOdds(c.odds)}` : ""}</div>
+            <div style={{ fontSize: 11, color: C.muted }}>{c.rate.hits}/{c.rate.games}{c.odds ? ` · ${fmtOdds(c.odds)}${c.source ? ` ${c.source}` : ""}` : ""}</div>
           </div>
           <AddToSlip leg={c.leg} />
         </div>
@@ -834,7 +859,12 @@ function ScorersView({ data, openTeam, focus }: { data: FootballSnapshot; openTe
 }
 
 export default function FootballDashboard() {
-  const [data, setData] = useState<FootballSnapshot | null>(null);
+  const [snapshot, setData] = useState<FootballSnapshot | null>(null);
+  const odds = useFootballOdds();
+  // Geladene Quoten an die Spiele hängen
+  const data = useMemo(() => snapshot && (odds.books.length
+    ? { ...snapshot, matches: snapshot.matches.map((m) => ({ ...m, book: findBook(odds.books, m.home.team.id, m.away.team.id, m.date) })) }
+    : snapshot), [snapshot, odds.books]);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("overview");
   const deep = useDeepLink();
@@ -897,6 +927,7 @@ export default function FootballDashboard() {
 
   return (
     <SportNavContext.Provider value={{ openPlayer, openTeam }}>
+    <FootballDataContext.Provider value={data}>
     <ProjectionContext.Provider value={projections}>
     <SportShell sport="fussball" sportName="Fußball" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
@@ -935,10 +966,10 @@ export default function FootballDashboard() {
               <SportSlateTools options={{ sport: "soccer", title: "FUSSBALL-SPIELTAG", heading: "Fußball-Spieltag", hashtags: "#fussball #bundesliga #sportwetten #tippsdestages", filePrefix: "fussball-spieltag" }}
                 games={data.matches.flatMap((m): SlateGame[] => { const p = projections[m.eventId]; return p ? [{ id: m.eventId, date: m.date, league: m.league.slug, home: { abbreviation: m.home.team.abbreviation, name: m.home.team.name }, away: { abbreviation: m.away.team.abbreviation, name: m.away.team.name }, homeWin: p.p1, awayWin: p.p2, homeScore: p.home, awayScore: p.away }] : []; })}
                 candidates={data.matches.flatMap((m) => candidatesFor(m).map((c): TipCandidate => ({ leg: c.leg, p: c.p, games: c.rate.games, date: m.date })))} />
-              <GamesView data={data} />
+              <GamesView data={data} odds={odds} />
             </>
           )}
-          {view === "combined" && <TipsView data={data} />}
+          {view === "combined" && <TipsView data={data} odds={odds} />}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}
           {view === "slips" && <section style={card}><SlipContent /></section>}
@@ -948,6 +979,7 @@ export default function FootballDashboard() {
       {view !== "slips" && <SportSlip />}
     </SportShell>
     </ProjectionContext.Provider>
+    </FootballDataContext.Provider>
     </SportNavContext.Provider>
   );
 }

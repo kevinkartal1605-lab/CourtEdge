@@ -8,7 +8,7 @@ import { useSportSlip, type SlipLeg } from "./useSportSlip";
  * statt der Quote steht die Trefferquote aus den letzten Spielen.
  */
 export type Rate = { hits: number; games: number };
-export type BoardOption = { text: string; rate: Rate | null; odds?: number };
+export type BoardOption = { text: string; rate: Rate | null; odds?: number; /** Kürzel des Anbieters, z. B. W = Winamax */ source?: string };
 export type BoardGroup = { title: string; columns?: 2 | 3; options: BoardOption[] };
 
 export type MatchMeta = {
@@ -120,7 +120,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
                 <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{added ? "✓ " : ""}{o.text}</span>
                 <span style={{ textAlign: "right", lineHeight: 1.1 }}>
                   <b style={{ fontSize: 15, color: added ? C.bg : rateColor(p) }}>{p === null ? "–" : `${p} %`}</b>
-                  {o.rate && <span style={{ display: "block", fontSize: 10, color: added ? C.bg : C.muted }}>{o.rate.hits}/{o.rate.games}{o.odds ? ` · ${o.odds.toLocaleString("de-DE", { minimumFractionDigits: 2 })}` : ""}</span>}
+                  {o.rate && <span style={{ display: "block", fontSize: 10, color: added ? C.bg : C.muted }}>{o.rate.hits}/{o.rate.games}{o.odds ? ` · ${o.odds.toLocaleString("de-DE", { minimumFractionDigits: 2 })}${o.source ? ` ${o.source}` : ""}` : ""}</span>}
                 </span>
               </button>
             );
