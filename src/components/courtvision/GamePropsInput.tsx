@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/types";
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
+import { useNbaOdds, findGameOdds, findPlayerLine, fmtOdds } from "../../lib/nba/odds";
 
 type Market = "points" | "rebounds" | "assists" | "threes";
 type Dir = "OVER" | "UNDER";
@@ -13,6 +14,8 @@ export type GamePropsHandlers = {
   onAddPlayerPick: (playerId: string, market: Market, direction: Dir, line: number) => void;
   onAddTeamPick: (team: { id: string; name: string; abbreviation: string }, direction: Dir, line: number, recentValues: number[]) => void;
   onAddCustomPick: (pick: Pick) => void;
+  /** Echte Quote zum Tipp im Schein merken */
+  onSetOdds?: (pickId: string, odds: number) => void;
   /** Öffnet das Spielerprofil im Spieler-Bereich */
   onOpenPlayer?: (player: { id: string; name: string }) => void;
 };
@@ -54,11 +57,42 @@ type Row = {
   idFor: (direction: Dir, line: number) => string;
   /** Wenn gesetzt, ist der Name antippbar (z. B. Spielerprofil öffnen) */
   onOpen?: () => void;
+  /** Echte Linie vom Buchmacher */
+  book?: { line: number; over?: number; under?: number; name: string };
 };
 
+const fmtLine = (n: number) => String(n).replace(".", ",");
+
+/** Wert-Hinweis: Trefferquote der letzten Spiele gegen die Wahrscheinlichkeit, die in der Quote steckt */
+function ValueTag({ rate, odds }: { rate?: number; odds?: number }) {
+  if (rate === undefined || !odds || odds <= 1) return null;
+  const edge = Math.round((rate - 1 / odds) * 100);
+  if (edge < 5) return null;
+  return <b style={{ marginLeft: 4, padding: "1px 6px", borderRadius: 99, background: "rgba(79,202,131,.15)", color: "#4fca83", fontSize: 10 }}>Value +{edge} %</b>;
+}
+
+/** Zeile mit der echten Buchmacher-Linie (antippen = übernehmen) */
+function BookLine({ book, direction, rate, onUse, active }: { book: NonNullable<Row["book"]>; direction: Dir; rate?: number; onUse: () => void; active: boolean }) {
+  const odds = direction === "OVER" ? book.over : book.under;
+  return (
+    <div style={{ fontSize: 11, color: C.muted, marginTop: 3, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+      <button type="button" onClick={onUse} style={{ padding: 0, border: 0, background: "none", color: active ? C.blue : C.muted, fontSize: 11, cursor: "pointer", textAlign: "left" }}>
+        {book.name} <b style={{ color: C.text }}>{fmtLine(book.line)}</b> · Ü <b style={{ color: direction === "OVER" && active ? C.text : undefined }}>{fmtOdds(book.over)}</b> / U <b style={{ color: direction === "UNDER" && active ? C.text : undefined }}>{fmtOdds(book.under)}</b>
+      </button>
+      {active && <ValueTag rate={rate} odds={odds} />}
+    </div>
+  );
+}
+
 /** Eine Zeile: Prognose · Linie eintragen · Über/Unter · + */
-function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; selectedIds: string[] }) {
-  const [raw, setRaw] = useState("");
+function InputRow({ row, canAdd, selectedIds, onSetOdds }: { row: Row; canAdd: boolean; selectedIds: string[]; onSetOdds?: (id: string, odds: number) => void }) {
+  const [raw, setRaw] = useState(row.book ? fmtLine(row.book.line) : "");
+  const [touched, setTouched] = useState(false);
+  const bookLine = row.book?.line;
+  useEffect(() => {
+    // Buchmacher-Linie automatisch eintragen, solange nichts von Hand geändert wurde
+    if (bookLine !== undefined && !touched) setRaw(fmtLine(bookLine));
+  }, [bookLine]); // eslint-disable-line react-hooks/exhaustive-deps
   const [dir, setDir] = useState<Dir | null>(null);
   const line = parseLine(raw);
   // Richtung automatisch vorschlagen: Prognose über der Linie → Über
@@ -68,6 +102,13 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
     : undefined;
   const added = line !== undefined && selectedIds.includes(row.idFor(direction, line));
   const disabled = !canAdd || line === undefined || added;
+  const onBook = row.book !== undefined && line === row.book.line;
+  const bookOdds = onBook ? (direction === "OVER" ? row.book?.over : row.book?.under) : undefined;
+  const addPick = () => {
+    if (line === undefined) return;
+    row.add(direction, line);
+    if (bookOdds) onSetOdds?.(row.idFor(direction, line), bookOdds);
+  };
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
@@ -84,6 +125,11 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
           {row.sub} · Prognose <b style={{ color: C.green }}>{num(row.value)}</b>
           {hits !== undefined && <> · L{row.history.length}: <b style={{ color: hits / row.history.length >= 0.7 ? C.green : hits / row.history.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{row.history.length}</b></>}
         </div>
+        {row.book && (
+          <BookLine book={row.book} direction={direction} active={onBook}
+            rate={hits !== undefined && row.history.length ? hits / row.history.length : undefined}
+            onUse={() => { setRaw(fmtLine(row.book!.line)); setTouched(false); setDir(null); }} />
+        )}
       </div>
       <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
         <input
@@ -91,7 +137,7 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
           placeholder="Linie"
           aria-label={`Linie für ${row.label}`}
           value={raw}
-          onChange={(e) => { setRaw(e.target.value); setDir(null); }}
+          onChange={(e) => { setRaw(e.target.value); setDir(null); setTouched(true); }}
           style={{ width: 58, padding: "7px 6px", borderRadius: 8, border: `1px solid ${C.border}`, background: "#100607", color: C.text, fontSize: 14, fontWeight: 700, textAlign: "center" }}
         />
         <button
@@ -105,7 +151,7 @@ function InputRow({ row, canAdd, selectedIds }: { row: Row; canAdd: boolean; sel
         <button
           type="button"
           disabled={disabled}
-          onClick={() => line !== undefined && row.add(direction, line)}
+          onClick={addPick}
           aria-label="Zum Schein hinzufügen"
           title={!canAdd ? "Schein erst ab dem Vortag des Spiels" : line === undefined ? "Erst eine Linie eintragen" : undefined}
           style={{ width: 32, height: 32, borderRadius: 99, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: !canAdd || line === undefined ? 0.4 : 1,
@@ -123,13 +169,13 @@ const signed = (n: number) => `${n > 0 ? "+" : ""}${num(n)}`;
 
 /** Sieger: Team antippen = Sieg-Tipp für dieses Team in den Schein. */
 function WinnerRow({ teams, canAdd, selectedIds }: {
-  teams: { abbreviation: string; probability?: number; wins: number; games: number; id: string; add: () => void }[];
+  teams: { abbreviation: string; probability?: number; wins: number; games: number; id: string; add: () => void; odds?: number; book?: string }[];
   canAdd: boolean; selectedIds: string[];
 }) {
   return (
     <div style={{ padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
       <div style={{ fontSize: 13, fontWeight: 700 }}>Sieger</div>
-      <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Team antippen, das gewinnen soll</div>
+      <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Team antippen, das gewinnen soll{teams[0]?.book ? ` · Quoten: ${teams[0].book}` : ""}</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
         {teams.map((team) => {
           const added = selectedIds.includes(team.id);
@@ -147,7 +193,10 @@ function WinnerRow({ teams, canAdd, selectedIds }: {
                   {rate !== undefined && <> · L{team.games}: <b style={{ color: rate >= 0.7 ? C.green : rate >= 0.5 ? C.orange : "#ff6b6b" }}>{team.wins}/{team.games}</b></>}
                 </span>
               </span>
-              {added ? <Check size={15} color={C.green} /> : <Plus size={15} />}
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {team.odds !== undefined && <b style={{ fontSize: 13, color: C.blue }} title={team.book}>{fmtOdds(team.odds)}</b>}
+                {added ? <Check size={15} color={C.green} /> : <Plus size={15} />}
+              </span>
             </button>
           );
         })}
@@ -157,11 +206,15 @@ function WinnerRow({ teams, canAdd, selectedIds }: {
 }
 
 /** Handicap: Linie mit Vorzeichen eintragen (z. B. -4,5), daneben die Trefferquote. */
-function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, selectedIds }: {
+function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, selectedIds, book, onSetOdds }: {
   team: string; expectedMargin?: number; margins: number[];
   idFor: (line: number) => string; add: (line: number) => void; canAdd: boolean; selectedIds: string[];
+  book?: { line: number; odds?: number; name: string }; onSetOdds?: (id: string, odds: number) => void;
 }) {
-  const [raw, setRaw] = useState("");
+  const signedLine = (n: number) => `${n > 0 ? "+" : ""}${fmtLine(n)}`;
+  const [raw, setRaw] = useState(book ? signedLine(book.line) : "");
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (book && !touched) setRaw(signedLine(book.line)); }, [book?.line]); // eslint-disable-line react-hooks/exhaustive-deps
   const parsed = Number(raw.replace(",", ".").replace("−", "-").trim());
   const line = raw.trim() !== "" && raw.trim() !== "-" && raw.trim() !== "+" && Number.isFinite(parsed) ? parsed : undefined;
   const hits = line !== undefined && margins.length ? margins.filter((m) => m + line > 0).length : undefined;
@@ -175,6 +228,14 @@ function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, select
           {expectedMargin !== undefined ? <>Prognose <b style={{ color: C.green }}>{signed(expectedMargin)}</b></> : "Keine Prognose"}
           {hits !== undefined && <> · L{margins.length}: <b style={{ color: hits / margins.length >= 0.7 ? C.green : hits / margins.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{margins.length}</b></>}
         </div>
+        {book && (
+          <div style={{ fontSize: 11, color: C.muted, marginTop: 3, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+            <button type="button" onClick={() => { setRaw(signedLine(book.line)); setTouched(false); }} style={{ padding: 0, border: 0, background: "none", color: line === book.line ? C.blue : C.muted, fontSize: 11, cursor: "pointer" }}>
+              {book.name} <b style={{ color: C.text }}>{signedLine(book.line)}</b> @ <b style={{ color: C.text }}>{fmtOdds(book.odds)}</b>
+            </button>
+            {line === book.line && <ValueTag rate={hits !== undefined && margins.length ? hits / margins.length : undefined} odds={book.odds} />}
+          </div>
+        )}
       </div>
       <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
         <input
@@ -182,13 +243,17 @@ function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, select
           placeholder="z. B. -4,5"
           aria-label={`Handicap-Linie für ${team}`}
           value={raw}
-          onChange={(e) => setRaw(e.target.value.replace(/[^0-9,.+\-−]/g, ""))}
+          onChange={(e) => { setRaw(e.target.value.replace(/[^0-9,.+\-−]/g, "")); setTouched(true); }}
           style={{ width: 96, padding: "7px 6px", borderRadius: 8, border: `1px solid ${C.border}`, background: "#100607", color: C.text, fontSize: 14, fontWeight: 700, textAlign: "center" }}
         />
         <button
           type="button"
           disabled={disabled}
-          onClick={() => line !== undefined && add(line)}
+          onClick={() => {
+            if (line === undefined) return;
+            add(line);
+            if (book && line === book.line && book.odds) onSetOdds?.(idFor(line), book.odds);
+          }}
           aria-label="Zum Schein hinzufügen"
           title={!canAdd ? "Schein erst ab dem Vortag des Spiels" : line === undefined ? "Erst eine Linie eintragen" : undefined}
           style={{ width: 32, height: 32, borderRadius: 99, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: !canAdd || line === undefined ? 0.4 : 1,
@@ -216,6 +281,8 @@ export default function GamePropsInput({
   const [market, setMarket] = useState<Market>("points");
   const [showAll, setShowAll] = useState(false);
   const home = game.homeTeam, away = game.awayTeam;
+  const oddsPkg = useNbaOdds();
+  const gameOdds = findGameOdds(oddsPkg, home.abbreviation, away.abbreviation, game.date);
   const label = `${away.abbreviation} vs. ${home.abbreviation}`;
 
   const projHome = forecast?.teamPointsProjections?.find((t) => t.teamAbbreviation.toUpperCase() === home.abbreviation.toUpperCase());
@@ -228,6 +295,7 @@ export default function GamePropsInput({
       const history = homeRecent.slice(0, 15).map((g) => g.scored + g.allowed);
       rows.push({
         key: "total", label: "Gesamtpunkte", sub: label, value: total, history,
+        book: gameOdds?.total ? { line: gameOdds.total.line, over: gameOdds.total.over, under: gameOdds.total.under, name: gameOdds.total.book } : undefined,
         idFor: (d, l) => `total-manual-${game.id}-${d}-${l}`,
         add: (direction, line) => {
           const hits = history.filter((v) => direction === "OVER" ? v >= line : v <= line).length;
@@ -250,7 +318,7 @@ export default function GamePropsInput({
       });
     });
     return rows;
-  }, [game.id, total, projHome, projAway, homeRecent, awayRecent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game.id, total, projHome, projAway, homeRecent, awayRecent, gameOdds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sieger und Handicap: Siegchance aus der Spielprognose, Bilanz und Punktedifferenzen
   // aus den letzten 15 Spielen des jeweiligen Teams.
@@ -266,12 +334,17 @@ export default function GamePropsInput({
     };
   });
   const winnerTeams = sides.map((side) => ({
+    odds: gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined,
+    book: gameOdds?.ml?.book,
     abbreviation: side.team.abbreviation,
     probability: side.probability,
     wins: side.wins,
     games: side.margins.length,
     id: `winner-${game.id}-${side.team.abbreviation}`,
-    add: () => handlers.onAddCustomPick({
+    add: () => {
+      const odds = gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined;
+      if (odds) handlers.onSetOdds?.(`winner-${game.id}-${side.team.abbreviation}`, odds);
+      handlers.onAddCustomPick({
       id: `winner-${game.id}-${side.team.abbreviation}`, gameId: game.id, gameLabel: label,
       teamAbbreviation: side.team.abbreviation, type: "Team", market: "WINNER", name: side.team.abbreviation,
       value: side.probability !== undefined ? (side.probability <= 1 ? side.probability * 100 : side.probability) : 0,
@@ -279,7 +352,8 @@ export default function GamePropsInput({
       quality: side.margins.length >= 12 ? "high" : side.margins.length >= 7 ? "medium" : side.margins.length >= 5 ? "low" : "unknown",
       hitRate: side.margins.length ? side.wins / side.margins.length : undefined,
       sampleSize: side.margins.length, recentValues: side.margins.map((m) => (m > 0 ? 1 : 0)),
-    }),
+    });
+    },
   }));
 
   const players = useMemo(
@@ -300,6 +374,10 @@ export default function GamePropsInput({
     idFor: (d, l) => `manual-player-${game.id}-${p.id}-${marketCode}-${d}-${l}-all`,
     add: (direction, line) => handlers.onAddPlayerPick(String(p.id), market, direction, line),
     onOpen: handlers.onOpenPlayer ? () => handlers.onOpenPlayer?.({ id: String(p.id), name: p.playerName }) : undefined,
+    book: (() => {
+      const pl = findPlayerLine(gameOdds, p.playerName, p.teamAbbreviation, marketCode);
+      return pl ? { line: pl.l, over: pl.o, under: pl.u, name: pl.b } : undefined;
+    })(),
   }));
 
   const chip = (on: boolean) => ({ padding: "5px 10px", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? C.green : C.soft, color: on ? "#110607" : C.muted, fontWeight: 800, fontSize: 12, cursor: "pointer" });
@@ -311,12 +389,14 @@ export default function GamePropsInput({
         <span style={{ fontSize: 11, color: C.muted }}>Linie eintragen → +</span>
       </div>
       <p style={{ margin: "4px 0 6px", fontSize: 11, color: C.muted }}>
-        Trag die Linie vom Wettanbieter ein. Ü/U wird automatisch vorgeschlagen (antippen zum Wechseln), daneben siehst du, wie oft die Linie in den letzten Spielen getroffen wurde.
+        {gameOdds
+          ? <>Echte Linien sind schon eingetragen (Teams: {gameOdds.ml?.book ?? gameOdds.total?.book ?? "–"}, Spieler: meist Pinnacle). Du kannst sie überschreiben. <b style={{ color: "#4fca83" }}>Value</b> heißt: Die Trefferquote der letzten Spiele liegt deutlich über der Chance, die in der Quote steckt.</>
+          : <>Trag die Linie vom Wettanbieter ein. Ü/U wird automatisch vorgeschlagen (antippen zum Wechseln), daneben siehst du, wie oft die Linie in den letzten Spielen getroffen wurde.</>}
       </p>
       {!canAdd && <p style={{ margin: "0 0 6px", fontSize: 11, color: C.orange }}>Zum Schein hinzufügen geht erst ab dem Vortag des Spiels.</p>}
 
       <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginTop: 8, letterSpacing: 1 }}>TEAMS & GESAMT</div>
-      {teamRows.map((row) => <InputRow key={row.key} row={row} canAdd={canAdd} selectedIds={selectedIds} />)}
+      {teamRows.map((row) => <InputRow key={row.key} row={row} canAdd={canAdd} selectedIds={selectedIds} onSetOdds={handlers.onSetOdds} />)}
       <WinnerRow teams={winnerTeams} canAdd={canAdd} selectedIds={selectedIds} />
       {sides.map((side) => (
         <HandicapRow
@@ -327,6 +407,10 @@ export default function GamePropsInput({
           canAdd={canAdd}
           selectedIds={selectedIds}
           idFor={(line) => `handicap-${game.id}-${side.team.abbreviation}-${line}`}
+          onSetOdds={handlers.onSetOdds}
+          book={gameOdds?.spread ? (side.team === home
+            ? { line: gameOdds.spread.home, odds: gameOdds.spread.homeOdds, name: gameOdds.spread.book }
+            : { line: gameOdds.spread.away, odds: gameOdds.spread.awayOdds, name: gameOdds.spread.book }) : undefined}
           add={(line) => {
             const hits = side.margins.filter((m) => m + line > 0).length;
             handlers.onAddCustomPick({
@@ -351,7 +435,7 @@ export default function GamePropsInput({
       </div>
       {playerRows.length === 0
         ? <p style={{ fontSize: 12, color: C.muted, margin: "8px 0 0" }}>Für dieses Spiel gibt es noch keine Spieler-Prognosen.</p>
-        : playerRows.map((row) => <InputRow key={row.key} row={row} canAdd={canAdd} selectedIds={selectedIds} />)}
+        : playerRows.map((row) => <InputRow key={row.key} row={row} canAdd={canAdd} selectedIds={selectedIds} onSetOdds={handlers.onSetOdds} />)}
       {players.length > 10 && (
         <button type="button" onClick={() => setShowAll((v) => !v)} style={{ marginTop: 8, border: 0, background: "none", color: C.green, fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 2 }}>
           {showAll ? "Weniger anzeigen" : `Alle ${players.length} Spieler anzeigen`}
