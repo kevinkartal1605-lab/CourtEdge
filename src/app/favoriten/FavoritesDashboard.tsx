@@ -6,7 +6,7 @@ import SportShell from "@/components/sport/SportShell";
 import { useFavorites, type Favorite } from "@/components/sport/useFavorites";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
-import { PLAYER_STATS, TEAM_STATS, sportLabel, statValue, type FavSport } from "@/lib/favorites/stats";
+import { PLAYER_STATS, TEAM_STATS, lineText, sportLabel, statValue, type FavSport } from "@/lib/favorites/stats";
 import type { LogGame, SchedGame } from "@/lib/favorites/espn";
 
 const C = { bg: "#0b0405", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e5574f", win: "#6fd492", loss: "#e5574f" };
@@ -45,7 +45,7 @@ function profileHref(f: Favorite) {
 
 /* ---------- Zum Wettschein ---------- */
 const NBA_KOMBI_KEY = "courtvision-kombi-draft-v1";
-const NBA_CODE: Record<string, string> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM" };
+const NBA_CODE: Record<string, string> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM", dd: "DD", td: "TD" };
 const SPORT_NAME: Record<Exclude<FavSport, "nba">, SlipLeg["sport"]> = { soccer: "Fußball", nhl: "Eishockey", nfl: "NFL" };
 
 function nbaDraft(): { selectedIds: string[]; manualSlipPicks: Array<Record<string, unknown>>; [k: string]: unknown } {
@@ -61,7 +61,9 @@ function SlipButton({ f, next, rate }: { f: Favorite; next: SchedGame | null; ra
   const [nbaIn, setNbaIn] = useState(false);
   const usable = next && next.state === "pre" && f.line !== undefined && f.dir;
   const nbaCode = NBA_CODE[f.stat ?? ""];
-  const nbaId = usable && f.sport === "nba" && nbaCode && f.target !== "team" ? `manual-player-${next!.eventId}-${f.id}-${nbaCode}-${f.dir}-${f.line}-all` : null;
+  // DD/TD laufen im NBA-Schein mit Linie 1 (Ja/Nein)
+  const nbaLine = nbaCode === "DD" || nbaCode === "TD" ? 1 : f.line;
+  const nbaId = usable && f.sport === "nba" && nbaCode && f.target !== "team" ? `manual-player-${next!.eventId}-${f.id}-${nbaCode}-${f.dir}-${nbaLine}-all` : null;
   useEffect(() => { if (nbaId) setNbaIn(nbaDraft().selectedIds.includes(nbaId)); }, [nbaId]);
   if (!usable) return null;
 
@@ -77,7 +79,7 @@ function SlipButton({ f, next, rate }: { f: Favorite; next: SchedGame | null; ra
     return btn(nbaIn, () => {
       const d = nbaDraft();
       const inside = d.selectedIds.includes(nbaId);
-      const pick = { id: nbaId, gameId: next!.eventId, playerId: f.id, playerName: f.name, market: nbaCode, direction: f.dir, line: f.line, venue: "all" };
+      const pick = { id: nbaId, gameId: next!.eventId, playerId: f.id, playerName: f.name, market: nbaCode, direction: f.dir, line: nbaLine, venue: "all" };
       const out = inside
         ? { ...d, selectedIds: d.selectedIds.filter((x) => x !== nbaId), manualSlipPicks: d.manualSlipPicks.filter((p) => p.id !== nbaId), savedAt: Date.now() }
         : { ...d, selectedIds: [...d.selectedIds, nbaId], manualSlipPicks: [...d.manualSlipPicks.filter((p) => p.id !== nbaId), pick], savedAt: Date.now() };
@@ -88,7 +90,7 @@ function SlipButton({ f, next, rate }: { f: Favorite; next: SchedGame | null; ra
     id: `${SPORT_NAME[f.sport]}:${next!.eventId}:fav:${f.key}`,
     sport: SPORT_NAME[f.sport], eventId: next!.eventId, date: next!.date,
     matchLabel: `${f.team ?? (f.target === "team" ? f.name : "")} ${next!.home ? "vs" : "@"} ${next!.opponentAbbr || next!.opponent}`.trim(),
-    label: `${f.name}: ${f.dir === "UNDER" ? "Unter" : "Über"} ${fmt(f.line!)} ${f.unit ?? ""}`.trim(),
+    label: `${f.name}: ${lineText(f)}`,
     rate,
   };
   return btn(slip.has(leg.id), () => slip.toggle(leg));
@@ -179,7 +181,7 @@ function LineCard({ f, onRemove }: { f: Favorite; onRemove: () => void }) {
     <Shell f={f} onRemove={onRemove}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span style={{ background: C.gold, color: "#1a0507", fontWeight: 900, borderRadius: 10, padding: "6px 12px", fontSize: 16 }}>
-          {f.dir === "UNDER" ? "Unter" : "Über"} {fmt(line)} {f.unit ?? def?.unit ?? ""}
+          {lineText({ ...f, unit: f.unit ?? def?.unit })}
         </span>
         {values.length > 0 && <span style={{ fontWeight: 900, color: rate >= 70 ? C.win : rate >= 50 ? C.gold : C.loss }}>{hits}/{values.length} · {rate} %</span>}
         {values.length > 0 && <span style={{ color: C.muted, fontSize: 13 }}>Ø {fmt(avg)}</span>}
@@ -188,7 +190,7 @@ function LineCard({ f, onRemove }: { f: Favorite; onRemove: () => void }) {
         <div style={{ background: C.soft, borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 900 }}>
             <span style={{ color: C.red }}>● LIVE</span>
-            <span style={{ color: hit(liveVal) ? C.win : C.text }}>{fmt(liveVal)} / {fmt(line)} {hit(liveVal) && f.dir !== "UNDER" ? "✓ geschafft" : ""}</span>
+            <span style={{ color: hit(liveVal) ? C.win : C.text }}>{f.stat === "dd" || f.stat === "td" ? (liveVal >= 1 ? "✓ geschafft" : "noch nicht") : `${fmt(liveVal)} / ${fmt(line)} ${hit(liveVal) && f.dir !== "UNDER" ? "✓ geschafft" : ""}`}</span>
           </div>
           <div style={{ height: 10, borderRadius: 5, background: "#2d1b16", overflow: "hidden" }}>
             <div style={{ width: `${Math.min(100, (liveVal / Math.max(line, 0.5)) * 100)}%`, height: "100%", background: hit(liveVal) ? C.win : C.gold }} />

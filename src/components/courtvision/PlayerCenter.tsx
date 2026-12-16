@@ -635,6 +635,11 @@ function PlayerProfile({
             >
               Zum Wettschein
             </button>
+            {(metric === "double-double" || metric === "triple-double") && (() => {
+              const dd = metric === "double-double";
+              const label = dd ? "Double-Double" : "Triple-Double";
+              return <FavLineButton fav={{ kind: "line", target: "player", sport: "nba", id: String(player.id), name: player.name, teamId: player.team || undefined, team: player.team, image: getPlayerImage(player.id), stat: dd ? "dd" : "td", statLabel: label, unit: label, line: 0.5, dir: betDirection }} />;
+            })()}
             {(metric === "points" || metric === "rebounds" || metric === "assists" || metric === "threes") && (() => {
               const l = customThreshold.trim() ? Number(customThreshold.replace(",", ".")) : threshold;
               if (!Number.isFinite(l) || l < 0) return null;

@@ -3,7 +3,7 @@
  * names: Summe über die äußere Liste, innen jeweils die erste Bezeichnung, die ESPN liefert.
  */
 export type FavSport = "nba" | "soccer" | "nhl" | "nfl";
-export type StatDef = { label: string; unit: string; names: string[][] };
+export type StatDef = { label: string; unit: string; names: string[][]; /** Ja/Nein-Markt: Double-Double / Triple-Double */ special?: "dd" | "td" };
 
 export const PLAYER_STATS: Record<FavSport, Record<string, StatDef>> = {
   nba: {
@@ -12,6 +12,8 @@ export const PLAYER_STATS: Record<FavSport, Record<string, StatDef>> = {
     assists: { label: "Assists", unit: "Assists", names: [["assists"]] },
     threes: { label: "Dreier", unit: "Dreier", names: [["threePointFieldGoalsMade-threePointFieldGoalsAttempted", "threePointFieldGoalsMade"]] },
     pra: { label: "Pkt+Reb+Ast", unit: "Pkt+Reb+Ast", names: [["points"], ["totalRebounds", "rebounds"], ["assists"]] },
+    dd: { label: "Double-Double", unit: "Double-Double", names: [], special: "dd" },
+    td: { label: "Triple-Double", unit: "Triple-Double", names: [], special: "td" },
   },
   nhl: {
     points: { label: "Punkte", unit: "Punkte", names: [["points"]] },
@@ -50,6 +52,13 @@ export const TEAM_STATS: Record<string, StatDef> = {
 
 /** Wert eines Markts aus einer Zeile Spielstatistik (Name → Zahl) */
 export function statValue(stats: Record<string, number>, def: StatDef): number | null {
+  if (def.special) {
+    // Zweistellig in mindestens 2 (DD) bzw. 3 (TD) Kategorien → 1, sonst 0
+    if (typeof stats.points !== "number") return null;
+    const pick = (...names: string[]) => names.map((n) => stats[n]).find((v) => typeof v === "number") ?? 0;
+    const cats = [pick("points"), pick("totalRebounds", "rebounds"), pick("assists"), pick("blocks"), pick("steals")].filter((v) => v >= 10).length;
+    return cats >= (def.special === "dd" ? 2 : 3) ? 1 : 0;
+  }
   let sum = 0;
   for (const alts of def.names) {
     const name = alts.find((n) => typeof stats[n] === "number");
@@ -70,3 +79,9 @@ export function espnNumber(raw: unknown): number | null {
 
 export const ESPN_PATH: Record<FavSport, string> = { nba: "basketball/nba", nhl: "hockey/nhl", nfl: "football/nfl", soccer: "soccer" };
 export const sportLabel: Record<FavSport, string> = { nba: "NBA", soccer: "Fußball", nhl: "Eishockey", nfl: "NFL" };
+
+/** Text einer Line, z. B. „Über 21,5 Punkte“ oder „Double-Double: Ja“ */
+export function lineText(f: { stat?: string; line?: number; dir?: "OVER" | "UNDER"; unit?: string }): string {
+  if (f.stat === "dd" || f.stat === "td") return `${f.stat === "dd" ? "Double-Double" : "Triple-Double"}: ${f.dir === "UNDER" ? "Nein" : "Ja"}`;
+  return `${f.dir === "UNDER" ? "Unter" : "Über"} ${(f.line ?? 0).toLocaleString("de-DE", { maximumFractionDigits: 1 })} ${f.unit ?? ""}`.trim();
+}

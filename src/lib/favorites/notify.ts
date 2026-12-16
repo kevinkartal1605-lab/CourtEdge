@@ -4,7 +4,7 @@
  * Versand über den kostenlosen Expo-Push-Dienst an die CourtEdge-App.
  */
 import { fetchLiveStats } from "./espn";
-import { ESPN_PATH, PLAYER_STATS, TEAM_STATS, espnNumber, sportLabel, statValue, type FavSport } from "./stats";
+import { ESPN_PATH, PLAYER_STATS, TEAM_STATS, espnNumber, lineText, sportLabel, statValue, type FavSport } from "./stats";
 
 type KV = { get(k: string, t: "json"): Promise<any>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void> };
 type Fav = { key: string; kind: "player" | "team" | "line" | "game"; date?: string; sport: FavSport; id: string; name: string; teamId?: string; league?: string; target?: "player" | "team"; stat?: string; unit?: string; line?: number; dir?: "OVER" | "UNDER" };
@@ -141,16 +141,17 @@ export async function runNotifications(kv: KV, now = Date.now()): Promise<string
         value = mine && def ? statValue(mine, def) : null;
       }
       if (value === null) continue;
-      const text = `${f.dir === "UNDER" ? "Unter" : "Über"} ${fmt(f.line)} ${f.unit ?? ""}`.trim();
+      const text = lineText(f);
+      const yesNo = f.stat === "dd" || f.stat === "td";
       if (game.state === "in" && f.dir !== "UNDER" && value > f.line) {
-        send(`hit:${f.key}:${game.eventId}`, `✅ Line geschafft: ${f.name}`, `${text} – steht bei ${fmt(value)} (${game.detail})`, f.sport);
+        send(`hit:${f.key}:${game.eventId}`, `✅ Line geschafft: ${f.name}`, yesNo ? `${text} – geschafft (${game.detail})` : `${text} – steht bei ${fmt(value)} (${game.detail})`, f.sport);
       }
       if (game.state === "in" && f.dir === "UNDER" && value > f.line) {
-        send(`over:${f.key}:${game.eventId}`, `❌ Line verloren: ${f.name}`, `${text} – schon ${fmt(value)} (${game.detail})`, f.sport);
+        send(`over:${f.key}:${game.eventId}`, `❌ Line verloren: ${f.name}`, yesNo ? `${text} – ist schon passiert (${game.detail})` : `${text} – schon ${fmt(value)} (${game.detail})`, f.sport);
       }
       if (game.state === "post") {
         const won = f.dir === "UNDER" ? value < f.line : value > f.line;
-        send(`final:${f.key}:${game.eventId}`, won ? `✅ Durch: ${f.name}` : `❌ Nicht geschafft: ${f.name}`, `${text} – Endstand ${fmt(value)} (${label(game)})`, f.sport);
+        send(`final:${f.key}:${game.eventId}`, won ? `✅ Durch: ${f.name}` : `❌ Nicht geschafft: ${f.name}`, yesNo ? `${text} (${label(game)})` : `${text} – Endstand ${fmt(value)} (${label(game)})`, f.sport);
       }
     }
     if (Object.keys(sent).length !== before) {
