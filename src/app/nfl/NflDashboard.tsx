@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
 import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
@@ -689,6 +690,11 @@ export default function NflDashboard() {
   const [view, setView] = useState<View>("overview");
   const [teamId, setTeamId] = useState<string | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
+  const deep = useDeepLink();
+  useEffect(() => {
+    if (deep?.team) { setTeamId(deep.team); setView("statistics"); }
+    else if (deep?.player) { setPlayerId(deep.player); setView("players"); }
+  }, [deep]);
   useBackNavigation("nfl-view", view, setView, "overview");
   const backToTeams = useBackNavigation("nfl-team", teamId, setTeamId, null);
   const backToPlayers = useBackNavigation("nfl-player", playerId, setPlayerId, null);

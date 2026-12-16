@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
 import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
@@ -753,12 +754,13 @@ function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnaps
   );
 }
 
-function ScorersView({ data, openTeam }: { data: FootballSnapshot; openTeam: (id: string) => void }) {
+function ScorersView({ data, openTeam, initialPlayerId }: { data: FootballSnapshot; openTeam: (id: string) => void; initialPlayerId?: string }) {
   const leagues = (data.leagueData ?? []).filter((l) => l.scorers.length);
   const [league, setLeague] = useState(leagues[0]?.league.slug ?? "");
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(null);
+  useEffect(() => { if (initialPlayerId) setPlayerId(initialPlayerId); }, [initialPlayerId]);
   const backToPlayers = useBackNavigation("fb-player", playerId, setPlayerId, null);
   const players = useMemo(() => collectPlayers(data), [data]);
   const logs = useMemo(() => new Map((data.players ?? []).map((p) => [p.id, p])), [data]);
@@ -832,8 +834,13 @@ export default function FootballDashboard() {
   const [data, setData] = useState<FootballSnapshot | null>(null);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("overview");
+  const deep = useDeepLink();
   const [teamsLeague, setTeamsLeague] = useState("ger.1");
   const [teamId, setTeamId] = useState<string | null>(null);
+  useEffect(() => {
+    if (deep?.team) { setTeamId(deep.team); setView("statistics"); }
+    else if (deep?.player) setView("players");
+  }, [deep]);
   useBackNavigation("fb-view", view, setView, "overview");
   const backToTeams = useBackNavigation("fb-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
@@ -920,7 +927,7 @@ export default function FootballDashboard() {
           {view === "matchups" && <GamesView data={data} />}
           {view === "combined" && <TipsView data={data} />}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
-          {view === "players" && <ScorersView data={data} openTeam={openTeam} />}
+          {view === "players" && <ScorersView data={data} openTeam={openTeam} initialPlayerId={deep?.player} />}
           {view === "slips" && <section style={card}><SlipContent /></section>}
           <div style={{ height: 80 }} />
         </>

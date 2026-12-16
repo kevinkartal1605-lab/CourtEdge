@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
+import { useDeepLink } from "../sport/deepLink";
 import {
   Activity,
   BarChart3,
@@ -101,6 +102,12 @@ export default function CourtVisionDashboard({
   useBackNavigation("view", activeView, setActiveView, "overview");
   const [playerFocus, setPlayerFocus] = useState<{ id?: string; name: string; key: number } | null>(null);
   const [teamFocus, setTeamFocus] = useState<{ abbreviation: string; key: number } | null>(null);
+  // Aus den Favoriten: /?player=ID&name=… oder /?team=ABK direkt öffnen
+  const deep = useDeepLink();
+  useEffect(() => {
+    if (deep?.player) { setPlayerFocus({ id: deep.player, name: deep.name ?? "", key: Date.now() }); setActiveView("players"); }
+    else if (deep?.team) { setTeamFocus({ abbreviation: deep.team, key: Date.now() }); setActiveView("statistics"); }
+  }, [deep]);
   // Welche Bereiche schon einmal geöffnet wurden (die bleiben danach aufgebaut).
   const [visitedViews, setVisitedViews] = useState<Set<string>>(() => new Set());
   useEffect(() => {

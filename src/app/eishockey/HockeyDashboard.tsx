@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
 import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
@@ -546,12 +547,13 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
   );
 }
 
-function PlayersList({ data, onOpenTeam }: { data: NhlSnapshot; onOpenTeam: (id: string) => void }) {
+function PlayersList({ data, onOpenTeam, initialPlayerId }: { data: NhlSnapshot; onOpenTeam: (id: string) => void; initialPlayerId?: string }) {
   const players = data.players ?? [];
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("alle");
   const [limit, setLimit] = useState(40);
   const [playerId, setPlayerId] = useState<string | null>(null);
+  useEffect(() => { if (initialPlayerId) setPlayerId(initialPlayerId); }, [initialPlayerId]);
   const backToPlayers = useBackNavigation("nhl-player", playerId, setPlayerId, null);
   const selected = players.find((p) => p.id === playerId);
   if (selected) return <PlayerProfile data={data} player={selected} onBack={backToPlayers} onOpenTeam={onOpenTeam} />;
@@ -608,6 +610,11 @@ export default function HockeyDashboard() {
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("overview");
   const [teamId, setTeamId] = useState<string | null>(null);
+  const deep = useDeepLink();
+  useEffect(() => {
+    if (deep?.team) { setTeamId(deep.team); setView("statistics"); }
+    else if (deep?.player) setView("players");
+  }, [deep]);
   useBackNavigation("nhl-view", view, setView, "overview");
   const backToTeams = useBackNavigation("nhl-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
@@ -687,7 +694,7 @@ export default function HockeyDashboard() {
             </div>
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
-          {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} />}
+          {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} initialPlayerId={deep?.player} />}
           {view === "slips" && <section style={box}><SlipContent /></section>}
           <div style={{ height: 80 }} />
         </>

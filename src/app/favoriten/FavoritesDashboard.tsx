@@ -5,6 +5,7 @@ import { Bell, Star, TrendingUp, Users, Shield } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
 import { useFavorites, type Favorite } from "@/components/sport/useFavorites";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
+import { useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
 import { PLAYER_STATS, TEAM_STATS, sportLabel, statValue, type FavSport } from "@/lib/favorites/stats";
 import type { LogGame, SchedGame } from "@/lib/favorites/espn";
 
@@ -33,6 +34,65 @@ const when = (iso: string) => {
   const day = d.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" });
   return `${day} · ${d.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" })}`;
 };
+
+/** Profil des Spielers bzw. Teams öffnen (statt nur das Dashboard) */
+function profileHref(f: Favorite) {
+  const base = HREF[f.sport];
+  if (f.kind === "team" || f.target === "team") return `${base}?team=${encodeURIComponent(f.id)}`;
+  if (f.kind === "player" || f.kind === "line") return `${base}?player=${encodeURIComponent(f.id)}&name=${encodeURIComponent(f.name)}`;
+  return base;
+}
+
+/* ---------- Zum Wettschein ---------- */
+const NBA_KOMBI_KEY = "courtvision-kombi-draft-v1";
+const NBA_CODE: Record<string, string> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM" };
+const SPORT_NAME: Record<Exclude<FavSport, "nba">, SlipLeg["sport"]> = { soccer: "Fußball", nhl: "Eishockey", nfl: "NFL" };
+
+function nbaDraft(): { selectedIds: string[]; manualSlipPicks: Array<Record<string, unknown>>; [k: string]: unknown } {
+  try {
+    const d = JSON.parse(localStorage.getItem(NBA_KOMBI_KEY) ?? "null");
+    if (d && typeof d === "object") return { ...d, selectedIds: Array.isArray(d.selectedIds) ? d.selectedIds : [], manualSlipPicks: Array.isArray(d.manualSlipPicks) ? d.manualSlipPicks : [] };
+  } catch { /* neu anlegen */ }
+  return { selectedIds: [], manualSlipPicks: [], manualTeamSlipPicks: [], manualOdds: {}, snapshots: [] };
+}
+
+function SlipButton({ f, next, rate }: { f: Favorite; next: SchedGame | null; rate: number }) {
+  const slip = useSportSlip();
+  const [nbaIn, setNbaIn] = useState(false);
+  const usable = next && next.state === "pre" && f.line !== undefined && f.dir;
+  const nbaCode = NBA_CODE[f.stat ?? ""];
+  const nbaId = usable && f.sport === "nba" && nbaCode && f.target !== "team" ? `manual-player-${next!.eventId}-${f.id}-${nbaCode}-${f.dir}-${f.line}-all` : null;
+  useEffect(() => { if (nbaId) setNbaIn(nbaDraft().selectedIds.includes(nbaId)); }, [nbaId]);
+  if (!usable) return null;
+
+  const btn = (on: boolean, onClick: () => void) => (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      style={{ alignSelf: "flex-start", minHeight: 44, padding: "0 18px", border: 0, borderRadius: 10, background: on ? "#2e7d4f" : "linear-gradient(180deg,#d63a3a,#9e1a1a)", color: "#fff", fontWeight: 900, fontSize: 15, letterSpacing: 1, cursor: "pointer" }}>
+      {on ? "✓ Im Schein" : "Zum Wettschein"}
+    </button>
+  );
+
+  if (f.sport === "nba") {
+    if (!nbaId) return null; // z. B. Team-Lines oder Pkt+Reb+Ast: dafür im NBA-Bereich
+    return btn(nbaIn, () => {
+      const d = nbaDraft();
+      const inside = d.selectedIds.includes(nbaId);
+      const pick = { id: nbaId, gameId: next!.eventId, playerId: f.id, playerName: f.name, market: nbaCode, direction: f.dir, line: f.line, venue: "all" };
+      const out = inside
+        ? { ...d, selectedIds: d.selectedIds.filter((x) => x !== nbaId), manualSlipPicks: d.manualSlipPicks.filter((p) => p.id !== nbaId), savedAt: Date.now() }
+        : { ...d, selectedIds: [...d.selectedIds, nbaId], manualSlipPicks: [...d.manualSlipPicks.filter((p) => p.id !== nbaId), pick], savedAt: Date.now() };
+      try { localStorage.setItem(NBA_KOMBI_KEY, JSON.stringify(out)); setNbaIn(!inside); } catch { /* voll */ }
+    });
+  }
+  const leg: SlipLeg = {
+    id: `${SPORT_NAME[f.sport]}:${next!.eventId}:fav:${f.key}`,
+    sport: SPORT_NAME[f.sport], eventId: next!.eventId, date: next!.date,
+    matchLabel: `${f.team ?? (f.target === "team" ? f.name : "")} ${next!.home ? "vs" : "@"} ${next!.opponentAbbr || next!.opponent}`.trim(),
+    label: `${f.name}: ${f.dir === "UNDER" ? "Unter" : "Über"} ${fmt(f.line!)} ${f.unit ?? ""}`.trim(),
+    rate,
+  };
+  return btn(slip.has(leg.id), () => slip.toggle(leg));
+}
 
 function useInfo(f: Favorite) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -70,7 +130,7 @@ function Shell({ f, children, onRemove }: { f: Favorite; children: ReactNode; on
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 11, letterSpacing: 2, color: C.red, fontWeight: 800, textTransform: "uppercase" }}>{sportLabel[f.sport]}{f.team ? ` · ${f.team}` : ""}</div>
-          <a href={HREF[f.sport]} style={{ color: C.text, textDecoration: "none", fontSize: 20, fontWeight: 900, textTransform: "uppercase", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</a>
+          <a href={profileHref(f)} style={{ color: C.text, textDecoration: "none", fontSize: 20, fontWeight: 900, textTransform: "uppercase", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</a>
         </div>
         <button type="button" onClick={onRemove} aria-label="Entfernen" style={{ background: "none", border: `1px solid ${C.border}`, color: C.muted, borderRadius: 999, width: 36, height: 36, fontSize: 16, cursor: "pointer" }}>✕</button>
       </div>
@@ -137,6 +197,7 @@ function LineCard({ f, onRemove }: { f: Favorite; onRemove: () => void }) {
       )}
       {values.length > 0 && <Bars values={values} line={line} dir={f.dir} />}
       {info ? <NextLine next={info.next} /> : <span style={{ color: C.muted, fontSize: 13 }}>{failed ? "Daten gerade nicht erreichbar" : "Lädt …"}</span>}
+      {info && <SlipButton f={f} next={info.next} rate={rate} />}
     </Shell>
   );
 }
