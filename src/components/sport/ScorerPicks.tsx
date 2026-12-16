@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 import { AddToSlip } from "./SportSlip";
+import { useSportNav } from "./NavContext";
 import type { SlipLeg } from "./useSportSlip";
 
 const C = { soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", win: "#6fd492" };
@@ -26,6 +27,8 @@ export const anytime = (lambda: number) => (1 - Math.exp(-Math.max(0, lambda))) 
 
 export function ScorerPicks({ eventId, title, onOpenPlayer }: { eventId: string; title: string; onOpenPlayer?: (id: string) => void }) {
   const picks = useContext(ScorerContext)[eventId];
+  const nav = useSportNav();
+  onOpenPlayer = onOpenPlayer ?? nav.openPlayer;
   if (!picks?.length) return null;
   return (
     <div style={{ borderTop: `1px solid ${C.border}`, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -51,6 +54,8 @@ export function PickRow({ pick, onOpenPlayer, showMatch }: { pick: ScorerPick; o
 
 /** Alle Kandidaten über alle Spiele, beste zuerst – für Dashboard/Kombis */
 export function AllScorerPicks({ title, intro, onOpenPlayer }: { title: string; intro: string; onOpenPlayer?: (id: string) => void }) {
+  const nav = useSportNav();
+  onOpenPlayer = onOpenPlayer ?? nav.openPlayer;
   const all = Object.values(useContext(ScorerContext)).flat().sort((a, b) => b.pct - a.pct);
   return (
     <section style={{ background: "#180b0c", border: `1px solid ${C.border}`, borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>

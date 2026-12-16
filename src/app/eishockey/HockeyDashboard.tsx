@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { SportNavContext, useSportNav } from "@/components/sport/NavContext";
 import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
 import { PLAYER_STATS } from "@/lib/favorites/stats";
@@ -163,6 +164,7 @@ function nhlScorers(data: NhlSnapshot): Record<string, ScorerPick[]> {
 }
 
 function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; initiallyOpen?: boolean }) {
+  const nav = useSportNav();
   const [open, setOpen] = useState(initiallyOpen);
   const [history, setHistory] = useState<"home" | "away" | null>(null);
   const o = match.odds;
@@ -181,7 +183,7 @@ function MatchCard({ match, initiallyOpen = false }: { match: UpcomingMatch; ini
         {(["home", "away"] as const).map((side) => (
           <div key={side} style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Logo src={match[side].team.logo} name={match[side].team.name} />
-            <span style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{match[side].team.name}{match[side].record ? <span style={{ fontWeight: 400, fontSize: 11, color: C.muted }}> · {match[side].record}</span> : null}</span>
+            <span style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span role="link" tabIndex={0} onClick={(e) => { if (!nav.openTeam) return; e.stopPropagation(); nav.openTeam(match[side].team.id); }} style={{ textDecoration: nav.openTeam ? "underline dotted rgba(232,179,57,.6)" : undefined, textUnderlineOffset: 4 }}>{match[side].team.name}</span>{match[side].record ? <span style={{ fontWeight: 400, fontSize: 11, color: C.muted }}> · {match[side].record}</span> : null}</span>
             <FormChips form={match[side]} />
           </div>
         ))}
@@ -661,6 +663,7 @@ export default function HockeyDashboard() {
   const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
+    <SportNavContext.Provider value={{ openPlayer, openTeam }}>
     <ScorerContext.Provider value={scorers}>
     <ProjectionContext.Provider value={Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p]))}>
     <SportShell sport="eishockey" sportName="Eishockey" nav={NAV} active={view} onChange={go} titles={TITLES}
@@ -705,6 +708,7 @@ export default function HockeyDashboard() {
     </SportShell>
     </ProjectionContext.Provider>
     </ScorerContext.Provider>
+    </SportNavContext.Provider>
   );
 }
 
