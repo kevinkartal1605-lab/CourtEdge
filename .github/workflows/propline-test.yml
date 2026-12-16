@@ -31,3 +31,14 @@ jobs:
         run: |
           curl -sS --compressed "https://api.prop-line.com/v1/sports/soccer_germany_bundesliga/odds?markets=h2h,totals&apiKey=$KEY" -o bl.json || true
           echo "Spiele: $(jq 'length? // 0' bl.json 2>/dev/null)"; jq -r '[.[]?.bookmakers[]?.key] | unique | join(", ")' bl.json 2>/dev/null || head -c 300 bl.json
+      - name: Fußball – Winamax, Tipico und Marathonbet im Detail
+        run: |
+          for L in soccer_bundesliga soccer_epl; do
+            curl -sS --compressed -D h2.txt -H "X-API-Key: $KEY" "https://api.prop-line.com/v1/sports/$L/odds?markets=h2h,totals,both_teams_to_score,double_chance,draw_no_bet,anytime_goal_scorer&bookmakers=winamax,tipico,marathon" -o f.json
+            echo "== $L: $(jq 'length' f.json) Spiele, $(wc -c < f.json) Bytes"
+            jq -r '.[] | "\(.commence_time) \(.home_team) – \(.away_team): \([.bookmakers[]? | "\(.key)=\([.markets[].key] | unique | join("/"))"] | join("; "))"' f.json | head -20
+            jq -c '[.[] | select(any(.bookmakers[]?; .key=="winamax"))][0] | del(.bookmakers), (.bookmakers[]? | .key as $b | .markets[] | {b: $b, m: (del(.outcomes)), o: .outcomes[:6]})' f.json | cut -c1-900 | head -30
+            echo "Torschützen:"; jq -c '[.[].bookmakers[]? | select(any(.markets[]; .key=="anytime_goal_scorer"))][0] | .key, (.markets[]? | select(.key=="anytime_goal_scorer") | .outcomes[:5])' f.json | head -5
+          done
+          grep -i "x-daily" h2.txt || true
+          echo "Österreich:"; curl -sS --compressed -H "X-API-Key: $KEY" "https://api.prop-line.com/v1/sports" | jq -r '.[].key' | grep -i "austria\|uefa" || true
