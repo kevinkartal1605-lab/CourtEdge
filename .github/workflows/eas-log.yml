@@ -16,4 +16,4 @@ jobs:
           Q='{"query":"query($id:ID!){builds{byId(buildId:$id){status error{message errorCode} logFiles}}}","variables":{"id":"'"${{ inputs.build }}"'"}}'
           curl -sS https://api.expo.dev/graphql -H "Authorization: Bearer $EXPO_TOKEN" -H "Content-Type: application/json" -d "$Q" > b.json
           jq '.data.builds.byId | {status, error}' b.json || cat b.json
-          for u in $(jq -r '.data.builds.byId.logFiles[]?' b.json); do curl -sL "$u" | jq -r 'select(.msg != null) | .msg' 2>/dev/null | grep -iE "error|failed|What went wrong|Could not|unresolved|e: " | tail -60; done
+          for u in $(jq -r '.data.builds.byId.logFiles[]?' b.json); do curl -sL "$u" | grep -iE "error|unable|resolve|cannot|failed" | tail -40 | cut -c1-400; done
