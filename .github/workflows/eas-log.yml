@@ -1,0 +1,20 @@
+name: Expo-Bau-Fehler anzeigen
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build-ID
+        required: true
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - run: |
+          mkdir m && cd m && echo '{"expo":{"slug":"courtedge","owner":"kevk903"}}' > app.json
+          npx -y eas-cli@latest build:view "${{ inputs.build }}" --json > b.json || true
+          jq '{status, error, metrics: .metrics}' b.json
+          URL=$(jq -r '.logFiles[]?' b.json | head -20)
+          for u in $URL; do curl -sL "$u" | grep -iE "error|failed|FAILURE|What went wrong|Could not|>" | grep -v "^\s*$" | tail -60; done
