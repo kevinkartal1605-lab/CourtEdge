@@ -361,7 +361,7 @@ function PlayerProfile({
       points: near(player.season?.pointsPerGame ?? player.projection?.seasonAverage, 20),
       rebounds: near(player.season?.reboundsPerGame ?? player.projection?.reboundsSeasonAverage, 10),
       assists: near(player.season?.assistsPerGame ?? player.projection?.assistsSeasonAverage, 6),
-      threes: near(average((player.projection?.recentGames ?? []).slice(0, 15).map((g) => g.threePointersMadePerGame ?? 0)), 1.5),
+      threes: near(average((player.projection?.recentGames ?? []).slice(0, 15).map((g) => g.threePointersMadePerGame ?? 0)) ?? undefined, 1.5),
     };
   };
   const [thresholds, setThresholds] = useState(startLines);
@@ -415,7 +415,7 @@ function PlayerProfile({
       : metric === "rebounds"
         ? season?.reboundsPerGame ?? projection?.reboundsSeasonAverage
         : metric === "threes"
-          ? average(recentGames.map((g) => g.threePointersMadePerGame ?? 0))
+          ? average(recentGames.map((g) => g.threePointersMadePerGame ?? 0)) ?? undefined
           : season?.assistsPerGame ?? projection?.assistsSeasonAverage;
 
   // Heim/Auswärts über die ganze Saison (für Punkte, Rebounds und Assists).
@@ -697,7 +697,7 @@ function PlayerProfile({
         </div>
       </div>
 
-      <VsPanel playerId={player.id} metric={metric} defaultOpponent={projection?.opponentAbbreviation} />
+      <VsPanel playerId={player.id} metric={metric === "threes" ? "points" : metric} defaultOpponent={projection?.opponentAbbreviation} />
 
       <ShootingStatsPanel title="Saison-Durchschnitt" games={seasonShooting} />
 
