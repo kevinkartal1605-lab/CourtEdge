@@ -34,6 +34,7 @@ jobs:
           npm pkg set overrides.electron-to-chromium=1.5.500
           npm install || (sleep 30 && npm install)
           npx expo install react-native-webview react-native-safe-area-context expo-status-bar expo-notifications expo-constants expo-device expo-media-library expo-sharing expo-file-system expo-clipboard
+          npm install react-native-share@latest
 
       - name: Mit dem Expo-Konto verbinden
         working-directory: mobile

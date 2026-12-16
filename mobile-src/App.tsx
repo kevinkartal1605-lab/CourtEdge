@@ -6,8 +6,8 @@ import { WebView, type WebViewNavigation } from "react-native-webview";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import * as MediaLibrary from "expo-media-library/legacy";
-import * as Sharing from "expo-sharing";
 import * as Clipboard from "expo-clipboard";
+import RNShare from "react-native-share";
 import { File, Paths } from "expo-file-system";
 
 /** Base64 → Bytes (ohne Zusatzpakete) */
@@ -30,8 +30,20 @@ function base64ToBytes(b64: string): Uint8Array {
 
 type ShareJob = { count: number; text?: string; files: { name: string; data: string }[] };
 
-/** Bilder aus der Seite: eins → Teilen-Menü, mehrere → Galerie. Beschreibung in die Zwischenablage. */
+/** Bilder aus der Seite direkt ins Teilen-Menü (alle auf einmal, z. B. TikTok). Beschreibung in die Zwischenablage. */
 async function finishShare(job: ShareJob) {
+  if (job.text) await Clipboard.setStringAsync(job.text);
+  try {
+    await RNShare.open({
+      urls: job.files.map((f) => `data:image/png;base64,${f.data}`),
+      filenames: job.files.map((f) => f.name.replace(/\.png$/i, "")),
+      type: "image/png",
+      failOnCancel: false,
+    });
+    return;
+  } catch {
+    // Teilen-Menü ging nicht – Bilder stattdessen in der Galerie speichern
+  }
   const uris: string[] = [];
   for (const f of job.files) {
     const file = new File(Paths.cache, f.name.replace(/[^\w.-]/g, "_"));
@@ -40,15 +52,11 @@ async function finishShare(job: ShareJob) {
     file.write(base64ToBytes(f.data));
     uris.push(file.uri);
   }
-  if (job.text) await Clipboard.setStringAsync(job.text);
-  if (uris.length === 1 && (await Sharing.isAvailableAsync())) {
-    await Sharing.shareAsync(uris[0], { mimeType: "image/png", dialogTitle: "Teilen" });
-    return;
-  }
   const perm = await MediaLibrary.requestPermissionsAsync(true);
   if (!perm.granted) { Alert.alert("Keine Erlaubnis", "Erlaube CourtEdge den Zugriff auf Fotos, damit die Bilder gespeichert werden können."); return; }
   for (const uri of uris) await MediaLibrary.createAssetAsync(uri);
-  Alert.alert("Gespeichert", `${uris.length} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}\nIn TikTok: + → Foto → Bilder auswählen.`);
+  Alert.alert("Gespeichert", `${uris.length} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}`);
+} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}\nIn TikTok: + → Foto → Bilder auswählen.`);
 }
 
 // Benachrichtigungen auch zeigen, wenn die App offen ist
