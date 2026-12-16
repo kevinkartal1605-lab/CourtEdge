@@ -19,6 +19,18 @@ import { C, H, PAD, W, background, drawRecordBox, fit, frame, inSafeArea, resolv
 
 const TZ = "Europe/Berlin";
 const HISTORY_KEY = "cv-slate-history";
+
+/** Für andere Sportarten: Titel, Text, Dateiname und eigene Bilanz */
+export type SlateOptions = {
+  sport?: "nba" | "soccer" | "nhl" | "nfl";
+  title?: string;
+  heading?: string;
+  hashtags?: string;
+  filePrefix?: string;
+};
+const OPT_DEFAULT: Required<SlateOptions> = { sport: "nba", title: "NBA-SPIELTAG", heading: "NBA-Spieltag", hashtags: "#nba #basketball #nbastats #nbadeutschland", filePrefix: "nba-spieltag" };
+const historyKeyOf = (o: Required<SlateOptions>) => (o.sport === "nba" ? HISTORY_KEY : `${HISTORY_KEY}-${o.sport}`);
+const withDefaults = (o?: SlateOptions): Required<SlateOptions> => ({ ...OPT_DEFAULT, ...(o ?? {}) });
 const KEY_PLAYER_MINUTES = 24;
 
 /* ---------- Spieltag zusammenstellen ---------- */
@@ -99,10 +111,11 @@ const timeOf = (d: Date) => d.toLocaleTimeString("de-DE", { hour: "2-digit", min
 
 export type SlateRecord = TipRecord;
 
-const loadSlateRecord = (key: string) => loadRecord(HISTORY_KEY, key);
+const loadSlateRecord = (key: string, o: Required<SlateOptions> = OPT_DEFAULT) => loadRecord(historyKeyOf(o), key);
 
-function remember(key: string, label: string, rows: SlateRow[]) {
-  rememberTips(HISTORY_KEY, key, label, rows.map((r) => ({
+function remember(key: string, label: string, rows: SlateRow[], o: Required<SlateOptions> = OPT_DEFAULT) {
+  rememberTips(historyKeyOf(o), key, label, rows.map((r) => ({
+    ...(o.sport !== "nba" ? { sport: o.sport, league: (r.game as unknown as { league?: string }).league } : {}),
     id: `slate-${key}-${r.game.id}`, gameId: r.game.id, teamAbbreviation: r.winner,
     type: "Team", market: "WINNER", direction: "SIEG", line: 0,
   })));
@@ -127,13 +140,13 @@ function teamChip(ctx: CanvasRenderingContext2D, fonts: Fonts, abbr: string, x: 
   return w;
 }
 
-function drawSlate(ctx: CanvasRenderingContext2D, fonts: Fonts, rows: SlateRow[], label: string, record: SlateRecord, handle: string) {
+function drawSlate(ctx: CanvasRenderingContext2D, fonts: Fonts, rows: SlateRow[], label: string, record: SlateRecord, handle: string, title = "NBA-SPIELTAG") {
   frame(ctx, fonts, handle, "");
 
   // Titel
   ctx.fillStyle = C.text;
   ctx.font = `400 104px ${fonts.display}`;
-  ctx.fillText("NBA-SPIELTAG", PAD, 300);
+  ctx.fillText(title, PAD, 300);
   ctx.fillStyle = C.accent;
   ctx.font = `400 52px ${fonts.display}`;
   ctx.fillText(`${label.toUpperCase()} · ${rows.length} ${rows.length === 1 ? "SPIEL" : "SPIELE"}`, PAD, 366);
@@ -254,30 +267,31 @@ function drawSlate(ctx: CanvasRenderingContext2D, fonts: Fonts, rows: SlateRow[]
 
 /* ---------- Text ---------- */
 
-export function slateCaption(rows: SlateRow[], label: string, record: SlateRecord, handle: string): string {
+export function slateCaption(rows: SlateRow[], label: string, record: SlateRecord, handle: string, o: Required<SlateOptions> = OPT_DEFAULT): string {
   const lines = rows.map((r) => `${timeOf(r.start)} ${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation} → ${r.winner} (${pct(r.chance)})`);
   const rec = record.last && record.overall
     ? `Bilanz ${record.last.label}: ${record.last.hits}/${record.last.total} · Gesamt ${record.overall.hits}/${record.overall.total}`
     : "";
   return [
-    `NBA-Spieltag ${label} 🏀📊`,
+    `${o.heading} ${label} 📊`,
     "",
     ...lines,
     "",
     rec,
     "Statistische Prognose, keine Garantie. 18+",
     handle ? `Folg ${handle} für tägliche Analysen.` : "",
-    "#nba #basketball #nbastats #nbadeutschland",
+    o.hashtags,
   ].filter(Boolean).join("\n");
 }
 
 /* ---------- Export ---------- */
 
-export async function slateImage(games: NbaGame[], forecasts: GameForecast[], handle: string, recordOverride?: SlateRecord) {
+export async function slateImage(games: NbaGame[], forecasts: GameForecast[], handle: string, recordOverride?: SlateRecord, options?: SlateOptions) {
+  const o = withDefaults(options);
   const rows = buildSlate(games, forecasts);
   if (!rows.length) throw new Error("Keine anstehenden Spiele");
   const { key, label } = slateTitle(rows);
-  const record = recordOverride ?? await loadSlateRecord(key);
+  const record = recordOverride ?? await loadSlateRecord(key, o);
   const fonts = await resolveFonts();
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -285,15 +299,16 @@ export async function slateImage(games: NbaGame[], forecasts: GameForecast[], ha
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas nicht verfügbar");
   background(ctx);
-  inSafeArea(ctx, () => drawSlate(ctx, fonts, rows, label, record, handle));
+  inSafeArea(ctx, () => drawSlate(ctx, fonts, rows, label, record, handle, o.title));
   return { blob: await toBlob(canvas), rows, key, label, record };
 }
 
-export async function shareSlate(games: NbaGame[], forecasts: GameForecast[], handle: string): Promise<ShareOutcome> {
-  const { blob, rows, key, label, record } = await slateImage(games, forecasts, handle);
-  remember(key, label, rows);
-  const caption = slateCaption(rows, label, record, handle);
-  const file = new File([blob], `nba-spieltag-${key}.png`, { type: "image/png" });
+export async function shareSlate(games: NbaGame[], forecasts: GameForecast[], handle: string, options?: SlateOptions): Promise<ShareOutcome> {
+  const o = withDefaults(options);
+  const { blob, rows, key, label, record } = await slateImage(games, forecasts, handle, undefined, o);
+  remember(key, label, rows, o);
+  const caption = slateCaption(rows, label, record, handle, o);
+  const file = new File([blob], `${o.filePrefix}-${key}.png`, { type: "image/png" });
   if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text: caption });
@@ -318,9 +333,10 @@ export async function shareSlate(games: NbaGame[], forecasts: GameForecast[], ha
   return "downloaded";
 }
 
-export async function shareSlateCaption(games: NbaGame[], forecasts: GameForecast[], handle: string): Promise<ShareOutcome> {
+export async function shareSlateCaption(games: NbaGame[], forecasts: GameForecast[], handle: string, options?: SlateOptions): Promise<ShareOutcome> {
+  const o = withDefaults(options);
   const rows = buildSlate(games, forecasts);
   if (!rows.length) throw new Error("Keine anstehenden Spiele");
   const { key, label } = slateTitle(rows);
-  return shareText(slateCaption(rows, label, await loadSlateRecord(key), handle));
+  return shareText(slateCaption(rows, label, await loadSlateRecord(key, o), handle, o));
 }

@@ -9,7 +9,7 @@ const DEFAULT_HANDLE = "@courtedge";
 const C = { card: "#180b0c", border: "#322a1e", soft: "#201012", text: "#f5f2ee", muted: "#938b80", hit: "#4fca83", red: "#ff6b6b" };
 
 /** Knopf „Spieltag-Zettel“: alle Spiele des Tages als 9:16-Bild für TikTok/Reels. */
-export default function SlateShareBar({ games, forecasts }: { games: NbaGame[]; forecasts: GameForecast[] }) {
+export default function SlateShareBar({ games, forecasts, options }: { games: NbaGame[]; forecasts: GameForecast[]; options?: import("./shareSlate").SlateOptions }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
@@ -42,7 +42,7 @@ export default function SlateShareBar({ games, forecasts }: { games: NbaGame[]; 
         import("./shareSlip"),
       ]);
       const name = normalizeHandle(handle);
-      const outcome = kind === "image" ? await shareSlate(games, forecasts, name) : await shareSlateCaption(games, forecasts, name);
+      const outcome = kind === "image" ? await shareSlate(games, forecasts, name, options) : await shareSlateCaption(games, forecasts, name, options);
       const text = kind === "image" && outcome === "downloaded" ? "Bild gespeichert, Beschreibung kopiert." : shareMessage[outcome];
       if (text) setStatus({ text });
       if (outcome !== "cancelled") setOpen(false);

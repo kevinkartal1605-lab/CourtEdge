@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import SportSlateTools, { type SlateGame, type TipCandidate } from "@/components/sport/SportSlateTools";
 import { SportNavContext, useSportNav } from "@/components/sport/NavContext";
 import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
@@ -929,7 +930,14 @@ export default function FootballDashboard() {
             />
           )}
           {view === "live" && <SportLive sport="soccer" onEvents={(events) => setLive(toLiveMap(events))} />}
-          {view === "matchups" && <GamesView data={data} />}
+          {view === "matchups" && (
+            <>
+              <SportSlateTools options={{ sport: "soccer", title: "FUSSBALL-SPIELTAG", heading: "Fußball-Spieltag", hashtags: "#fussball #bundesliga #sportwetten #tippsdestages", filePrefix: "fussball-spieltag" }}
+                games={data.matches.flatMap((m): SlateGame[] => { const p = projections[m.eventId]; return p ? [{ id: m.eventId, date: m.date, league: m.league.slug, home: { abbreviation: m.home.team.abbreviation, name: m.home.team.name }, away: { abbreviation: m.away.team.abbreviation, name: m.away.team.name }, homeWin: p.p1, awayWin: p.p2, homeScore: p.home, awayScore: p.away }] : []; })}
+                candidates={data.matches.flatMap((m) => candidatesFor(m).map((c): TipCandidate => ({ leg: c.leg, p: c.p, games: c.rate.games, date: m.date })))} />
+              <GamesView data={data} />
+            </>
+          )}
           {view === "combined" && <TipsView data={data} />}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}

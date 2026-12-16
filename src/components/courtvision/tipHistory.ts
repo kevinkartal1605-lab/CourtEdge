@@ -8,6 +8,9 @@
  */
 
 export type SettlePick = {
+  /** Andere Sportarten als NBA (Spieltag-Zettel für Fußball/Eishockey/NFL) */
+  sport?: "soccer" | "nhl" | "nfl";
+  league?: string;
   id: string;
   gameId: string;
   playerId?: string;

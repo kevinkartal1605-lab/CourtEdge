@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import SportSlateTools, { type SlateGame, type TipCandidate } from "@/components/sport/SportSlateTools";
 import { SportNavContext, useSportNav } from "@/components/sport/NavContext";
 import { useDeepLink } from "@/components/sport/deepLink";
 import { FavStar, GameStar } from "@/components/sport/FavButtons";
@@ -774,7 +775,14 @@ export default function NflDashboard() {
             />
           )}
           {view === "live" && <SportLive sport="nfl" onEvents={(events) => setLive(toLiveMap(events))} />}
-          {view === "matchups" && <GamesList data={data} />}
+          {view === "matchups" && (
+            <>
+              <SportSlateTools options={{ sport: "nfl", title: "NFL-SPIELTAG", heading: "NFL-Spieltag", hashtags: "#nfl #americanfootball #footballdeutschland #sportwetten", filePrefix: "nfl-spieltag" }}
+                games={data.games.flatMap((m): SlateGame[] => { const p = data.projections?.find((x) => x.eventId === m.eventId); return p ? [{ id: m.eventId, date: m.date, home: { abbreviation: m.home.team.abbreviation, name: m.home.team.name }, away: { abbreviation: m.away.team.abbreviation, name: m.away.team.name }, homeWin: p.homeWin, awayWin: p.awayWin, homeScore: p.homePoints, awayScore: p.awayPoints }] : []; })}
+                candidates={data.games.flatMap((m) => candidatesFor(m).map((c): TipCandidate => ({ leg: c.leg, p: c.p, games: c.rate.games, date: m.date })))} />
+              <GamesList data={data} />
+            </>
+          )}
           {view === "combined" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <AllScorerPicks title="Touchdown-Prognose" intro="Spieler mit mindestens 40 % Chance auf einen Touchdown (Lauf oder Fang) – aus TD-Quote und Abwehr des Gegners." onOpenPlayer={openPlayer} />

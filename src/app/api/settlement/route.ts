@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 import { getGame, asArray, norm, type GameResult } from "@/lib/nba/espn-game";
 
 type SavedPick = {
+  sport?: "soccer" | "nhl" | "nfl"; league?: string;
   id: string; gameId: string; playerId?: string; playerName?: string; teamAbbreviation?: string;
   type: string; market?: string; direction: string; line: number;
 };
@@ -79,13 +80,35 @@ function evaluatePick(pick: SavedPick, game: GameResult) {
   return { result: won ? "gewonnen" as const : "verloren" as const, actualValue: actual };
 }
 
+/** Endergebnis eines Spiels aus Fußball/Eishockey/NFL (für den Spieltag-Zettel) */
+async function getOtherGame(sport: "soccer" | "nhl" | "nfl", league: string | undefined, id: string): Promise<GameResult> {
+  const path = sport === "soccer" ? `soccer/${league ?? "ger.1"}` : sport === "nhl" ? "hockey/nhl" : "football/nfl";
+  const empty: GameResult = { gameId: id, state: "unknown", completed: false, cancelled: false, postponed: false, teamScores: {}, players: [] };
+  const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/summary?event=${encodeURIComponent(id)}`);
+  if (!res.ok) return empty;
+  const data: any = await res.json();
+  const comp = data?.header?.competitions?.[0];
+  const st = comp?.status?.type ?? {};
+  const teamScores: Record<string, number> = {};
+  for (const c of comp?.competitors ?? []) {
+    const n = Number(c?.score);
+    if (Number.isFinite(n)) teamScores[String(c?.team?.abbreviation ?? "").toUpperCase()] = n;
+  }
+  const name = String(st.name ?? "");
+  return { ...empty, state: (st.state ?? "unknown"), completed: Boolean(st.completed), cancelled: name.includes("CANCELED"), postponed: name.includes("POSTPONED"), teamScores };
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const picks = asArray(body?.picks) as SavedPick[];
     const gameIds = Array.from(new Set(picks.map((pick) => String(pick.gameId ?? "")).filter(Boolean)));
     if (!gameIds.length) return NextResponse.json({ games: {} });
-    const settled = await Promise.all(gameIds.map(async (id) => [id, await getGame(id)] as const));
+    const other = new Map(picks.filter((p) => p.sport).map((p) => [String(p.gameId), p]));
+    const settled = await Promise.all(gameIds.map(async (id) => {
+      const o = other.get(id);
+      return [id, o?.sport && ["soccer", "nhl", "nfl"].includes(o.sport) ? await getOtherGame(o.sport, o.league, id) : await getGame(id)] as const;
+    }));
     const games = Object.fromEntries(settled);
     const evaluations = picks.map((pick) => ({ pickId: pick.id, gameId: pick.gameId, ...evaluatePick(pick, games[pick.gameId]) }));
     return NextResponse.json({ games: Object.fromEntries(Object.entries(games).map(([id, game]) => [id, {
