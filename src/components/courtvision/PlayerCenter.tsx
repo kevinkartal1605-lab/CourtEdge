@@ -48,7 +48,7 @@ export default function PlayerCenter({
   /** Von außen gewünschtes Spielerprofil (z. B. Klick auf einen Namen im Schein) */
   focus?: { id?: string; name: string; key: number } | null;
   onViewed?: (item: RecentItem) => void;
-  onAddToSlip: (playerId: string, market: "points" | "rebounds" | "assists" | "double-double" | "triple-double", direction: "OVER" | "UNDER", line: number, venue: "all" | "home" | "away") => void;
+  onAddToSlip: (playerId: string, market: "points" | "rebounds" | "assists" | "threes" | "double-double" | "triple-double", direction: "OVER" | "UNDER", line: number, venue: "all" | "home" | "away") => void;
 }) {
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("Alle");
@@ -347,12 +347,12 @@ function PlayerProfile({
   player: PlayerEntry;
   positionDefense?: PositionDefense[];
   onBack: () => void;
-  onAddToSlip: (playerId: string, market: "points" | "rebounds" | "assists" | "double-double" | "triple-double", direction: "OVER" | "UNDER", line: number, venue: "all" | "home" | "away") => void;
+  onAddToSlip: (playerId: string, market: "points" | "rebounds" | "assists" | "threes" | "double-double" | "triple-double", direction: "OVER" | "UNDER", line: number, venue: "all" | "home" | "away") => void;
 }) {
   const [betDirection, setBetDirection] = useState<"OVER" | "UNDER">("OVER");
   const [period, setPeriod] = useState<5 | 10 | 15>(10);
   const [venue, setVenue] = useState<"all" | "home" | "away">("all");
-  const [metric, setMetric] = useState<"points" | "rebounds" | "assists" | "double-double" | "triple-double">("points");
+  const [metric, setMetric] = useState<"points" | "rebounds" | "assists" | "threes" | "double-double" | "triple-double">("points");
   const [imageFailed, setImageFailed] = useState(false);
   // Startlinie knapp unter dem Saisonschnitt (z. B. 36,3 → 35,5), damit die Trefferquote etwas aussagt
   const startLines = () => {
@@ -361,6 +361,7 @@ function PlayerProfile({
       points: near(player.season?.pointsPerGame ?? player.projection?.seasonAverage, 20),
       rebounds: near(player.season?.reboundsPerGame ?? player.projection?.reboundsSeasonAverage, 10),
       assists: near(player.season?.assistsPerGame ?? player.projection?.assistsSeasonAverage, 6),
+      threes: near(average((player.projection?.recentGames ?? []).slice(0, 15).map((g) => g.threePointersMadePerGame ?? 0)), 1.5),
     };
   };
   const [thresholds, setThresholds] = useState(startLines);
@@ -376,6 +377,8 @@ function PlayerProfile({
     [recentGames, venue]
   );
 
+  // Wert eines Spiels für den gewählten Markt (Dreier = getroffene Dreier im Spiel)
+  const valueOf = (game: (typeof recentGames)[number]) => metric === "threes" ? (game.threePointersMadePerGame ?? 0) : metric === "points" || metric === "rebounds" || metric === "assists" ? game[metric] : 0;
   const recentValues = useMemo(
     () => venueGames.slice(0, period).map((game) => {
       const categories = [game.points, game.rebounds, game.assists];
@@ -384,7 +387,7 @@ function PlayerProfile({
         : metric === "triple-double"
           ? categories.filter((value) => value >= 10).length >= 3
           : false;
-      return { ...game, value: metric === "double-double" || metric === "triple-double" ? (achieved ? 1 : 0) : game[metric] };
+      return { ...game, value: metric === "double-double" || metric === "triple-double" ? (achieved ? 1 : 0) : valueOf(game) };
     }),
     [venueGames, period, metric]
   );
@@ -395,6 +398,7 @@ function PlayerProfile({
     points: [5, 10, 15, 20, 25, 30],
     rebounds: [5, 10, 15],
     assists: [2, 4, 6, 8, 10],
+    threes: [1, 2, 3, 4, 5],
     "double-double": [1],
     "triple-double": [1],
   };
@@ -403,14 +407,16 @@ function PlayerProfile({
   const isHit = (value: number) => betDirection === "UNDER" ? value < threshold : value >= threshold;
   const successfulGames = recentValues.filter((game) => isHit(game.value)).length;
   const recentAverage = average(recentValues.map((game) => game.value));
-  const filteredLast15Average = average(venueGames.slice(0, 15).map((game) => metric === "double-double" ? ([game.points, game.rebounds, game.assists].filter((value) => value >= 10).length >= 2 ? 1 : 0) : metric === "triple-double" ? ([game.points, game.rebounds, game.assists].filter((value) => value >= 10).length >= 3 ? 1 : 0) : game[metric]));
+  const filteredLast15Average = average(venueGames.slice(0, 15).map((game) => metric === "double-double" ? ([game.points, game.rebounds, game.assists].filter((value) => value >= 10).length >= 2 ? 1 : 0) : metric === "triple-double" ? ([game.points, game.rebounds, game.assists].filter((value) => value >= 10).length >= 3 ? 1 : 0) : valueOf(game)));
 
   const seasonAverage =
     metric === "points"
       ? season?.pointsPerGame ?? projection?.seasonAverage
       : metric === "rebounds"
         ? season?.reboundsPerGame ?? projection?.reboundsSeasonAverage
-        : season?.assistsPerGame ?? projection?.assistsSeasonAverage;
+        : metric === "threes"
+          ? average(recentGames.map((g) => g.threePointersMadePerGame ?? 0))
+          : season?.assistsPerGame ?? projection?.assistsSeasonAverage;
 
   // Heim/Auswärts über die ganze Saison (für Punkte, Rebounds und Assists).
   const splitMetric = metric === "points" || metric === "rebounds" || metric === "assists" ? metric : null;
@@ -424,7 +430,7 @@ function PlayerProfile({
     : null;
 
   const metricLabel =
-    metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : metric === "assists" ? "Assists" : metric === "double-double" ? "Double-Doubles" : "Triple-Doubles";
+    metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : metric === "assists" ? "Assists" : metric === "threes" ? "Dreier" : metric === "double-double" ? "Double-Doubles" : "Triple-Doubles";
 
   const isMilestoneMetric = metric === "double-double" || metric === "triple-double";
   const activePicker = isMilestoneMetric ? "standard" : pickerStyle;
@@ -447,7 +453,7 @@ function PlayerProfile({
     const fromBottom = rect.bottom - event.clientY - 45;
     setLine(Math.min(chartMax, Math.max(0.5, (fromBottom / chartHeight) * chartMax)));
   };
-  const pickerCenter = average(selectedGames.map((game) => (metric === "points" || metric === "rebounds" || metric === "assists") ? game[metric] : 0)) ?? threshold;
+  const pickerCenter = average(selectedGames.map((game) => valueOf(game))) ?? threshold;
   const chartHeight = 145;
 
   const seasonShooting = season ? [season] : projection ? [projection] : [];
@@ -520,7 +526,7 @@ function PlayerProfile({
         </div>
 
         <div className={styles.metricButtons}>
-          {([["points", "Punkte"], ["rebounds", "Rebounds"], ["assists", "Assists"], ["double-double", "DD"], ["triple-double", "TD"]] as const).map(([value, label]) => (
+          {([["points", "Punkte"], ["rebounds", "Rebounds"], ["assists", "Assists"], ["threes", "Dreier"], ["double-double", "DD"], ["triple-double", "TD"]] as const).map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -629,10 +635,10 @@ function PlayerProfile({
             >
               Zum Wettschein
             </button>
-            {(metric === "points" || metric === "rebounds" || metric === "assists") && (() => {
+            {(metric === "points" || metric === "rebounds" || metric === "assists" || metric === "threes") && (() => {
               const l = customThreshold.trim() ? Number(customThreshold.replace(",", ".")) : threshold;
               if (!Number.isFinite(l) || l < 0) return null;
-              const label = metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : "Assists";
+              const label = metric === "points" ? "Punkte" : metric === "rebounds" ? "Rebounds" : metric === "threes" ? "Dreier" : "Assists";
               return <FavLineButton fav={{ kind: "line", target: "player", sport: "nba", id: String(player.id), name: player.name, teamId: player.team || undefined, team: player.team, image: getPlayerImage(player.id), stat: metric, statLabel: label, unit: label, line: l, dir: betDirection }} />;
             })()}
           </div>
