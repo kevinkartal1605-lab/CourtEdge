@@ -36,6 +36,10 @@ jobs:
           npx expo install react-native-webview react-native-safe-area-context expo-status-bar expo-notifications expo-constants expo-device expo-media-library expo-sharing expo-file-system expo-clipboard
           npm install react-native-share@latest
 
+      - name: App-Code testweise bündeln (findet Fehler vor dem Expo-Bau)
+        working-directory: mobile
+        run: npx expo export --platform android --output-dir /tmp/bundle-test
+
       - name: Mit dem Expo-Konto verbinden
         working-directory: mobile
         run: |
