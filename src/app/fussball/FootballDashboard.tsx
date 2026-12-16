@@ -754,13 +754,13 @@ function PlayerProfile({ data, player, onBack, openTeam }: { data: FootballSnaps
   );
 }
 
-function ScorersView({ data, openTeam, initialPlayerId }: { data: FootballSnapshot; openTeam: (id: string) => void; initialPlayerId?: string }) {
+function ScorersView({ data, openTeam, focus }: { data: FootballSnapshot; openTeam: (id: string) => void; focus?: { id: string; n: number } | null }) {
   const leagues = (data.leagueData ?? []).filter((l) => l.scorers.length);
   const [league, setLeague] = useState(leagues[0]?.league.slug ?? "");
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(null);
-  useEffect(() => { if (initialPlayerId) setPlayerId(initialPlayerId); }, [initialPlayerId]);
+  useEffect(() => { if (focus) setPlayerId(focus.id); }, [focus]);
   const backToPlayers = useBackNavigation("fb-player", playerId, setPlayerId, null);
   const players = useMemo(() => collectPlayers(data), [data]);
   const logs = useMemo(() => new Map((data.players ?? []).map((p) => [p.id, p])), [data]);
@@ -837,10 +837,12 @@ export default function FootballDashboard() {
   const deep = useDeepLink();
   const [teamsLeague, setTeamsLeague] = useState("ger.1");
   const [teamId, setTeamId] = useState<string | null>(null);
+  const [playerFocus, setPlayerFocus] = useState<{ id: string; n: number } | null>(null);
+  const openPlayer = (id: string) => { setPlayerFocus({ id, n: Date.now() }); setView("players"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   useEffect(() => {
     if (deep?.team) { setTeamId(deep.team); setView("statistics"); }
-    else if (deep?.player) setView("players");
-  }, [deep]);
+    else if (deep?.player) openPlayer(deep.player);
+  }, [deep]); // eslint-disable-line react-hooks/exhaustive-deps
   useBackNavigation("fb-view", view, setView, "overview");
   const backToTeams = useBackNavigation("fb-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
@@ -908,7 +910,7 @@ export default function FootballDashboard() {
               recent={[]}
               spotlight={heroes}
               onNavigate={(t) => go(t as View)}
-              onOpenRecent={() => undefined}
+              onOpenRecent={(item) => { if (item.kind === "player") openPlayer(String(item.id)); }}
               config={{
                 title: "FUSSBALL",
                 tagline: "DER TAG DER TORE",
@@ -927,7 +929,7 @@ export default function FootballDashboard() {
           {view === "matchups" && <GamesView data={data} />}
           {view === "combined" && <TipsView data={data} />}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
-          {view === "players" && <ScorersView data={data} openTeam={openTeam} initialPlayerId={deep?.player} />}
+          {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}
           {view === "slips" && <section style={card}><SlipContent /></section>}
           <div style={{ height: 80 }} />
         </>

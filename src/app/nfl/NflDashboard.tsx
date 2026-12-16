@@ -755,7 +755,7 @@ export default function NflDashboard() {
           {view === "overview" && (
             <Overview games={games} live={live} slips={slipsForOverview} kombiCount={slip.legs.length}
               teamCount={teamsOf(data).length} recent={[]} spotlight={heroes}
-              onNavigate={(t) => go(t as View)} onOpenRecent={() => undefined}
+              onNavigate={(t) => go(t as View)} onOpenRecent={(item) => { if (item.kind === "player") openPlayer(String(item.id)); }}
               config={{
                 title: "NFL",
                 tagline: "DER SPIELTAG DER GIGANTEN",
