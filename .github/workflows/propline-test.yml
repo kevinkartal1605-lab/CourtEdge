@@ -1,0 +1,33 @@
+name: PropLine-Test
+
+# Testet die PropLine-API: welche Buchmacher, Märkte und NBA-Spieler-Lines kommen an? (nur von Hand)
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KEY: ${{ secrets.PROPLINE_API_KEY }}
+    steps:
+      - name: Schlüssel da?
+        run: if [ -z "$KEY" ]; then echo "::error::PROPLINE_API_KEY fehlt"; exit 1; fi
+      - name: Sportarten
+        run: |
+          curl -sS --compressed "https://api.prop-line.com/v1/sports?apiKey=$KEY" -o sports.json
+          echo "Sportarten:"; jq -r '.[]? | "\(.key) – \(.title // .group // "")"' sports.json | head -80
+      - name: NBA – Spiele, Buchmacher und Spieler-Lines
+        run: |
+          curl -sS --compressed -D h.txt "https://api.prop-line.com/v1/sports/basketball_nba/odds?markets=h2h,spreads,totals,player_points,player_rebounds,player_assists,player_threes&apiKey=$KEY" -o nba.json
+          grep -i "ratelimit\|x-requests\|remaining" h.txt || true
+          echo "Spiele: $(jq 'length' nba.json)"
+          echo "Buchmacher:"; jq -r '[.[]?.bookmakers[]?.key] | unique | join(", ")' nba.json
+          echo "Märkte:"; jq -r '[.[]?.bookmakers[]?.markets[]?.key] | unique | join(", ")' nba.json
+          echo "Beispiel-Spiel:"; jq -c '.[0] | {home_team, away_team, commence_time, books: [.bookmakers[]?.key]}' nba.json
+          echo "Punkte-Lines (erstes Spiel, erster Buchmacher mit Props):"
+          jq -r '.[0].bookmakers[]? | select(any(.markets[]?; .key=="player_points")) | .title as $b | .markets[] | select(.key=="player_points") | .outcomes[:10][] | "\($b): \(.description // .participant // "") \(.name) \(.point) @ \(.price)"' nba.json | head -12
+      - name: Fußball (Bundesliga) – Buchmacher
+        run: |
+          curl -sS --compressed "https://api.prop-line.com/v1/sports/soccer_germany_bundesliga/odds?markets=h2h,totals&apiKey=$KEY" -o bl.json || true
+          echo "Spiele: $(jq 'length? // 0' bl.json 2>/dev/null)"; jq -r '[.[]?.bookmakers[]?.key] | unique | join(", ")' bl.json 2>/dev/null || head -c 300 bl.json
