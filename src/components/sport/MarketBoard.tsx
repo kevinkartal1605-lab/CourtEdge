@@ -118,7 +118,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
                 aria-label={`${group.title} ${o.text}: ${p === null ? "keine Daten" : `${p} Prozent`} – ${added ? "aus dem Schein entfernen" : "zum Schein hinzufügen"}`}
                 style={{ minHeight: 46, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "0 10px", borderRadius: 10, border: `1px solid ${added ? C.gold : C.border}`, background: added ? C.gold : C.card, color: added ? C.bg : C.text, cursor: p === null ? "default" : "pointer", opacity: p === null ? 0.5 : 1, minWidth: 0 }}>
                 <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{added ? "✓ " : ""}{o.text}</span>
-                <span style={{ textAlign: "right", lineHeight: 1.1 }}>
+                <span style={{ textAlign: "right", lineHeight: 1.1, whiteSpace: "nowrap", flexShrink: 0 }}>
                   <b style={{ fontSize: 15, color: added ? C.bg : rateColor(p) }}>{p === null ? "–" : `${p} %`}</b>
                   {o.rate && <span style={{ display: "block", fontSize: 10, color: added ? C.bg : C.muted }}>{o.rate.hits}/{o.rate.games}{o.odds ? ` · ${o.odds.toLocaleString("de-DE", { minimumFractionDigits: 2 })}${o.source ? ` ${o.source}` : ""}` : ""}</span>}
                 </span>
