@@ -7,6 +7,7 @@ import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, TeamSeasonStat, TeamGameSummary } from "../../lib/nba/types";
 import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "../../lib/nba/picks";
 import { useLiveScoreboard, germanDetail } from "./LiveCenter";
+import { useFinalBoxscore, evaluatePick, RESULT_GREEN, RESULT_RED } from "../../lib/nba/boxscore";
 import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import SlateShareBar from "./SlateShareBar";
@@ -245,6 +246,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   const [showAllDays, setShowAllDays] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<{ added: number; games: number; skipped: number } | null>(null);
   const game = sorted.find((g) => g.id === selectedId) ?? sorted[0];
+  const finalBox = useFinalBoxscore(game ? String(game.id) : "", game?.date);
   const forecast = forecasts.find((f) => f.gameId === game?.id);
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
 
@@ -579,11 +581,15 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
         ) : tips.map((tip) => {
           const added = selectedIds.includes(tip.id);
           const disabled = added || !canAdd;
+          // Nach Spielende: grün = Tipp getroffen, rot = nicht getroffen
+          const result = finalBox ? evaluatePick(tip, finalBox, home.abbreviation, away.abbreviation) : undefined;
+          const resColor = result ? (result.hit ? RESULT_GREEN : RESULT_RED) : undefined;
           return (
             <div key={tip.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
-              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: tip.score >= 80 ? C.green : tip.score >= 70 ? "#e7bc57" : C.orange }}>{tip.score}</span>
+              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: resColor ?? (tip.score >= 80 ? C.green : tip.score >= 70 ? "#e7bc57" : C.orange) }}>{tip.score}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{describePick(tip)}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3, color: resColor }}>{describePick(tip)}</div>
+                {result && <div style={{ fontSize: 11, fontWeight: 800, color: resColor, marginTop: 2 }}>{result.hit ? "✓ Getroffen" : "✗ Nicht getroffen"} · {result.text}</div>}
                 <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>{tip.reasons.join(" · ")}</div>
               </div>
               <button type="button" disabled={disabled} onClick={() => onAddPicks([tip.id])} aria-label="Zur Kombi hinzufügen"

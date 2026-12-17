@@ -13,7 +13,7 @@ export async function GET(request: Request) {
       state: g.state, teamScores: g.teamScores, total: g.gameTotal,
       players: g.players.filter((p) => !p.didNotPlay).map((p) => ({
         id: p.playerId, name: p.playerName, team: p.teamAbbreviation,
-        PTS: p.stats.PTS ?? 0, REB: p.stats.REB ?? 0, AST: p.stats.AST ?? 0, "3PM": p.stats["3PM"] ?? 0,
+        PTS: p.stats.PTS ?? 0, REB: p.stats.REB ?? 0, AST: p.stats.AST ?? 0, "3PM": p.stats["3PM"] ?? 0, BLK: p.stats.BLK ?? 0, STL: p.stats.STL ?? 0,
       })),
     }, { headers: { "Cache-Control": g.state === "post" ? "public, max-age=3600" : "no-store" } });
   } catch {
