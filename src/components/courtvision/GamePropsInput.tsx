@@ -5,7 +5,8 @@ import { Plus, Check } from "lucide-react";
 import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/types";
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
-import { useNbaOdds, findGameOdds, findPlayerLine, fmtOdds } from "../../lib/nba/odds";
+import { useNbaOdds, findGameOdds, findPlayerLine, fmtOdds, normName } from "../../lib/nba/odds";
+import { useFinalBoxscore, resultColor, RESULT_GREEN } from "../../lib/nba/boxscore";
 
 type Market = "points" | "rebounds" | "assists" | "threes";
 type Dir = "OVER" | "UNDER";
@@ -57,6 +58,8 @@ type Row = {
   idFor: (direction: Dir, line: number) => string;
   /** Wenn gesetzt, ist der Name antippbar (z. B. Spielerprofil öffnen) */
   onOpen?: () => void;
+  /** Echtes Ergebnis, wenn das Spiel beendet ist */
+  actual?: number;
   /** Echte Linie vom Buchmacher */
   book?: { line: number; over?: number; under?: number; name: string };
 };
@@ -122,7 +125,8 @@ function InputRow({ row, canAdd, selectedIds, onSetOdds }: { row: Row; canAdd: b
           <div style={{ fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</div>
         )}
         <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-          {row.sub} · Prognose <b style={{ color: C.green }}>{num(row.value)}</b>
+          {row.sub} · Prognose <b style={{ color: resultColor(row.actual, row.value) ?? C.green }}>{num(row.value)}</b>
+          {row.actual !== undefined && <> · Ergebnis <b style={{ color: resultColor(row.actual, row.value) }}>{num(row.actual)}</b></>}
           {hits !== undefined && <> · L{row.history.length}: <b style={{ color: hits / row.history.length >= 0.7 ? C.green : hits / row.history.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{row.history.length}</b></>}
         </div>
         {row.book && (
@@ -169,7 +173,7 @@ const signed = (n: number) => `${n > 0 ? "+" : ""}${num(n)}`;
 
 /** Sieger: Team antippen = Sieg-Tipp für dieses Team in den Schein. */
 function WinnerRow({ teams, canAdd, selectedIds }: {
-  teams: { abbreviation: string; probability?: number; wins: number; games: number; id: string; add: () => void; odds?: number; book?: string }[];
+  teams: { abbreviation: string; probability?: number; wins: number; games: number; id: string; add: () => void; odds?: number; book?: string; won?: boolean }[];
   canAdd: boolean; selectedIds: string[];
 }) {
   return (
@@ -189,7 +193,9 @@ function WinnerRow({ teams, canAdd, selectedIds }: {
               <span style={{ display: "grid", gap: 2 }}>
                 <b style={{ fontSize: 13 }}>{team.abbreviation}</b>
                 <span style={{ fontSize: 10, color: C.muted }}>
-                  {team.probability !== undefined ? <>Prognose <b style={{ color: C.green }}>{pct(team.probability)}</b></> : "Keine Prognose"}
+                  {team.won !== undefined
+                    ? <b style={{ color: team.won ? RESULT_GREEN : "#ff6b6b" }}>{team.won ? "✓ Gewonnen" : "✗ Verloren"}</b>
+                    : team.probability !== undefined ? <>Prognose <b style={{ color: C.green }}>{pct(team.probability)}</b></> : "Keine Prognose"}
                   {rate !== undefined && <> · L{team.games}: <b style={{ color: rate >= 0.7 ? C.green : rate >= 0.5 ? C.orange : "#ff6b6b" }}>{team.wins}/{team.games}</b></>}
                 </span>
               </span>
@@ -206,10 +212,11 @@ function WinnerRow({ teams, canAdd, selectedIds }: {
 }
 
 /** Handicap: Linie mit Vorzeichen eintragen (z. B. -4,5), daneben die Trefferquote. */
-function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, selectedIds, book, onSetOdds }: {
+function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, selectedIds, book, onSetOdds, actualMargin }: {
   team: string; expectedMargin?: number; margins: number[];
   idFor: (line: number) => string; add: (line: number) => void; canAdd: boolean; selectedIds: string[];
   book?: { line: number; odds?: number; name: string }; onSetOdds?: (id: string, odds: number) => void;
+  actualMargin?: number;
 }) {
   const signedLine = (n: number) => `${n > 0 ? "+" : ""}${fmtLine(n)}`;
   const [raw, setRaw] = useState(book ? signedLine(book.line) : "");
@@ -225,7 +232,8 @@ function HandicapRow({ team, expectedMargin, margins, idFor, add, canAdd, select
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>Handicap {team}</div>
         <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-          {expectedMargin !== undefined ? <>Prognose <b style={{ color: C.green }}>{signed(expectedMargin)}</b></> : "Keine Prognose"}
+          {expectedMargin !== undefined ? <>Prognose <b style={{ color: resultColor(actualMargin, expectedMargin) ?? C.green }}>{signed(expectedMargin)}</b></> : "Keine Prognose"}
+          {actualMargin !== undefined && <> · Ergebnis <b style={{ color: resultColor(actualMargin, expectedMargin ?? 0) }}>{signed(actualMargin)}</b></>}
           {hits !== undefined && <> · L{margins.length}: <b style={{ color: hits / margins.length >= 0.7 ? C.green : hits / margins.length >= 0.5 ? C.orange : "#ff6b6b" }}>{hits}/{margins.length}</b></>}
         </div>
         {book && (
@@ -282,6 +290,8 @@ export default function GamePropsInput({
   const [showAll, setShowAll] = useState(false);
   const home = game.homeTeam, away = game.awayTeam;
   const oddsPkg = useNbaOdds();
+  const box = useFinalBoxscore(String(game.id), game.date);
+  const scoreOf = (abbr: string) => box?.teamScores[abbr.toUpperCase()] ?? box?.teamScores[abbr];
   const gameOdds = findGameOdds(oddsPkg, home.abbreviation, away.abbreviation, game.date);
   const label = `${away.abbreviation} vs. ${home.abbreviation}`;
 
@@ -295,6 +305,7 @@ export default function GamePropsInput({
       const history = homeRecent.slice(0, 15).map((g) => g.scored + g.allowed);
       rows.push({
         key: "total", label: "Gesamtpunkte", sub: label, value: total, history,
+        actual: box ? box.total ?? ((scoreOf(home.abbreviation) ?? NaN) + (scoreOf(away.abbreviation) ?? NaN)) : undefined,
         book: gameOdds?.total ? { line: gameOdds.total.line, over: gameOdds.total.over, under: gameOdds.total.under, name: gameOdds.total.book } : undefined,
         idFor: (d, l) => `total-manual-${game.id}-${d}-${l}`,
         add: (direction, line) => {
@@ -313,12 +324,13 @@ export default function GamePropsInput({
       const history = (proj.recentPoints?.length ? proj.recentPoints : recent.map((g) => g.scored)).slice(0, 15);
       rows.push({
         key: `team-${team.abbreviation}`, label: `${team.name} Punkte`, sub: team.abbreviation, value: proj.projectedPoints, history,
+        actual: box ? scoreOf(team.abbreviation) : undefined,
         idFor: (d, l) => `manual-team-${game.id}-${team.abbreviation}-${d}-${l}`,
         add: (direction, line) => handlers.onAddTeamPick({ id: team.id, name: team.name, abbreviation: team.abbreviation }, direction, line, history),
       });
     });
     return rows;
-  }, [game.id, total, projHome, projAway, homeRecent, awayRecent, gameOdds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game.id, total, projHome, projAway, homeRecent, awayRecent, gameOdds, box]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sieger und Handicap: Siegchance aus der Spielprognose, Bilanz und Punktedifferenzen
   // aus den letzten 15 Spielen des jeweiligen Teams.
@@ -333,7 +345,12 @@ export default function GamePropsInput({
       wins: margins.filter((m) => m > 0).length,
     };
   });
+  const marginOf = (abbr: string, otherAbbr: string) => {
+    const a = scoreOf(abbr), b = scoreOf(otherAbbr);
+    return a !== undefined && b !== undefined ? a - b : undefined;
+  };
   const winnerTeams = sides.map((side) => ({
+    won: (() => { const m = marginOf(side.team.abbreviation, (side.team === home ? away : home).abbreviation); return m === undefined ? undefined : m > 0; })(),
     odds: gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined,
     book: gameOdds?.ml?.book,
     abbreviation: side.team.abbreviation,
@@ -374,6 +391,11 @@ export default function GamePropsInput({
     idFor: (d, l) => `manual-player-${game.id}-${p.id}-${marketCode}-${d}-${l}-all`,
     add: (direction, line) => handlers.onAddPlayerPick(String(p.id), market, direction, line),
     onOpen: handlers.onOpenPlayer ? () => handlers.onOpenPlayer?.({ id: String(p.id), name: p.playerName }) : undefined,
+    actual: (() => {
+      if (!box) return undefined;
+      const bp = box.players.find((x) => x.id === String(p.id)) ?? box.players.find((x) => x.name && normName(x.name) === normName(p.playerName));
+      return bp ? bp[marketCode as "PTS" | "REB" | "AST" | "3PM"] : undefined;
+    })(),
     book: (() => {
       const pl = findPlayerLine(gameOdds, p.playerName, p.teamAbbreviation, marketCode);
       return pl ? { line: pl.l, over: pl.o, under: pl.u, name: pl.b } : undefined;
@@ -408,6 +430,7 @@ export default function GamePropsInput({
           selectedIds={selectedIds}
           idFor={(line) => `handicap-${game.id}-${side.team.abbreviation}-${line}`}
           onSetOdds={handlers.onSetOdds}
+          actualMargin={marginOf(side.team.abbreviation, (side.team === home ? away : home).abbreviation)}
           book={gameOdds?.spread ? (side.team === home
             ? { line: gameOdds.spread.home, odds: gameOdds.spread.homeOdds, name: gameOdds.spread.book }
             : { line: gameOdds.spread.away, odds: gameOdds.spread.awayOdds, name: gameOdds.spread.book }) : undefined}

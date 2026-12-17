@@ -471,12 +471,18 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             [`${away.abbreviation} Punkte`, projAway?.projectedPoints, (statFor(away.abbreviation)?.games ?? []).map((g) => g.pointsScored)],
             ["Gesamt", total, totalHistory(statFor(away.abbreviation), statFor(home.abbreviation))],
             [`${home.abbreviation} Punkte`, projHome?.projectedPoints, (statFor(home.abbreviation)?.games ?? []).map((g) => g.pointsScored)],
-          ] as [string, number | undefined, number[]][]).map(([label, value, history]) => {
+          ] as [string, number | undefined, number[]][]).map(([label, value, history], index) => {
             const valid = typeof value === "number" && Number.isFinite(value);
+            // Nach Spielende: grün = Prognose erreicht, rot = nicht erreicht
+            const aScore = liveGame?.state === "post" ? liveScore(away.abbreviation, "away") : undefined;
+            const hScore = liveGame?.state === "post" ? liveScore(home.abbreviation, "home") : undefined;
+            const actual = index === 0 ? aScore : index === 2 ? hScore : aScore !== undefined && hScore !== undefined ? aScore + hScore : undefined;
+            const resColor = valid && actual !== undefined ? (actual >= (value as number) ? "#4fca83" : "#ff6b6b") : undefined;
             return (
               <div key={label} style={{ background: C.soft, borderRadius: 10, padding: "9px 6px", textAlign: "center" }}>
                 <div style={{ fontSize: 10, color: C.muted, fontWeight: 700 }}>{label}</div>
-                <div style={{ fontSize: 17, fontWeight: 900, marginTop: 2 }}>{valid ? num(value) : "–"}</div>
+                <div style={{ fontSize: 17, fontWeight: 900, marginTop: 2, color: resColor }}>{valid ? num(value) : "–"}</div>
+                {resColor && <div style={{ fontSize: 10, fontWeight: 800, color: resColor, marginTop: 1 }}>{(actual as number) >= (value as number) ? "✓" : "✗"} Ergebnis {actual}</div>}
                 {valid && <ReachedRow history={history} target={value} />}
               </div>
             );
