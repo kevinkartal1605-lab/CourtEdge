@@ -14,13 +14,17 @@ export function legToPick(leg: SlipLeg): Pick {
   const values = leg.values ?? [];
   const n = values.length;
   const type: Pick["type"] = leg.playerId ? "Spieler" : "Team";
+  // Ältere Tipps ohne getrennten Markt: „Markt: Auswahl“ aufteilen
+  const cut = leg.label.lastIndexOf(": ");
+  const market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
+  const choice = leg.pick ?? (cut > 0 ? leg.label.slice(cut + 2) : leg.label);
   return {
     id: leg.id,
     gameId: leg.eventId,
     gameLabel: leg.matchLabel,
     type,
-    name: leg.market ?? leg.label,
-    label: leg.pick ?? leg.label,
+    name: market,
+    label: choice,
     value: leg.projection ?? Number.NaN,
     line: leg.line ?? 0.5,
     direction: leg.dir ?? "OVER",

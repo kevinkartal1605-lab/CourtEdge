@@ -75,7 +75,8 @@ function unit(pick: Pick): string {
 
 /** „Über 24,5 Punkte“, „Unter 9 Rebounds“, „Double-Double“, „gewinnt das Spiel“ … */
 export function targetText(pick: Pick): string {
-  if (pick.sport && pick.label) return pick.binary ? `${pick.name}: ${pick.label}` : `${pick.name}: ${pick.label}`;
+  // Andere Sportarten: nur die Auswahl („Ja“, „Über 4,5“) – der Markt steht daneben
+  if (pick.sport && pick.label) return pick.label;
   if (pick.market === "DD") return pick.direction === "UNDER" ? "kein Double-Double" : "Double-Double";
   if (pick.market === "TD") return pick.direction === "UNDER" ? "kein Triple-Double" : "Triple-Double";
   if (pick.market === "WINNER" || pick.direction === "SIEG") return "gewinnt das Spiel";
@@ -121,7 +122,7 @@ export function tiktokCaption(picks: Pick[], handle: string, record?: TipRecord)
   const date = new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
   const lines = picks.map((pick) => {
     const showValue = Number.isFinite(pick.value) && !isMilestone(pick) && pick.market !== "WINNER" && pick.market !== "HANDICAP";
-    if (pick.sport) return `${SPORT_META[pick.sport].emoji} ${pick.gameLabel}: ${targetText(pick)}${showValue ? ` (Prognose ${de1(pick.value)})` : ""}`;
+    if (pick.sport) return `${SPORT_META[pick.sport].emoji} ${pick.gameLabel} – ${pick.name}: ${targetText(pick)}`;
     return `🏀 ${pick.name}: ${targetText(pick)}${showValue ? ` (Prognose ${de1(pick.value)})` : ""}`;
   });
   const meta = picks[0]?.sport ? SPORT_META[picks[0].sport] : undefined;
@@ -340,7 +341,7 @@ function drawKombiSheet(ctx: CanvasRenderingContext2D, fonts: Fonts, rows: Row[]
   ctx.fillText("Treffer = in den letzten Spielen geschafft · % = Chance laut Modell", W / 2, 1380);
   ctx.textAlign = "left";
 
-  drawRecordBox(ctx, fonts, record);
+  if (!rows[0]?.pick.sport) drawRecordBox(ctx, fonts, record);
 }
 
 function drawPickSlide(ctx: CanvasRenderingContext2D, fonts: Fonts, row: Row, handle: string, page: string) {
@@ -365,22 +366,27 @@ function drawPickSlide(ctx: CanvasRenderingContext2D, fonts: Fonts, row: Row, ha
   ctx.stroke();
   ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
-  ctx.font = `400 92px ${fonts.display}`;
-  ctx.fillText(initials(pick.name), cx, cy + 32);
+  if (pick.sport) {
+    ctx.font = `92px system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    ctx.fillText(SPORT_META[pick.sport].emoji, cx, cy + 32);
+  } else {
+    ctx.font = `400 92px ${fonts.display}`;
+    ctx.fillText(initials(pick.name), cx, cy + 32);
+  }
   ctx.textAlign = "left";
 
-  // Name
+  // Name (andere Sportarten: oben der Markt, groß die Auswahl)
   const nameX = cx + r + 36, nameW = W - PAD - nameX;
   const parts = pick.name.split(" ");
-  const first = parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
-  const last = parts[parts.length - 1] ?? pick.name;
+  const first = pick.sport ? pick.name : parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
+  const last = pick.sport ? (pick.label ?? "") : parts[parts.length - 1] ?? pick.name;
   ctx.fillStyle = C.muted;
   ctx.font = `500 44px ${fonts.body}`;
   if (first) ctx.fillText(fit(ctx, first, nameW), nameX, cy - 30);
   ctx.fillStyle = C.text;
   fitSize(ctx, last.toUpperCase(), nameW, 120, 60, (s) => `400 ${s}px ${fonts.display}`);
   ctx.fillText(last.toUpperCase(), nameX, first ? cy + 74 : cy + 40);
-  if (team) {
+  if (team && !pick.sport) {
     ctx.fillStyle = C.muted;
     ctx.font = `600 32px ${fonts.body}`;
     ctx.fillText(team, nameX, cy + 120);
@@ -397,8 +403,10 @@ function drawPickSlide(ctx: CanvasRenderingContext2D, fonts: Fonts, row: Row, ha
   ctx.textAlign = "center";
   ctx.fillStyle = C.muted;
   ctx.font = `600 34px ${fonts.body}`;
-  ctx.fillText("MEINE PROGNOSE", W / 2, goalY + 62);
-  const goal = targetText(pick).toUpperCase();
+  ctx.fillText(pick.sport ? "TREFFERQUOTE" : "MEINE PROGNOSE", W / 2, goalY + 62);
+  const goal = pick.sport
+    ? (row.rate !== undefined ? `${Math.round(row.rate * 100)} %` : "–")
+    : targetText(pick).toUpperCase();
   ctx.fillStyle = pick.direction === "UNDER" ? C.under : C.hit;
   fitSize(ctx, goal, W - PAD * 2 - 60, 110, 56, (s) => `400 ${s}px ${fonts.display}`);
   ctx.fillText(goal, W / 2, goalY + 160);
