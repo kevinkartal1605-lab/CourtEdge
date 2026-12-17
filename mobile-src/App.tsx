@@ -30,32 +30,34 @@ function base64ToBytes(b64: string): Uint8Array {
 
 type ShareJob = { count: number; text?: string; files: { name: string; data: string }[] };
 
-/** Bilder aus der Seite direkt ins Teilen-Menü (alle auf einmal, z. B. TikTok). Beschreibung in die Zwischenablage. */
+/** Bilder in den Foto-Speicher (Album „CourtEdge“) legen und von dort teilen.
+ *  TikTok nimmt nur Bilder aus dem Foto-Speicher an – aus dem App-Zwischenspeicher bricht es ab. */
 async function finishShare(job: ShareJob) {
   if (job.text) await Clipboard.setStringAsync(job.text);
-  try {
-    await RNShare.open({
-      urls: job.files.map((f) => `data:image/png;base64,${f.data}`),
-      filenames: job.files.map((f) => f.name.replace(/\.png$/i, "")),
-      type: "image/png",
-      failOnCancel: false,
-    });
-    return;
-  } catch {
-    // Teilen-Menü ging nicht – Bilder stattdessen in der Galerie speichern
-  }
-  const uris: string[] = [];
+  const perm = await MediaLibrary.requestPermissionsAsync(true);
+  const fileUris: string[] = [];
   for (const f of job.files) {
     const file = new File(Paths.cache, f.name.replace(/[^\w.-]/g, "_"));
     if (file.exists) file.delete();
     file.create();
     file.write(base64ToBytes(f.data));
-    uris.push(file.uri);
+    fileUris.push(file.uri);
   }
-  const perm = await MediaLibrary.requestPermissionsAsync(true);
-  if (!perm.granted) { Alert.alert("Keine Erlaubnis", "Erlaube CourtEdge den Zugriff auf Fotos, damit die Bilder gespeichert werden können."); return; }
-  for (const uri of uris) await MediaLibrary.createAssetAsync(uri);
-  Alert.alert("Gespeichert", `${uris.length} Bilder sind in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}`);
+  let urls = fileUris;
+  if (perm.granted) {
+    const media: string[] = [];
+    for (const uri of fileUris) {
+      const asset = await MediaLibrary.createAssetAsync(uri);
+      media.push(`content://media/external/images/media/${asset.id}`);
+    }
+    urls = media;
+  }
+  try {
+    await RNShare.open({ urls, type: "image/*", failOnCancel: false });
+  } catch {
+    if (perm.granted) Alert.alert("Gespeichert", `${urls.length === 1 ? "Das Bild ist" : `${urls.length} Bilder sind`} in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}`);
+    else Alert.alert("Teilen hat nicht geklappt", "Erlaube CourtEdge den Zugriff auf Fotos und versuch es nochmal.");
+  }
 }
 
 // Benachrichtigungen auch zeigen, wenn die App offen ist
