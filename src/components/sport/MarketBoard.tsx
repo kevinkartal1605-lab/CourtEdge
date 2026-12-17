@@ -8,8 +8,8 @@ import { over, under, negate, type Spec } from "@/lib/sport/settle";
  * Märkte wie beim Buchmacher: Gruppen (z. B. „Tore Gesamt“) mit allen Linien,
  * statt der Quote steht die Trefferquote aus den letzten Spielen.
  */
-export type Rate = { hits: number; games: number };
-export type BoardOption = { text: string; rate: Rate | null; odds?: number; spec?: Spec };
+export type Rate = { hits: number; games: number; seq?: boolean[] };
+export type BoardOption = { text: string; rate: Rate | null; odds?: number; spec?: Spec; values?: number[]; line?: number; dir?: "OVER" | "UNDER" };
 export type BoardGroup = { title: string; columns?: 2 | 3; options: BoardOption[] };
 
 export type MatchMeta = {
@@ -33,7 +33,7 @@ export const signedLine = (n: number) => `${n > 0 ? "+" : ""}${lineText(n)}`;
 /** Zählt, wie oft ein Ereignis eintrat (null = Spiel ohne passende Daten, zählt nicht) */
 export function rateOf(values: (boolean | null)[]): Rate | null {
   const usable = values.filter((v): v is boolean => v !== null);
-  return usable.length ? { hits: usable.filter(Boolean).length, games: usable.length } : null;
+  return usable.length ? { hits: usable.filter(Boolean).length, games: usable.length, seq: usable } : null;
 }
 
 /** Über/Unter-Leiter für mehrere Linien */
@@ -58,10 +58,10 @@ export function ladder(
     title,
     options: lines.flatMap((line) => [
       ...(limits?.minOver !== undefined && line < limits.minOver ? [] : [
-        { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined, spec: metric ? over(metric, line) : undefined },
+        { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined, spec: metric ? over(metric, line) : undefined, values: values.filter((v): v is number => v !== null), line, dir: "OVER" as const },
       ]),
       ...(limits?.maxUnder !== undefined && line > limits.maxUnder ? [] : [
-        { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined, spec: metric ? under(metric, line) : undefined },
+        { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined, spec: metric ? under(metric, line) : undefined, values: values.filter((v): v is number => v !== null), line, dir: "UNDER" as const },
       ]),
     ]),
   };
@@ -94,6 +94,11 @@ export function legFor(meta: MatchMeta, group: BoardGroup, option: BoardOption):
     odds: option.odds,
     spec: option.spec,
     league: meta.league,
+    market: group.title,
+    pick: option.text,
+    ...(option.values
+      ? { values: option.values.slice(0, 15), line: option.line, dir: option.dir }
+      : { values: (option.rate?.seq ?? []).slice(0, 15).map((x) => (x ? 1 : 0)), line: 0.5, dir: "OVER" as const, binary: true }),
   };
 }
 

@@ -47,7 +47,7 @@ export type Row = {
 };
 
 export function isMilestone(pick: Pick) {
-  return pick.market === "DD" || pick.market === "TD";
+  return pick.market === "DD" || pick.market === "TD" || !!pick.binary;
 }
 
 /* Gleiche Trefferregel wie im restlichen CourtVision-Code */
@@ -90,6 +90,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const de = (x: number) => x.toFixed(2).replace(".", ",");
 
 export function pickLabel(pick: Pick) {
+  if (pick.sport && pick.label) return pick.binary ? `${pick.name}: ${pick.label}` : pick.label;
   if (pick.market === "DD") return "Double-Double";
   if (pick.market === "TD") return "Triple-Double";
   if (pick.market === "WINNER") return "Sieg";

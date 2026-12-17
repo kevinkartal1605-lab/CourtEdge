@@ -70,6 +70,11 @@ type Props = {
   /** Öffnet das Spielerprofil im Player Center */
   onOpenPlayer?: (player: { id?: string; name: string }) => void;
   onOpenTeam?: (abbreviation: string) => void;
+  /** Andere Sportarten: fertige Tipps aus dem Sport-Schein statt NBA-Kandidaten */
+  sportPicks?: Pick[];
+  onRemovePick?: (id: string) => void;
+  onClearPicks?: () => void;
+  introText?: string;
 };
 
 
@@ -161,7 +166,7 @@ function getWindowHitStats(pick: Pick, requested: 5 | 10 | 15) {
 
 function PickHistoryChart({ pick }: { pick: Pick }) {
   const values = pick.recentValues ?? [];
-  const isMilestone = pick.market === "DD" || pick.market === "TD";
+  const isMilestone = pick.market === "DD" || pick.market === "TD" || !!pick.binary;
   const isWinner = pick.market === "WINNER";
   const isHandicap = pick.market === "HANDICAP";
   const chartValues = isMilestone ? values.map((value) => value ? 1 : 0) : values;
@@ -170,7 +175,7 @@ function PickHistoryChart({ pick }: { pick: Pick }) {
   const linePercent = Math.min(100, Math.max(0, (pick.line / maxValue) * 100));
   const hits = chartValues.filter((value) => pickHit(pick, value)).length;
   const sample = chartValues.length;
-  const marketLabel = isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
+  const marketLabel = pick.sport ? `${pick.name}${pick.binary ? " · Ja / Nein" : pick.unitLabel ? ` · ${pick.unitLabel}` : ""}` : isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
 
   return (
     <div style={{ marginTop: 16, padding: 13, borderRadius: 12, background: "#1f080a", border: "1px solid #3f372c" }}>
@@ -199,7 +204,7 @@ function PickHistoryChart({ pick }: { pick: Pick }) {
               const height = Math.max(4, ((isHandicap ? Math.abs(value) : value) / maxValue) * 100);
               return (
                 <div key={`${index}-${value}`} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 4, position: "relative" }}>
-                  <span style={{ fontSize: 9, color: "#e6e2dc", fontWeight: 700 }}>{isMilestone ? (value ? "Ja" : "Nein") : value.toFixed(0)}</span>
+                  <span style={{ fontSize: 9, color: "#e6e2dc", fontWeight: 700 }}>{isMilestone ? (pick.binary ? (value ? "✓" : "✗") : value ? "Ja" : "Nein") : value.toFixed(0)}</span>
                   <div title={`Spiel ${index + 1}: ${value}`} style={{ width: "100%", maxWidth: 25, height: `${height}%`, minHeight: 4, borderRadius: "4px 4px 1px 1px", background: hit ? "linear-gradient(180deg,#55d58b,#278452)" : "linear-gradient(180deg,#e47770,#a83e43)", boxShadow: hit ? "0 0 10px rgba(226, 175, 55,.12)" : "none" }} />
                   <span style={{ position: "absolute", bottom: -19, fontSize: 8, color: "#948c82" }}>{index + 1}</span>
                 </div>
@@ -239,6 +244,10 @@ export default function CombinedPicks({
   onChosenChange,
   onOpenPlayer,
   onOpenTeam,
+  sportPicks,
+  onRemovePick,
+  onClearPicks,
+  introText,
 }: Props) {
   // Spielername als Link zum Profil (nur für Spieler-Tipps)
   const playerName = (pick: Pick, fontSize: number) =>
@@ -271,10 +280,15 @@ export default function CombinedPicks({
       <strong style={{ fontSize }}>{pick.name}</strong>
     );
   const [localSelected, setLocalSelected] = useState<string[]>([]);
-  const selected = selectedIds ?? localSelected;
+  const selected = sportPicks ? sportPicks.map((pick) => pick.id) : selectedIds ?? localSelected;
 
   function updateSelected(next: string[] | ((current: string[]) => string[])) {
     const resolved = typeof next === "function" ? next(selected) : next;
+    if (sportPicks) {
+      if (!resolved.length) onClearPicks?.();
+      else selected.filter((id) => !resolved.includes(id)).forEach((id) => onRemovePick?.(id));
+      return;
+    }
     if (onSelectedIdsChange) onSelectedIdsChange(resolved);
     else setLocalSelected(resolved);
   }
@@ -336,7 +350,7 @@ export default function CombinedPicks({
     [games]
   );
 
-  const candidates = useMemo<Pick[]>(() => {
+  const nbaCandidates = useMemo<Pick[]>(() => {
     const allGamesMap = new Map(
       games.map((game) => [game.id, game])
     );
@@ -542,6 +556,7 @@ export default function CombinedPicks({
 
     return Array.from(mergedPicks.values());
   }, [games, relevantGames, forecasts, manualPicks, manualTeamPicks, restoredPicks, handicapDrafts, totalDrafts]);
+  const candidates = sportPicks ?? nbaCandidates;
 
   const filtered = useMemo(() => {
     return candidates.filter((pick) => {
@@ -564,7 +579,7 @@ export default function CombinedPicks({
   const chosen = useMemo(
     () => candidates
       .filter((pick) => selected.includes(pick.id) && pick.direction !== "KEIN TIPP")
-      .map((pick) => ({ ...pick, odds: manualOdds[pick.id] })),
+      .map((pick) => ({ ...pick, odds: manualOdds[pick.id] ?? (sportPicks ? pick.odds : undefined) })),
     [candidates, selected, manualOdds]
   );
 
@@ -587,6 +602,10 @@ export default function CombinedPicks({
   ).size;
 
   function renderDirection(pick: Pick) {
+    if (pick.sport && pick.label) {
+      const under = /^unter|^nein/i.test(pick.label);
+      return <span style={{ display: "inline-block", color: under ? "#56b9f2" : "#4fca83", fontWeight: 900, fontSize: 12, letterSpacing: 0.5 }}>{pick.label.toUpperCase()}</span>;
+    }
     return (
       <span
         style={{
@@ -614,7 +633,9 @@ export default function CombinedPicks({
               marginLeft: 8,
             }}
           >
-            {pick.market === "DD"
+            {pick.sport
+              ? `${pick.name}${pick.binary ? "" : ` · Linie ${pick.line.toFixed(1).replace(".", ",")}${pick.unitLabel ? ` ${pick.unitLabel}` : ""}`}`
+              : pick.market === "DD"
               ? "Double-Double"
               : pick.market === "TD"
                 ? "Triple-Double"
@@ -627,7 +648,9 @@ export default function CombinedPicks({
         </div>
 
         <small style={{ color: "#b6b1a9" }}>
-          {pick.market === "WINNER"
+          {pick.sport
+            ? (Number.isFinite(pick.value) ? `Prognose: ${pick.value.toFixed(1).replace(".", ",")} ${pick.unitLabel ?? ""}` : `Ø der letzten Spiele: ${pick.recentValues?.length ? (pick.binary ? `${Math.round((pick.recentValues.filter((v) => v >= 1).length / pick.recentValues.length) * 100)} % Ja` : (pick.recentValues.reduce((a, b) => a + b, 0) / pick.recentValues.length).toFixed(1).replace(".", ",")) : "–"}`)
+            : pick.market === "WINNER"
             ? `Modellprognose: ${pick.value.toFixed(1)}% Siegchance`
             : pick.market === "HANDICAP"
               ? `Erwartete Punktedifferenz: ${pick.value.toFixed(1)}`
@@ -726,8 +749,8 @@ export default function CombinedPicks({
                           onError={(event) => { event.currentTarget.style.visibility = "hidden"; }}
                           style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover", objectPosition: "top center", background: "#3a1216", border: "1px solid #5f564a", flexShrink: 0 }}
                         />
-                      ) : pick.type !== "Spieler" ? (
-                        <img src={getTeamLogo(pick.name)} alt={`${pick.name} Logo`} loading="lazy" style={{ width: 48, height: 48, objectFit: "contain", flexShrink: 0 }} />
+                      ) : pick.type !== "Spieler" && (!pick.sport || pick.teamLogo) ? (
+                        <img src={pick.teamLogo ?? getTeamLogo(pick.name)} alt={`${pick.name} Logo`} loading="lazy" style={{ width: 48, height: 48, objectFit: "contain", flexShrink: 0 }} />
                       ) : (
                         <div aria-hidden="true" style={{ width: 54, height: 54, borderRadius: "50%", display: "grid", placeItems: "center", background: "#3a1216", color: "#a9a49c", fontWeight: 800, flexShrink: 0 }}>{pick.name.slice(0, 1).toUpperCase()}</div>
                       )}
@@ -737,14 +760,16 @@ export default function CombinedPicks({
                         </div>
                         {playerName(pick, 16)}
                         <div style={styles.muted}>
-                          {pick.market ?? "MARKT"} · {pick.gameLabel}
+                          {pick.sport ? pick.sport : pick.market ?? "MARKT"} · {pick.gameLabel}
                         </div>
                       </div>
                     </div>
                     <div style={{ textAlign: "right", flexShrink: 0 }}>
                       {renderDirection(pick)}
                       <div style={{ color: "#d9a66b", fontSize: 12, marginTop: 5 }}>
-                        {pick.market === "DD"
+                        {pick.sport
+                          ? (pick.binary ? pick.name : `Linie ${pick.line.toFixed(1)}`)
+                          : pick.market === "DD"
                           ? "Double-Double"
                           : pick.market === "TD"
                             ? "Triple-Double"
@@ -762,8 +787,8 @@ export default function CombinedPicks({
                     }}
                   >
                     <div style={{ background: "#1f080a", borderRadius: 9, padding: 11 }}>
-                      <div style={styles.muted}>Modellprognose</div>
-                      <strong style={{ fontSize: 19 }}>{pick.value.toFixed(1)}</strong>
+                      <div style={styles.muted}>{pick.sport ? "Prognose" : "Modellprognose"}</div>
+                      <strong style={{ fontSize: 19 }}>{Number.isFinite(pick.value) ? pick.value.toFixed(1) : "–"}</strong>
                     </div>
                     <div style={{ background: "#1f080a", borderRadius: 9, padding: 11 }}>
                       <div style={styles.muted}>Historische Trefferquote</div>
@@ -864,7 +889,7 @@ export default function CombinedPicks({
       <div style={styles.intro}>
         <div>
           <p style={{ ...styles.muted, margin: 0 }}>
-            Sieger, Team-Handicap, Spieler-, Team- und Gesamtpunkte sowie Double-/Triple-Double-Auswahlen.
+            {introText ?? "Sieger, Team-Handicap, Spieler-, Team- und Gesamtpunkte sowie Double-/Triple-Double-Auswahlen."}
           </p>
         </div>
 

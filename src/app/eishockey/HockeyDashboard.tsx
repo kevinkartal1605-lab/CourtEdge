@@ -158,7 +158,7 @@ function nhlScorers(data: NhlSnapshot): Record<string, ScorerPick[]> {
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
           detail: `${p.goals} Tore in ${p.gamesPlayed} Sp. · traf in ${hits} der letzten ${last.length}`,
-          leg: { ...metaOf(m), id: `Eishockey:${m.eventId}:scorer:${p.id}`, label: `${p.name} trifft (Torschütze)`, spec: atLeast(`P:${p.id}:goals`, 1) } as SlipLeg,
+          leg: { ...metaOf(m), id: `Eishockey:${m.eventId}:scorer:${p.id}`, label: `${p.name} trifft (Torschütze)`, spec: atLeast(`P:${p.id}:goals`, 1), playerId: p.id, image: `https://a.espncdn.com/i/headshots/nhl/players/full/${p.id}.png`, market: p.name, pick: "Torschütze", binary: true, rate: Math.round(pct) } as SlipLeg,
         });
       }
     }
@@ -527,7 +527,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
           sport: "Eishockey", eventId: proj.next.eventId, date: proj.next.date,
           matchLabel: `${proj.next.away.team.name} @ ${proj.next.home.team.name}`,
           label: `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
-          rate, spec: playerLineSpec("nhl", player.id, m.key, dir, line),
+          rate, spec: playerLineSpec("nhl", player.id, m.key, dir, line), playerId: player.id, image: `https://a.espncdn.com/i/headshots/nhl/players/full/${player.id}.png`, market: player.name, pick: `${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
         }) : undefined}
       />
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
@@ -723,10 +723,7 @@ export default function HockeyDashboard() {
             </>
           )}
           {view === "combined" && (
-            <SportKombi sport="Eishockey" onSaved={() => go("slips")}
-              candidates={data.games.flatMap((m) => candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })))}
-              games={data.games.map((m) => ({ eventId: m.eventId, date: m.date, label: ((m: UpcomingMatch) => `${m.away.team.name} @ ${m.home.team.name}`)(m) }))}
-              extra={<AllScorerPicks title="Torschützen-Prognose" intro="Spieler mit mindestens 35 % Chance auf ein Tor – aus Torquote (letzte 10 + Saison) und Abwehr des Gegners." />} />
+            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} />
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} focus={playerFocus} />}

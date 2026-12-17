@@ -64,6 +64,16 @@ export type Pick = {
   marketPrice?: number;
   /** Reine Modell-Chance in Prozent (ohne Markt) */
   modelProbability?: number;
+  /** Andere Sportart (Fußball/Eishockey/NFL) – dann gelten label/unitLabel statt der NBA-Märkte */
+  sport?: "Fußball" | "Eishockey" | "NFL";
+  /** Auswahl als Text, z. B. „Über 5,5“ oder „Ja“ */
+  label?: string;
+  /** Einheit für Verlauf/Prognose, z. B. „Tore“ */
+  unitLabel?: string;
+  /** Ja/Nein-Markt: Verlauf 1/0 */
+  binary?: boolean;
+  /** Team-Logo (andere Sportarten) */
+  teamLogo?: string;
 };
 
 /* MARKTLINIEN

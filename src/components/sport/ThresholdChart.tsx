@@ -46,7 +46,11 @@ export default function ThresholdChart({
   const hits = points.filter((p) => (direction === "OVER" ? p.value > line : p.value < line)).length;
   const rate = points.length ? Math.round((hits / points.length) * 100) : 0;
   const max = Math.max(line * 1.15, ...points.map((p) => p.value), 1);
-  const slipLeg = leg && metric ? leg(metric, direction, line, rate) : null;
+  const slipLeg = leg && metric ? {
+    ...leg(metric, direction, line, rate),
+    values: (metric.points ?? []).filter((p) => venue === "all" || (venue === "home" ? p.home : !p.home)).slice(0, Math.min(period, 15)).map((p) => p.value),
+    line, dir: direction, unit: metric.unit,
+  } : null;
   const added = slipLeg ? slip.has(slipLeg.id) : false;
 
   const chip = (on: boolean) => ({ minHeight: 40, padding: "0 14px", borderRadius: 10, border: `1px solid ${on ? C.gold : C.border}`, background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 800, fontSize: 14, cursor: "pointer" });

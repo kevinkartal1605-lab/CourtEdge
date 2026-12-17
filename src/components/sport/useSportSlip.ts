@@ -20,6 +20,19 @@ export type SlipLeg = {
   league?: string;
   /** Eigener Tipp (selbst eingetragen) */
   custom?: boolean;
+  /** Verlauf wie bei der NBA: Werte der letzten Spiele (neuestes zuerst) */
+  values?: number[];
+  line?: number;
+  dir?: "OVER" | "UNDER";
+  /** true = Ja/Nein-Markt (Werte 1/0) */
+  binary?: boolean;
+  /** Markt (z. B. „Tore Gesamt“) und Auswahl (z. B. „Über 5,5“) getrennt */
+  market?: string;
+  pick?: string;
+  unit?: string;
+  playerId?: string;
+  image?: string;
+  projection?: number;
 };
 
 export type SlipStatus = "offen" | "gewonnen" | "verloren";

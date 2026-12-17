@@ -28,12 +28,15 @@ function directionWord(pick: Pick) {
 
 /* ---------- Text ---------- */
 
+const sportEmoji = (sport?: string) => (sport === "Fußball" ? "⚽" : sport === "Eishockey" ? "🏒" : sport === "NFL" ? "🏈" : "🏀");
+const sportTitle = (sport?: string) => (sport === "Fußball" ? "FUSSBALL" : sport === "Eishockey" ? "EISHOCKEY" : sport === "NFL" ? "NFL" : "NBA");
+
 export function analysisAsText(picks: Pick[]): string {
   const rows = picks.map(buildRow);
   const { p, q, hasOdds, ev } = comboStats(rows);
   const lines = rows.map((row, index) => {
     const { pick } = row;
-    const what = pick.market === "WINNER" ? "gewinnt" : `${pickLabel(pick)} ${directionWord(pick)}`.trim();
+    const what = pick.sport ? pickLabel(pick) : pick.market === "WINNER" ? "gewinnt" : `${pickLabel(pick)} ${directionWord(pick)}`.trim();
     const parts = [
       `${index + 1}. ${pick.name} – ${what}`,
       validOdds(pick.odds) ? `@ ${de(pick.odds)}` : "",
@@ -43,7 +46,7 @@ export function analysisAsText(picks: Pick[]): string {
     return parts.filter(Boolean).join(" ");
   });
   return [
-    `🏀 CourtVision – Kombi-Analyse (${rows.length} Tipps)`,
+    `${sportEmoji(picks[0]?.sport)} CourtVision – Kombi-Analyse (${rows.length} Tipps)`,
     "",
     ...lines,
     "",
@@ -430,7 +433,7 @@ export async function analysisAsImage(picks: Pick[], layout: AnalysisLayout = { 
   // Kopf
   ctx.fillStyle = "#e23c3c";
   ctx.font = font(800, 28);
-  ctx.fillText("COURTVISION NBA · DEINE KOMBINATION", pad, 82);
+  ctx.fillText(`COURTVISION ${sportTitle(rows[0]?.pick.sport)} · DEINE KOMBINATION`, pad, 82);
   ctx.fillStyle = C.text;
   ctx.font = font(850, 58);
   ctx.fillText(`${rows.length} ausgewählte Tipps`, pad, 154);

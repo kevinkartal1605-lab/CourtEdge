@@ -670,7 +670,7 @@ function PlayerGamelogBlock({ data, player, next }: { data: FootballSnapshot; pl
           sport: "Fußball", eventId: next.eventId, date: next.date,
           matchLabel: `${next.home.team.name} – ${next.away.team.name}`,
           label: `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
-          rate, league: next.league.slug, spec: playerLineSpec("soccer", player.id, m.key, dir, line),
+          rate, league: next.league.slug, spec: playerLineSpec("soccer", player.id, m.key, dir, line), playerId: player.id, market: player.name, pick: `${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
         }) : undefined}
       />
     </>
@@ -961,9 +961,7 @@ export default function FootballDashboard() {
             </>
           )}
           {view === "combined" && (
-            <SportKombi sport="Fußball" onSaved={() => go("slips")}
-              candidates={data.matches.flatMap((m) => candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })))}
-              games={data.matches.filter((m) => Date.parse(m.date) < Date.now() + 4 * 86400e3).map((m) => ({ eventId: m.eventId, date: m.date, label: `${m.home.team.name} – ${m.away.team.name}`, league: m.league.slug }))} />
+            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} />
           )}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}

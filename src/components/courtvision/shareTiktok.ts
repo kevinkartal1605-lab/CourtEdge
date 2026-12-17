@@ -63,6 +63,7 @@ export async function resolveFonts(): Promise<Fonts> {
 const de1 = (x: number) => x.toFixed(1).replace(".", ",");
 
 function unit(pick: Pick): string {
+  if (pick.sport) return pick.unitLabel ?? "";
   switch (pick.market) {
     case "PTS": case "TEAM": case "TOTAL": return "Punkte";
     case "REB": return "Rebounds";
@@ -74,6 +75,7 @@ function unit(pick: Pick): string {
 
 /** „Über 24,5 Punkte“, „Unter 9 Rebounds“, „Double-Double“, „gewinnt das Spiel“ … */
 export function targetText(pick: Pick): string {
+  if (pick.sport && pick.label) return pick.binary ? `${pick.name}: ${pick.label}` : `${pick.name}: ${pick.label}`;
   if (pick.market === "DD") return pick.direction === "UNDER" ? "kein Double-Double" : "Double-Double";
   if (pick.market === "TD") return pick.direction === "UNDER" ? "kein Triple-Double" : "Triple-Double";
   if (pick.market === "WINNER" || pick.direction === "SIEG") return "gewinnt das Spiel";
@@ -119,10 +121,12 @@ export function tiktokCaption(picks: Pick[], handle: string, record?: TipRecord)
   const date = new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
   const lines = picks.map((pick) => {
     const showValue = Number.isFinite(pick.value) && !isMilestone(pick) && pick.market !== "WINNER" && pick.market !== "HANDICAP";
+    if (pick.sport) return `${SPORT_META[pick.sport].emoji} ${pick.gameLabel}: ${targetText(pick)}${showValue ? ` (Prognose ${de1(pick.value)})` : ""}`;
     return `🏀 ${pick.name}: ${targetText(pick)}${showValue ? ` (Prognose ${de1(pick.value)})` : ""}`;
   });
+  const meta = picks[0]?.sport ? SPORT_META[picks[0].sport] : undefined;
   return [
-    `NBA-Prognosen ${date} 📊`,
+    `${meta?.title ?? "NBA"}-Prognosen ${date} 📊`,
     "",
     ...lines,
     "",
@@ -131,9 +135,15 @@ export function tiktokCaption(picks: Pick[], handle: string, record?: TipRecord)
       : "",
     "Statistische Prognose, keine Garantie. 18+",
     handle ? `Folg ${handle} für tägliche Analysen.` : "",
-    "#nba #basketball #nbastats #nbadeutschland",
+    meta?.tags ?? "#nba #basketball #nbastats #nbadeutschland",
   ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
 }
+
+const SPORT_META: Record<"Fußball" | "Eishockey" | "NFL", { emoji: string; title: string; tags: string }> = {
+  "Fußball": { emoji: "⚽", title: "Fußball", tags: "#fussball #bundesliga #fussballtipps #sportwetten" },
+  "Eishockey": { emoji: "🏒", title: "NHL", tags: "#nhl #eishockey #hockey #sportwetten" },
+  "NFL": { emoji: "🏈", title: "NFL", tags: "#nfl #americanfootball #footballdeutschland #sportwetten" },
+};
 
 /* ---------- Zeichnen ---------- */
 
@@ -561,10 +571,11 @@ export async function tiktokSlides(picks: Pick[], handle: string, options: { she
 /** Auf dem Handy: Bilder ins Teilen-Menü (→ TikTok-Fotomodus). Am PC: Download. Merkt die Tipps für die Bilanz. */
 export async function shareTiktokSlides(picks: Pick[], handle: string, sheetOnly = false): Promise<ShareOutcome> {
   const { key, label } = dayKey();
-  const record = await kombiRecord();
+  const other = picks.some((pick) => pick.sport);
+  const record: TipRecord = other ? { pending: false } : await kombiRecord();
   const blobs = await tiktokSlides(picks, handle, { sheetOnly, record });
-  rememberTips(KOMBI_HISTORY_KEY, key, label, settlePicks(picks, key));
-  const files = blobs.map((blob, i) => new File([blob], `nba-tipps-${key}-${String(i).padStart(2, "0")}.png`, { type: "image/png" }));
+  if (!other) rememberTips(KOMBI_HISTORY_KEY, key, label, settlePicks(picks, key));
+  const files = blobs.map((blob, i) => new File([blob], `${other ? "sport" : "nba"}-tipps-${key}-${String(i).padStart(2, "0")}.png`, { type: "image/png" }));
   const caption = tiktokCaption(picks, handle, record);
 
   // In der App: Bilder an die App geben (Galerie bzw. Teilen-Menü)
@@ -598,7 +609,7 @@ export async function shareTiktokSlides(picks: Pick[], handle: string, sheetOnly
 }
 
 export async function shareTiktokCaption(picks: Pick[], handle: string): Promise<ShareOutcome> {
-  return shareText(tiktokCaption(picks, handle, await kombiRecord()));
+  return shareText(tiktokCaption(picks, handle, picks.some((pick) => pick.sport) ? undefined : await kombiRecord()));
 }
 
 /* ---------- Ergebnis eines Scheins (9:16) ---------- */

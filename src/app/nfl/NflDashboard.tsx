@@ -150,7 +150,7 @@ function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
           detail: `${p.rushTd + p.recTd} TDs in ${p.gamesPlayed} Sp. · TD in ${hits} der letzten ${last.length}`,
-          leg: legFor(m, `NFL:${m.eventId}:td:${p.id}`, `${p.name} erzielt einen Touchdown`, Math.round(pct), playerLineSpec("nfl", p.id, "td", "OVER", 0.5)),
+          leg: legFor(m, `NFL:${m.eventId}:td:${p.id}`, `${p.name} erzielt einen Touchdown`, Math.round(pct), playerLineSpec("nfl", p.id, "td", "OVER", 0.5), { playerId: p.id, image: headshot(p.id), market: p.name, pick: "Touchdown", binary: true }),
         });
       }
     }
@@ -323,8 +323,8 @@ function TipsList({ data }: { data: NflSnapshot }) {
 const backBtn = { alignSelf: "flex-start", minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" } as const;
 const headshot = (id: string) => `https://a.espncdn.com/i/headshots/nfl/players/full/${id}.png`;
 const nextGameOf = (data: NflSnapshot, teamId: string) => data.games.find((m) => m.home.team.id === teamId || m.away.team.id === teamId);
-const legFor = (next: UpcomingMatch, id: string, label: string, rate: number, spec?: Spec) => ({
-  id, sport: "NFL" as const, eventId: next.eventId, date: next.date, matchLabel: `${next.away.team.name} @ ${next.home.team.name}`, label, rate, spec,
+const legFor = (next: UpcomingMatch, id: string, label: string, rate: number, spec?: Spec, extra?: Partial<SlipLeg>) => ({
+  id, sport: "NFL" as const, eventId: next.eventId, date: next.date, matchLabel: `${next.away.team.name} @ ${next.home.team.name}`, label, rate, spec, ...extra,
 });
 
 /** Team mit Saisonspielen – aus der Tabelle oder den anstehenden Spielen */
@@ -588,7 +588,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={playerMetrics(player)}
         leg={next ? (m, dir, line, rate) => legFor(next, `NFL:${next.eventId}:player:${player.id}:${m.key}:${dir}:${line}`,
-          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate, playerLineSpec("nfl", player.id, m.key, dir, line)) : undefined}
+          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate, playerLineSpec("nfl", player.id, m.key, dir, line), { playerId: player.id, image: player.headshot || headshot(player.id), market: player.name, pick: `${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}` })) : undefined}
       />
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
         <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Spielprotokoll</div>
@@ -806,10 +806,7 @@ export default function NflDashboard() {
             </>
           )}
           {view === "combined" && (
-            <SportKombi sport="NFL" onSaved={() => go("slips")}
-              candidates={data.games.flatMap((m) => candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })))}
-              games={data.games.map((m) => ({ eventId: m.eventId, date: m.date, label: ((m: UpcomingMatch) => `${m.away.team.name} @ ${m.home.team.name}`)(m) }))}
-              extra={<AllScorerPicks title="Touchdown-Prognose" intro="Spieler mit mindestens 40 % Chance auf einen Touchdown (Lauf oder Fang) – aus TD-Quote und Abwehr des Gegners." onOpenPlayer={openPlayer} />} />
+            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} />
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} onOpenPlayer={openPlayer} />}
           {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onBack={backToPlayers} onOpenTeam={openTeam} />}
