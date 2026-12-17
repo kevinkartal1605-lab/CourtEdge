@@ -9,7 +9,10 @@ import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
-import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
+import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
+import SportKombi from "@/components/sport/SportKombi";
+import SportMatchups, { type MatchupGame, type MatchupTeam } from "@/components/sport/SportMatchups";
+import SportSlips from "@/components/sport/SportSlips";
 import SportShell from "@/components/sport/SportShell";
 import SportLive from "@/components/sport/SportLive";
 import { useSportSlip } from "@/components/sport/useSportSlip";
@@ -18,6 +21,7 @@ import type { LiveGame } from "@/components/courtvision/LiveCenter";
 import type { LiveEvent } from "@/app/api/sport-live/route";
 import type { NbaGame } from "@/lib/nba/types";
 import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } from "lucide-react";
+import { teamLineSpec, playerLineSpec, type Spec, over, under, atLeast, equals, both as all2, negate, homeWins, awayWins, draw } from "@/lib/sport/settle";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { NflPlayer, NflPlayerGame, NflProjection, NflTeamGame, NflLeader as Leader, NflMarketKey as MarketKey, NflRate as Rate, NflSnapshot, NflTeamForm as TeamForm, NflUpcomingGame as UpcomingMatch } from "@/lib/nfl/types";
@@ -55,29 +59,29 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
   const base = o?.overUnder ?? 44.5;
   const totalLines = [base - 6, base - 3, base, base + 3, base + 6];
   const spreadLines = (current?: number) => Array.from(new Set([-7.5, -3.5, -2.5, 2.5, 3.5, 7.5, ...(current !== undefined ? [current] : [])])).sort((a, b) => a - b);
-  const spread = (team: string, games: G[], current: number | undefined, odds: number | undefined): BoardGroup => ({
+  const spread = (team: string, games: G[], current: number | undefined, odds: number | undefined, side: "home" | "away"): BoardGroup => ({
     title: `${team} Handicap`,
-    options: spreadLines(current).map((line) => ({ text: signedLine(line), rate: rateOf(games.map((g) => g.pointsFor - g.pointsAgainst + line > 0)), odds: current === line ? odds : undefined })),
+    options: spreadLines(current).map((line) => ({ text: signedLine(line), rate: rateOf(games.map((g) => g.pointsFor - g.pointsAgainst + line > 0)), odds: current === line ? odds : undefined, spec: side === "home" ? over("D", -line) : under("D", line) })),
   });
   const groups: BoardGroup[] = [
     { title: "Sieger", options: [
-      { text: m.home.team.abbreviation || hn, rate: rateOf(H.map((g) => g.pointsFor > g.pointsAgainst)), odds: o?.home },
-      { text: m.away.team.abbreviation || an, rate: rateOf(A.map((g) => g.pointsFor > g.pointsAgainst)), odds: o?.away },
+      { text: m.home.team.abbreviation || hn, rate: rateOf(H.map((g) => g.pointsFor > g.pointsAgainst)), odds: o?.home, spec: homeWins() },
+      { text: m.away.team.abbreviation || an, rate: rateOf(A.map((g) => g.pointsFor > g.pointsAgainst)), odds: o?.away, spec: awayWins() },
     ] },
-    spread(hn, H, o?.spreadHome, o?.spreadHomeOdds),
-    spread(an, A, o?.spreadHome === undefined ? undefined : -o.spreadHome, o?.spreadAwayOdds),
-    ladder("Punkte Gesamt", both.map((g) => g.pointsFor + g.pointsAgainst), totalLines, { line: o?.overUnder, over: o?.over, under: o?.under }),
-    ladder(`${hn} Punkte`, H.map((g) => g.pointsFor), [14.5, 17.5, 20.5, 23.5, 27.5]),
-    ladder(`${an} Punkte`, A.map((g) => g.pointsFor), [14.5, 17.5, 20.5, 23.5, 27.5]),
-    ladder("Punkte 1. Halbzeit", both.map(h1), [17.5, 20.5, 23.5, 26.5]),
+    spread(hn, H, o?.spreadHome, o?.spreadHomeOdds, "home"),
+    spread(an, A, o?.spreadHome === undefined ? undefined : -o.spreadHome, o?.spreadAwayOdds, "away"),
+    ladder("Punkte Gesamt", both.map((g) => g.pointsFor + g.pointsAgainst), totalLines, { line: o?.overUnder, over: o?.over, under: o?.under }, undefined, "T"),
+    ladder(`${hn} Punkte`, H.map((g) => g.pointsFor), [14.5, 17.5, 20.5, 23.5, 27.5], undefined, undefined, "H"),
+    ladder(`${an} Punkte`, A.map((g) => g.pointsFor), [14.5, 17.5, 20.5, 23.5, 27.5], undefined, undefined, "A"),
+    ladder("Punkte 1. Halbzeit", both.map(h1), [17.5, 20.5, 23.5, 26.5], undefined, undefined, "H1T"),
     { title: "Halbzeit-Ergebnis", columns: 3, options: [
-      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For > g.h1Against))) },
-      { text: "X", rate: rateOf(both.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For === g.h1Against))) },
-      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For > g.h1Against))) },
+      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For > g.h1Against))), spec: homeWins("H1") },
+      { text: "X", rate: rateOf(both.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For === g.h1Against))), spec: draw("H1") },
+      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.h1For === null || g.h1Against === null ? null : g.h1For > g.h1Against))), spec: awayWins("H1") },
     ] },
-    ladder("Punkte 1. Viertel", both.map(q1), [6.5, 9.5, 13.5]),
-    yesNo("Beide Teams 20+ Punkte", both.map((g) => g.pointsFor >= 20 && g.pointsAgainst >= 20)),
-    yesNo("Overtime", both.map((g) => g.overtime)),
+    ladder("Punkte 1. Viertel", both.map(q1), [6.5, 9.5, 13.5], undefined, undefined, "P1T"),
+    yesNo("Beide Teams 20+ Punkte", both.map((g) => g.pointsFor >= 20 && g.pointsAgainst >= 20), all2(atLeast("H", 20), atLeast("A", 20))),
+    yesNo("Overtime", both.map((g) => g.overtime), atLeast("OT", 1)),
   ];
   return groups.filter((g) => g.options.some((x) => x.rate));
 }
@@ -146,7 +150,7 @@ function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
           detail: `${p.rushTd + p.recTd} TDs in ${p.gamesPlayed} Sp. · TD in ${hits} der letzten ${last.length}`,
-          leg: legFor(m, `NFL:${m.eventId}:td:${p.id}`, `${p.name} erzielt einen Touchdown`, Math.round(pct)),
+          leg: legFor(m, `NFL:${m.eventId}:td:${p.id}`, `${p.name} erzielt einen Touchdown`, Math.round(pct), playerLineSpec("nfl", p.id, "td", "OVER", 0.5)),
         });
       }
     }
@@ -319,8 +323,8 @@ function TipsList({ data }: { data: NflSnapshot }) {
 const backBtn = { alignSelf: "flex-start", minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, cursor: "pointer" } as const;
 const headshot = (id: string) => `https://a.espncdn.com/i/headshots/nfl/players/full/${id}.png`;
 const nextGameOf = (data: NflSnapshot, teamId: string) => data.games.find((m) => m.home.team.id === teamId || m.away.team.id === teamId);
-const legFor = (next: UpcomingMatch, id: string, label: string, rate: number) => ({
-  id, sport: "NFL" as const, eventId: next.eventId, date: next.date, matchLabel: `${next.away.team.name} @ ${next.home.team.name}`, label, rate,
+const legFor = (next: UpcomingMatch, id: string, label: string, rate: number, spec?: Spec) => ({
+  id, sport: "NFL" as const, eventId: next.eventId, date: next.date, matchLabel: `${next.away.team.name} @ ${next.home.team.name}`, label, rate, spec,
 });
 
 /** Team mit Saisonspielen – aus der Tabelle oder den anstehenden Spielen */
@@ -408,7 +412,7 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
         title={(m) => `${m.label} · letzte Spiele`}
         metrics={teamMetrics(data, team.games)}
         leg={next ? (m, dir, line, rate) => legFor(next, `NFL:${next.eventId}:team:${team.team.id}:${m.key}:${dir}:${line}`,
-          `${["for", "against"].includes(m.key) ? `${team.team.name} ` : ""}${m.label}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")}`, rate) : undefined}
+          `${["for", "against"].includes(m.key) ? `${team.team.name} ` : ""}${m.label}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")}`, rate, teamLineSpec(m.key, next.home.team.id === team.team.id, dir, line)) : undefined}
       />
       {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
       {roster.length > 0 && (
@@ -584,7 +588,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={playerMetrics(player)}
         leg={next ? (m, dir, line, rate) => legFor(next, `NFL:${next.eventId}:player:${player.id}:${m.key}:${dir}:${line}`,
-          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate) : undefined}
+          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate, playerLineSpec("nfl", player.id, m.key, dir, line)) : undefined}
       />
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
         <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Spielprotokoll</div>
@@ -719,6 +723,24 @@ export default function NflDashboard() {
 
   const openPlayer = (id: string) => { setPlayerId(id); setView("players"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const scorers = useMemo(() => (data ? nflScorers(data) : {}), [data]);
+  const matchupGames = useMemo((): MatchupGame[] => {
+    if (!data) return [];
+    const teamOf = (f: UpcomingMatch["home"]): MatchupTeam => ({
+      id: f.team.id, name: f.team.name, abbr: f.team.abbreviation, logo: f.team.logo, record: f.record,
+      form: f.games.map((g) => ({ eventId: g.eventId, date: g.date, opponent: g.opponent, home: g.home, for: g.pointsFor, against: g.pointsAgainst })),
+    });
+    return data.games.map((m) => {
+      const p = data.projections?.find((x) => x.eventId === m.eventId);
+      return {
+        eventId: m.eventId, date: m.date, home: teamOf(m.home), away: teamOf(m.away),
+        projection: p ? { home: p.homePoints, away: p.awayPoints, homeWin: p.homeWin, awayWin: p.awayWin } : undefined,
+        odds: m.odds ? { provider: m.odds.provider, home: m.odds.home, away: m.odds.away, line: m.odds.overUnder, over: m.odds.over, under: m.odds.under } : undefined,
+        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })),
+        meta: metaOf(m), groups: groupsFor(m),
+        extra: <ScorerPicks eventId={m.eventId} title="Touchdown-Prognose" />,
+      };
+    });
+  }, [data]);
   const projections = useMemo(() => Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p])), [data]);
   const go = (v: View) => { setView(v); if (v === "statistics" && v !== view) setTeamId(null); if (v === "players" && v !== view) setPlayerId(null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const openTeam = (id: string) => { setTeamId(id); setView("statistics"); window.scrollTo({ top: 0, behavior: "smooth" }); };
@@ -780,22 +802,22 @@ export default function NflDashboard() {
               <SportSlateTools options={{ sport: "nfl", title: "NFL-SPIELTAG", heading: "NFL-Spieltag", hashtags: "#nfl #americanfootball #footballdeutschland #sportwetten", filePrefix: "nfl-spieltag" }}
                 games={data.games.flatMap((m): SlateGame[] => { const p = data.projections?.find((x) => x.eventId === m.eventId); return p ? [{ id: m.eventId, date: m.date, home: { abbreviation: m.home.team.abbreviation, name: m.home.team.name }, away: { abbreviation: m.away.team.abbreviation, name: m.away.team.name }, homeWin: p.homeWin, awayWin: p.awayWin, homeScore: p.homePoints, awayScore: p.awayPoints }] : []; })}
                 candidates={data.games.flatMap((m) => candidatesFor(m).map((c): TipCandidate => ({ leg: c.leg, p: c.p, games: c.rate.games, date: m.date })))} />
-              <GamesList data={data} />
+              <SportMatchups games={matchupGames} sport="nfl" favSport="nfl" unit="Punkte" onOpenTeam={openTeam} />
             </>
           )}
           {view === "combined" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <AllScorerPicks title="Touchdown-Prognose" intro="Spieler mit mindestens 40 % Chance auf einen Touchdown (Lauf oder Fang) – aus TD-Quote und Abwehr des Gegners." onOpenPlayer={openPlayer} />
-              <TipsList data={data} />
-            </div>
+            <SportKombi sport="NFL" onSaved={() => go("slips")}
+              candidates={data.games.flatMap((m) => candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })))}
+              games={data.games.map((m) => ({ eventId: m.eventId, date: m.date, label: ((m: UpcomingMatch) => `${m.away.team.name} @ ${m.home.team.name}`)(m) }))}
+              extra={<AllScorerPicks title="Touchdown-Prognose" intro="Spieler mit mindestens 40 % Chance auf einen Touchdown (Lauf oder Fang) – aus TD-Quote und Abwehr des Gegners." onOpenPlayer={openPlayer} />} />
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} onOpenPlayer={openPlayer} />}
           {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onBack={backToPlayers} onOpenTeam={openTeam} />}
-          {view === "slips" && <section style={box}><SlipContent /></section>}
+          {view === "slips" && <SportSlips />}
           <div style={{ height: 80 }} />
         </>
       )}
-      {view !== "slips" && <SportSlip />}
+      {view !== "slips" && view !== "combined" && <SportSlip onOpen={() => go("combined")} />}
     </SportShell>
     </ProjectionContext.Provider>
     </ScorerContext.Provider>

@@ -9,7 +9,10 @@ import { PLAYER_STATS } from "@/lib/favorites/stats";
 import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
-import SportSlip, { AddToSlip, SlipContent } from "@/components/sport/SportSlip";
+import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
+import SportKombi from "@/components/sport/SportKombi";
+import SportMatchups, { type MatchupGame, type MatchupTeam } from "@/components/sport/SportMatchups";
+import SportSlips from "@/components/sport/SportSlips";
 import SportShell from "@/components/sport/SportShell";
 import SportLive from "@/components/sport/SportLive";
 import { useSportSlip } from "@/components/sport/useSportSlip";
@@ -18,6 +21,7 @@ import type { LiveGame } from "@/components/courtvision/LiveCenter";
 import type { LiveEvent } from "@/app/api/sport-live/route";
 import type { NbaGame } from "@/lib/nba/types";
 import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } from "lucide-react";
+import { teamLineSpec, playerLineSpec, over, under, atLeast, equals, both as all2, negate, homeWins, awayWins, draw } from "@/lib/sport/settle";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { NhlPlayer, NhlProjection, NhlTeamGame, NhlLeader as Leader, NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
@@ -56,34 +60,34 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
     o?.puckLineHome === undefined ? undefined : side === "home" ? (o.puckLineHome === line ? o.puckHome : undefined) : (-o.puckLineHome === line ? o.puckAway : undefined);
   const groups: BoardGroup[] = [
     { title: "Sieger (inkl. Verlängerung)", options: [
-      { text: m.home.team.abbreviation || hn, rate: rateOf(H.map((g) => g.goalsFor > g.goalsAgainst)), odds: o?.home },
-      { text: m.away.team.abbreviation || an, rate: rateOf(A.map((g) => g.goalsFor > g.goalsAgainst)), odds: o?.away },
+      { text: m.home.team.abbreviation || hn, rate: rateOf(H.map((g) => g.goalsFor > g.goalsAgainst)), odds: o?.home, spec: homeWins() },
+      { text: m.away.team.abbreviation || an, rate: rateOf(A.map((g) => g.goalsFor > g.goalsAgainst)), odds: o?.away, spec: awayWins() },
     ] },
     { title: "3-Weg (reguläre Spielzeit)", columns: 3, options: [
-      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor > g.regAgainst))) },
-      { text: "X", rate: rateOf(both.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor === g.regAgainst))) },
-      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor > g.regAgainst))) },
+      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor > g.regAgainst))), spec: homeWins("R") },
+      { text: "X", rate: rateOf(both.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor === g.regAgainst))), spec: draw("R") },
+      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.regFor === null || g.regAgainst === null ? null : g.regFor > g.regAgainst))), spec: awayWins("R") },
     ] },
-    ladder("Tore Gesamt (inkl. Verlängerung)", both.map((g) => g.goalsFor + g.goalsAgainst), [3.5, 4.5, 5.5, 6.5, 7.5, 8.5], { line: o?.overUnder, over: o?.over, under: o?.under }, { maxUnder: 8.5 }),
-    ladder("Tore Gesamt (reguläre Spielzeit)", both.map(reg), [3.5, 4.5, 5.5, 6.5, 7.5]),
-    ladder(`${hn} Tore`, H.map((g) => g.goalsFor), [1.5, 2.5, 3.5, 4.5], undefined, { maxUnder: 4.5 }),
-    ladder(`${an} Tore`, A.map((g) => g.goalsFor), [1.5, 2.5, 3.5, 4.5]),
-    yesNo("Beide Teams treffen", both.map((g) => g.goalsFor >= 1 && g.goalsAgainst >= 1)),
-    yesNo("Beide Teams treffen 2+ Tore", both.map((g) => g.goalsFor >= 2 && g.goalsAgainst >= 2)),
-    yesNo("Beide Teams treffen 3+ Tore", both.map((g) => g.goalsFor >= 3 && g.goalsAgainst >= 3)),
-    ladder("1. Drittel Tore", both.map(p1), [0.5, 1.5, 2.5], undefined, { maxUnder: 2.5 }),
+    ladder("Tore Gesamt (inkl. Verlängerung)", both.map((g) => g.goalsFor + g.goalsAgainst), [3.5, 4.5, 5.5, 6.5, 7.5, 8.5], { line: o?.overUnder, over: o?.over, under: o?.under }, { maxUnder: 8.5 }, "T"),
+    ladder("Tore Gesamt (reguläre Spielzeit)", both.map(reg), [3.5, 4.5, 5.5, 6.5, 7.5], undefined, undefined, "RT"),
+    ladder(`${hn} Tore`, H.map((g) => g.goalsFor), [1.5, 2.5, 3.5, 4.5], undefined, { maxUnder: 4.5 }, "H"),
+    ladder(`${an} Tore`, A.map((g) => g.goalsFor), [1.5, 2.5, 3.5, 4.5], undefined, undefined, "A"),
+    yesNo("Beide Teams treffen", both.map((g) => g.goalsFor >= 1 && g.goalsAgainst >= 1), all2(atLeast("H", 1), atLeast("A", 1))),
+    yesNo("Beide Teams treffen 2+ Tore", both.map((g) => g.goalsFor >= 2 && g.goalsAgainst >= 2), all2(atLeast("H", 2), atLeast("A", 2))),
+    yesNo("Beide Teams treffen 3+ Tore", both.map((g) => g.goalsFor >= 3 && g.goalsAgainst >= 3), all2(atLeast("H", 3), atLeast("A", 3))),
+    ladder("1. Drittel Tore", both.map(p1), [0.5, 1.5, 2.5], undefined, { maxUnder: 2.5 }, "P1T"),
     { title: "1. Drittel Ergebnis", columns: 3, options: [
-      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For > g.p1Against))) },
-      { text: "X", rate: rateOf(both.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For === g.p1Against))) },
-      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For > g.p1Against))) },
+      { text: `1 · ${m.home.team.abbreviation}`, rate: rateOf(H.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For > g.p1Against))), spec: homeWins("P1") },
+      { text: "X", rate: rateOf(both.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For === g.p1Against))), spec: draw("P1") },
+      { text: `2 · ${m.away.team.abbreviation}`, rate: rateOf(A.map((g) => (g.p1For === null || g.p1Against === null ? null : g.p1For > g.p1Against))), spec: awayWins("P1") },
     ] },
-    ladder(`${hn} Tore 1. Drittel`, H.map((g) => g.p1For), [0.5, 1.5], undefined, { maxUnder: 0.5 }),
-    ladder(`${an} Tore 1. Drittel`, A.map((g) => g.p1For), [0.5, 1.5], undefined, { maxUnder: 0.5 }),
+    ladder(`${hn} Tore 1. Drittel`, H.map((g) => g.p1For), [0.5, 1.5], undefined, { maxUnder: 0.5 }, "P1H"),
+    ladder(`${an} Tore 1. Drittel`, A.map((g) => g.p1For), [0.5, 1.5], undefined, { maxUnder: 0.5 }, "P1A"),
     { title: "Puck Line", options: [
-      { text: `${m.home.team.abbreviation} −1,5`, rate: rateOf(H.map((g) => g.goalsFor - g.goalsAgainst >= 2)), odds: puck("home", -1.5) },
-      { text: `${m.home.team.abbreviation} +1,5`, rate: rateOf(H.map((g) => g.goalsAgainst - g.goalsFor < 2)), odds: puck("home", 1.5) },
-      { text: `${m.away.team.abbreviation} −1,5`, rate: rateOf(A.map((g) => g.goalsFor - g.goalsAgainst >= 2)), odds: puck("away", -1.5) },
-      { text: `${m.away.team.abbreviation} +1,5`, rate: rateOf(A.map((g) => g.goalsAgainst - g.goalsFor < 2)), odds: puck("away", 1.5) },
+      { text: `${m.home.team.abbreviation} −1,5`, rate: rateOf(H.map((g) => g.goalsFor - g.goalsAgainst >= 2)), odds: puck("home", -1.5), spec: over("D", 1.5) },
+      { text: `${m.home.team.abbreviation} +1,5`, rate: rateOf(H.map((g) => g.goalsAgainst - g.goalsFor < 2)), odds: puck("home", 1.5), spec: over("D", -1.5) },
+      { text: `${m.away.team.abbreviation} −1,5`, rate: rateOf(A.map((g) => g.goalsFor - g.goalsAgainst >= 2)), odds: puck("away", -1.5), spec: under("D", -1.5) },
+      { text: `${m.away.team.abbreviation} +1,5`, rate: rateOf(A.map((g) => g.goalsAgainst - g.goalsFor < 2)), odds: puck("away", 1.5), spec: under("D", 1.5) },
     ] },
   ];
   return groups.filter((g) => g.options.some((x) => x.rate));
@@ -154,7 +158,7 @@ function nhlScorers(data: NhlSnapshot): Record<string, ScorerPick[]> {
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
           detail: `${p.goals} Tore in ${p.gamesPlayed} Sp. · traf in ${hits} der letzten ${last.length}`,
-          leg: { ...metaOf(m), id: `Eishockey:${m.eventId}:scorer:${p.id}`, label: `${p.name} trifft (Torschütze)` } as SlipLeg,
+          leg: { ...metaOf(m), id: `Eishockey:${m.eventId}:scorer:${p.id}`, label: `${p.name} trifft (Torschütze)`, spec: atLeast(`P:${p.id}:goals`, 1) } as SlipLeg,
         });
       }
     }
@@ -382,7 +386,7 @@ function TeamProfile({ data, teamId, onBack }: { data: NhlSnapshot; teamId: stri
           sport: "Eishockey", eventId: next.eventId, date: next.date,
           matchLabel: `${next.away.team.name} @ ${next.home.team.name}`,
           label: `${m.key === "total" || m.key === "p1" ? "" : `${team.name} `}${m.label === "Gesamt" ? "Tore gesamt" : m.label === "1. Drittel" ? "Tore 1. Drittel" : `Tore ${m.label.toLowerCase()}`}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")}`,
-          rate,
+          rate, spec: teamLineSpec(m.key, next.home.team.id === teamId, dir, line),
         }) : undefined}
       />
       {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
@@ -523,7 +527,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
           sport: "Eishockey", eventId: proj.next.eventId, date: proj.next.date,
           matchLabel: `${proj.next.away.team.name} @ ${proj.next.home.team.name}`,
           label: `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`,
-          rate,
+          rate, spec: playerLineSpec("nhl", player.id, m.key, dir, line),
         }) : undefined}
       />
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
@@ -661,6 +665,24 @@ export default function HockeyDashboard() {
       .map((l) => ({ id: l.playerId, name: l.name, team: l.teamAbbreviation }));
   }, [data, soon]);
   const scorers = useMemo(() => (data ? nhlScorers(data) : {}), [data]);
+  const matchupGames = useMemo((): MatchupGame[] => {
+    if (!data) return [];
+    const teamOf = (f: UpcomingMatch["home"]): MatchupTeam => ({
+      id: f.team.id, name: f.team.name, abbr: f.team.abbreviation, logo: f.team.logo, record: f.record,
+      form: f.games.map((g) => ({ eventId: g.eventId, date: g.date, opponent: g.opponent, home: g.home, for: g.goalsFor, against: g.goalsAgainst })),
+    });
+    return data.games.map((m) => {
+      const p = data.projections?.find((x) => x.eventId === m.eventId);
+      return {
+        eventId: m.eventId, date: m.date, home: teamOf(m.home), away: teamOf(m.away),
+        projection: p ? { home: p.homeGoals, away: p.awayGoals, homeWin: p.homeWin, awayWin: p.awayWin } : undefined,
+        odds: m.odds ? { provider: m.odds.provider, home: m.odds.home, away: m.odds.away, line: m.odds.overUnder, over: m.odds.over, under: m.odds.under } : undefined,
+        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })),
+        meta: metaOf(m), groups: groupsFor(m),
+        extra: <ScorerPicks eventId={m.eventId} title="Torschützen-Prognose" />,
+      };
+    });
+  }, [data]);
   const slipsForOverview = slip.saved.map((x) => ({ createdAt: x.createdAt, stake: x.stake, status: x.status, picks: x.legs.map((l) => ({ odds: l.odds })) }));
 
   return (
@@ -697,22 +719,22 @@ export default function HockeyDashboard() {
               <SportSlateTools options={{ sport: "nhl", title: "NHL-SPIELTAG", heading: "NHL-Spieltag", hashtags: "#nhl #eishockey #hockey #sportwetten", filePrefix: "nhl-spieltag" }}
                 games={data.games.flatMap((m): SlateGame[] => { const p = data.projections?.find((x) => x.eventId === m.eventId); return p ? [{ id: m.eventId, date: m.date, home: { abbreviation: m.home.team.abbreviation, name: m.home.team.name }, away: { abbreviation: m.away.team.abbreviation, name: m.away.team.name }, homeWin: p.homeWin, awayWin: p.awayWin, homeScore: p.homeGoals, awayScore: p.awayGoals }] : []; })}
                 candidates={data.games.flatMap((m) => candidatesFor(m).map((c): TipCandidate => ({ leg: c.leg, p: c.p, games: c.rate.games, date: m.date })))} />
-              <GamesList data={data} />
+              <SportMatchups games={matchupGames} sport="nhl" favSport="nhl" unit="Tore" onOpenTeam={openTeam} />
             </>
           )}
           {view === "combined" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <AllScorerPicks title="Torschützen-Prognose" intro="Spieler mit mindestens 35 % Chance auf ein Tor – aus Torquote (letzte 10 + Saison) und Abwehr des Gegners." />
-              <TipsList data={data} />
-            </div>
+            <SportKombi sport="Eishockey" onSaved={() => go("slips")}
+              candidates={data.games.flatMap((m) => candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })))}
+              games={data.games.map((m) => ({ eventId: m.eventId, date: m.date, label: ((m: UpcomingMatch) => `${m.away.team.name} @ ${m.home.team.name}`)(m) }))}
+              extra={<AllScorerPicks title="Torschützen-Prognose" intro="Spieler mit mindestens 35 % Chance auf ein Tor – aus Torquote (letzte 10 + Saison) und Abwehr des Gegners." />} />
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} focus={playerFocus} />}
-          {view === "slips" && <section style={box}><SlipContent /></section>}
+          {view === "slips" && <SportSlips />}
           <div style={{ height: 80 }} />
         </>
       )}
-      {view !== "slips" && <SportSlip />}
+      {view !== "slips" && view !== "combined" && <SportSlip onOpen={() => go("combined")} />}
     </SportShell>
     </ProjectionContext.Provider>
     </ScorerContext.Provider>

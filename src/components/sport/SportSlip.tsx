@@ -132,14 +132,14 @@ export function SlipContent() {
 }
 
 /** Schwebender Schein-Knopf unten rechts mit Schein und gespeicherten Scheinen */
-export default function SportSlip() {
+export default function SportSlip({ onOpen }: { onOpen?: () => void } = {}) {
   const slip = useSportSlip();
   const [open, setOpen] = useState(false);
   const total = totalOddsOf(slip.legs);
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}
+      <button type="button" onClick={() => (onOpen ? onOpen() : setOpen(true))}
         style={{ position: "fixed", right: 14, bottom: 14, zIndex: 900, minHeight: 50, padding: "0 18px", borderRadius: 999, border: "none", background: C.gold, color: C.bg, fontWeight: 900, fontSize: 15, boxShadow: "0 6px 20px rgba(0,0,0,.5)", cursor: "pointer" }}>
         Schein ({slip.legs.length}){total ? ` · ${fmt(total)}` : ""}
       </button>

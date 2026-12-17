@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { useSportSlip, type SlipLeg } from "./useSportSlip";
+import { over, under, negate, type Spec } from "@/lib/sport/settle";
 
 /**
  * Märkte wie beim Buchmacher: Gruppen (z. B. „Tore Gesamt“) mit allen Linien,
  * statt der Quote steht die Trefferquote aus den letzten Spielen.
  */
 export type Rate = { hits: number; games: number };
-export type BoardOption = { text: string; rate: Rate | null; odds?: number };
+export type BoardOption = { text: string; rate: Rate | null; odds?: number; spec?: Spec };
 export type BoardGroup = { title: string; columns?: 2 | 3; options: BoardOption[] };
 
 export type MatchMeta = {
@@ -16,6 +17,7 @@ export type MatchMeta = {
   eventId: string;
   date: string;
   matchLabel: string;
+  league?: string;
 };
 
 const C = {
@@ -49,15 +51,17 @@ export function ladder(
   lines: number[],
   odds?: { line?: number; over?: number; under?: number },
   limits?: { maxUnder?: number; minOver?: number },
+  /** Wert für die automatische Auswertung, z. B. "T" (Gesamt) oder "H1T" */
+  metric?: string,
 ): BoardGroup {
   return {
     title,
     options: lines.flatMap((line) => [
       ...(limits?.minOver !== undefined && line < limits.minOver ? [] : [
-        { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined },
+        { text: `Über ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v > line))), odds: odds?.line === line ? odds.over : undefined, spec: metric ? over(metric, line) : undefined },
       ]),
       ...(limits?.maxUnder !== undefined && line > limits.maxUnder ? [] : [
-        { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined },
+        { text: `Unter ${lineText(line)}`, rate: rateOf(values.map((v) => (v === null ? null : v < line))), odds: odds?.line === line ? odds.under : undefined, spec: metric ? under(metric, line) : undefined },
       ]),
     ]),
   };
@@ -66,12 +70,12 @@ export function ladder(
 /** Auswahlen mit bekannter Quote unter 1,10 entfernen */
 const worthIt = (o: BoardOption) => !(o.odds && o.odds < MIN_ODDS);
 
-export function yesNo(title: string, values: (boolean | null)[]): BoardGroup {
+export function yesNo(title: string, values: (boolean | null)[], yes?: Spec): BoardGroup {
   return {
     title,
     options: [
-      { text: "Ja", rate: rateOf(values) },
-      { text: "Nein", rate: rateOf(values.map((v) => (v === null ? null : !v))) },
+      { text: "Ja", rate: rateOf(values), spec: yes },
+      { text: "Nein", rate: rateOf(values.map((v) => (v === null ? null : !v))), spec: yes ? negate(yes) : undefined },
     ],
   };
 }
@@ -88,6 +92,8 @@ export function legFor(meta: MatchMeta, group: BoardGroup, option: BoardOption):
     label: `${group.title}: ${option.text}`,
     rate: pctOf(option.rate) ?? undefined,
     odds: option.odds,
+    spec: option.spec,
+    league: meta.league,
   };
 }
 

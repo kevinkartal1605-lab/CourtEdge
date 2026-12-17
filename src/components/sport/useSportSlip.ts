@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Spec } from "@/lib/sport/settle";
 
 /** Ein Tipp im Sport-Schein (Fußball, Eishockey, NFL) */
 export type SlipLeg = {
@@ -13,6 +14,12 @@ export type SlipLeg = {
   /** Trefferquote in Prozent, falls bekannt */
   rate?: number;
   odds?: number;
+  /** Regel für die automatische Auswertung */
+  spec?: Spec;
+  /** ESPN-Liga (Fußball), z. B. ger.1 */
+  league?: string;
+  /** Eigener Tipp (selbst eingetragen) */
+  custom?: boolean;
 };
 
 export type SlipStatus = "offen" | "gewonnen" | "verloren";
@@ -24,6 +31,10 @@ export type SavedSportSlip = {
   stake: number;
   totalOdds: number | null;
   status: SlipStatus;
+  /** Ergebnis je Tipp (automatisch ausgewertet) */
+  results?: Record<string, { hit?: boolean; text?: string; score?: string; state?: string }>;
+  /** Status von Hand gesetzt (dann nicht mehr automatisch überschreiben) */
+  manual?: boolean;
 };
 
 type State = { legs: SlipLeg[]; saved: SavedSportSlip[] };
@@ -94,7 +105,12 @@ export function useSportSlip() {
       update({ legs: [], saved: [slip, ...state.saved] });
     },
     setStatus: (id: string, status: SlipStatus) =>
-      update({ ...state, saved: state.saved.map((s) => (s.id === id ? { ...s, status } : s)) }),
+      update({ ...state, saved: state.saved.map((s) => (s.id === id ? { ...s, status, manual: true } : s)) }),
+    /** Automatische Auswertung eintragen (ändert keine von Hand gesetzten Status) */
+    applyResults: (id: string, results: SavedSportSlip["results"], status: SlipStatus) =>
+      update({ ...state, saved: state.saved.map((s) => (s.id === id ? { ...s, results: { ...(s.results ?? {}), ...(results ?? {}) }, status: s.manual ? s.status : status } : s)) }),
+    add: (leg: SlipLeg) => { if (!state.legs.some((l) => l.id === leg.id)) update({ ...state, legs: [...state.legs, leg] }); },
+    addMany: (legs: SlipLeg[]) => update({ ...state, legs: [...state.legs, ...legs.filter((l) => !state.legs.some((x) => x.id === l.id))] }),
     deleteSaved: (id: string) => update({ ...state, saved: state.saved.filter((s) => s.id !== id) }),
   };
 }
