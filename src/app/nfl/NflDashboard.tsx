@@ -588,7 +588,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NflSnapshot
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={playerMetrics(player)}
         leg={next ? (m, dir, line, rate) => legFor(next, `NFL:${next.eventId}:player:${player.id}:${m.key}:${dir}:${line}`,
-          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate, playerLineSpec("nfl", player.id, m.key, dir, line), { playerId: player.id, image: player.headshot || headshot(player.id), market: player.name, pick: `${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}` })) : undefined}
+          `${player.name}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}`, rate, playerLineSpec("nfl", player.id, m.key, dir, line), { playerId: player.id, image: player.headshot || headshot(player.id), market: player.name, pick: `${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")} ${m.unit}` }) : undefined}
       />
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
         <div style={{ ...eyebrow, padding: "12px 14px 4px" }}>Spielprotokoll</div>
