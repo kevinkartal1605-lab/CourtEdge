@@ -22,6 +22,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       HAS_CF_CRON: ${{ secrets.GH_DISPATCH_TOKEN != '' }}
+      PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
     steps:
       - name: Prüfen, ob Cloudflare eingerichtet ist
         id: check

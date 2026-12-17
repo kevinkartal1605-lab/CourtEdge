@@ -3,12 +3,15 @@
  * npx tsx --tsconfig scripts/tsconfig.json scripts/build-football.ts football.json
  */
 import { writeFileSync } from "node:fs";
+import { applyPropLine, SOCCER_KEYS } from "./propline";
 import { buildFootballSnapshot } from "../src/lib/football/build";
 
 async function main() {
   const target = process.argv[2] ?? "football.json";
   const started = Date.now();
   const snapshot = await buildFootballSnapshot();
+  // Echte Quoten (PropLine/Tipico) statt ESPN, wenn ein Schlüssel da ist
+  await applyPropLine(snapshot.matches as never[], "soccer", (g: { league?: { slug: string } }) => SOCCER_KEYS[g.league?.slug ?? ""]);
   const { requests, ...data } = snapshot;
   const json = JSON.stringify(data);
   writeFileSync(target, json);

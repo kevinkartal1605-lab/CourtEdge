@@ -1,10 +1,13 @@
 /** NHL-Paket bauen: npx tsx --tsconfig scripts/tsconfig.json scripts/build-nhl.ts nhl.json */
 import { writeFileSync } from "node:fs";
+import { applyPropLine } from "./propline";
 import { buildNhlSnapshot } from "../src/lib/nhl/build";
 
 async function main() {
   const target = process.argv[2] ?? "nhl.json";
   const { requests, ...data } = await buildNhlSnapshot();
+  // Echte Quoten (PropLine/Tipico) statt ESPN, wenn ein Schlüssel da ist
+  await applyPropLine(data.games as never[], "nhl", () => "icehockey_nhl");
   const json = JSON.stringify(data);
   writeFileSync(target, json);
   const withP1 = data.games.filter((g) => g.home.rates.p1Over05.games > 0).length;
