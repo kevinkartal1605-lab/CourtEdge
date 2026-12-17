@@ -8,6 +8,7 @@ import Constants from "expo-constants";
 import * as MediaLibrary from "expo-media-library/legacy";
 import * as Clipboard from "expo-clipboard";
 import RNShare from "react-native-share";
+import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
 
 /** Base64 → Bytes (ohne Zusatzpakete) */
@@ -30,11 +31,10 @@ function base64ToBytes(b64: string): Uint8Array {
 
 type ShareJob = { count: number; text?: string; files: { name: string; data: string }[] };
 
-/** Bilder in den Foto-Speicher (Album „CourtEdge“) legen und von dort teilen.
- *  TikTok nimmt nur Bilder aus dem Foto-Speicher an – aus dem App-Zwischenspeicher bricht es ab. */
+/** Bilder teilen: eins über das Expo-Teilen (zuverlässig), mehrere über react-native-share.
+ *  Wenn Teilen nicht geht: in der Galerie speichern. Beschreibung immer in die Zwischenablage. */
 async function finishShare(job: ShareJob) {
   if (job.text) await Clipboard.setStringAsync(job.text);
-  const perm = await MediaLibrary.requestPermissionsAsync(true);
   const fileUris: string[] = [];
   for (const f of job.files) {
     const file = new File(Paths.cache, f.name.replace(/[^\w.-]/g, "_"));
@@ -43,21 +43,20 @@ async function finishShare(job: ShareJob) {
     file.write(base64ToBytes(f.data));
     fileUris.push(file.uri);
   }
-  let urls = fileUris;
-  if (perm.granted) {
-    const media: string[] = [];
-    for (const uri of fileUris) {
-      const asset = await MediaLibrary.createAssetAsync(uri);
-      media.push(`content://media/external/images/media/${asset.id}`);
-    }
-    urls = media;
-  }
   try {
-    await RNShare.open({ urls, type: "image/*", failOnCancel: false });
+    if (fileUris.length === 1) {
+      await Sharing.shareAsync(fileUris[0], { mimeType: "image/png", dialogTitle: "Teilen" });
+    } else {
+      await RNShare.open({ urls: fileUris, type: "image/png", failOnCancel: false });
+    }
+    return;
   } catch {
-    if (perm.granted) Alert.alert("Gespeichert", `${urls.length === 1 ? "Das Bild ist" : `${urls.length} Bilder sind`} in deiner Galerie.${job.text ? " Die Beschreibung ist kopiert." : ""}`);
-    else Alert.alert("Teilen hat nicht geklappt", "Erlaube CourtEdge den Zugriff auf Fotos und versuch es nochmal.");
+    // weiter: Galerie
   }
+  const perm = await MediaLibrary.requestPermissionsAsync(true);
+  if (!perm.granted) { Alert.alert("Teilen hat nicht geklappt", "Erlaube CourtEdge den Zugriff auf Fotos, dann werden die Bilder in der Galerie gespeichert."); return; }
+  for (const uri of fileUris) await MediaLibrary.createAssetAsync(uri);
+  Alert.alert("Gespeichert", `Teilen ging nicht – ${fileUris.length === 1 ? "das Bild ist" : `${fileUris.length} Bilder sind`} jetzt in deiner Galerie.`);
 }
 
 // Benachrichtigungen auch zeigen, wenn die App offen ist
