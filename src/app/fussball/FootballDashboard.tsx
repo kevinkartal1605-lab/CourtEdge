@@ -965,7 +965,7 @@ export default function FootballDashboard() {
           )}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}
-          {view === "slips" && <SportSlips />}
+          {view === "slips" && <SportSlips onRestored={() => go("combined")} />}
           <div style={{ height: 80 }} />
         </>
       )}

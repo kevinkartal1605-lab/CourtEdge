@@ -18,6 +18,7 @@ function expectedChance(pick: SettledPick): number | undefined {
 }
 
 function marketName(pick: SettledPick) {
+  if ((pick as { sport?: string; name?: string }).sport) return (pick as { name?: string }).name ?? "Sonstige";
   switch (pick.market) {
     case "PTS": return "Punkte";
     case "REB": return "Rebounds";

@@ -619,7 +619,7 @@ export type ResultPick = Pick & { result?: string; actualValue?: number };
 
 function resultIst(pick: ResultPick): string {
   if (typeof pick.actualValue !== "number") return "–";
-  if (pick.market === "DD" || pick.market === "TD") return pick.actualValue >= 1 ? "Ja" : "Nein";
+  if (pick.market === "DD" || pick.market === "TD" || pick.binary) return pick.actualValue >= 1 ? "Ja" : "Nein";
   if (pick.market === "WINNER") return pick.result === "gewonnen" ? "Sieg" : pick.result === "verloren" ? "Niederlage" : "–";
   if (pick.market === "HANDICAP") return `${pick.actualValue > 0 ? "+" : ""}${lineText(pick.actualValue)}`;
   return lineText(pick.actualValue);

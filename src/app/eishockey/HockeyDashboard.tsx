@@ -727,7 +727,7 @@ export default function HockeyDashboard() {
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} focus={playerFocus} />}
-          {view === "slips" && <SportSlips />}
+          {view === "slips" && <SportSlips onRestored={() => go("combined")} />}
           <div style={{ height: 80 }} />
         </>
       )}

@@ -16,6 +16,7 @@ const odds = (v: number) => v.toFixed(2).replace(".", ",");
 const validOdds = (o: unknown): o is number => typeof o === "number" && Number.isFinite(o) && o >= 1;
 
 function legText(pick: SavedPick): string {
+  if (pick.sport && pick.label) return `${pick.gameLabel}: ${pick.name} – ${pick.label}`;
   if (pick.market === "HANDICAP") return `${pick.name} Handicap ${pick.line > 0 ? "+" : ""}${String(pick.line).replace(".", ",")}`;
   if (pick.market === "TD") return `${pick.name} Triple-Double`;
   return describePick(pick);

@@ -16,9 +16,11 @@ type Props = {
   sync: ReturnType<typeof useSavedSlips>["sync"];
   forecasts: GameForecast[];
   onRestore: (slip: SavedSlip) => void;
+  /** Andere Sportarten: ohne Geräte-Sync (gibt es nur für NBA-Scheine) */
+  hideSync?: boolean;
 };
 
-export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, onRestore }: Props) {
+export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, onRestore, hideSync }: Props) {
   const [evaluatingSlipId, setEvaluatingSlipId] = useState<string | null>(null);
   const evaluationSlip = savedSlips.find((slip) => slip.id === evaluatingSlipId) ?? null;
   const data = { forecasts };
@@ -124,14 +126,14 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                             {isPlayerPick ? <div className={styles.slipPlayerPortrait}>
                               {portrait ? <img src={portrait} alt={pick.name} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span>{pick.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span>}
                             </div> : <div className={styles.slipPlayerPortrait}>
-                              {teamCode ? <img src={getTeamLogo(teamCode)} alt={pick.name} loading="lazy" /> : <Layers3 size={25} />}
+                              {pick.teamLogo ? <img src={pick.teamLogo} alt={pick.name} loading="lazy" /> : teamCode && !pick.sport ? <img src={getTeamLogo(teamCode)} alt={pick.name} loading="lazy" /> : <Layers3 size={25} />}
                             </div>}
                             <div className={styles.slipLegMain}>
                               <strong>{pick.name}</strong>
-                              <div className={styles.slipLegMeta}><span>{pick.type}{pick.market ? ` · ${pick.market}` : ""}</span>
+                              <div className={styles.slipLegMeta}><span>{pick.sport ?? pick.type}{pick.market ? ` · ${pick.market}` : ""}</span>
                                 {awayCode && homeCode && <span className={styles.slipMatchupLogos}><img src={getTeamLogo(awayCode)} alt={awayCode} loading="lazy" /><small>vs.</small><img src={getTeamLogo(homeCode)} alt={homeCode} loading="lazy" /></span>}
                               </div>
-                              <span className={`${styles.slipDirectionText} ${pick.direction === "UNDER" ? styles.slipUnderText : styles.slipOverText}`}>{pick.market === "WINNER" ? "Sieger" : pick.market === "HANDICAP" ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line}` : `${pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market ?? pick.type} · ${pick.direction} ${pick.line}`}</span>
+                              <span className={`${styles.slipDirectionText} ${pick.direction === "UNDER" ? styles.slipUnderText : styles.slipOverText}`}>{pick.sport ? `${pick.label ?? ""} · ${pick.gameLabel}` : pick.market === "WINNER" ? "Sieger" : pick.market === "HANDICAP" ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line}` : `${pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market ?? pick.type} · ${pick.direction} ${pick.line}`}</span>
                             </div>
                             <div style={{ display: "grid", justifyItems: "end", gap: 4 }}>
                               {typeof pick.odds === "number" && Number.isFinite(pick.odds) && <span className={styles.slipLegOdds}>Quote {pick.odds.toFixed(2)}</span>}
@@ -147,7 +149,7 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                 </div>
               )}
               {/* Geräte-Synchronisierung: braucht man nur einmal, daher eingeklappt am Ende */}
-              <details style={{ margin: "22px 0 0", padding: 16, border: "1px solid rgba(226, 175, 54,.25)", borderRadius: 14, background: "rgba(75, 25, 30,.12)" }}>
+              {!hideSync && <details style={{ margin: "22px 0 0", padding: 16, border: "1px solid rgba(226, 175, 54,.25)", borderRadius: 14, background: "rgba(75, 25, 30,.12)" }}>
                 <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer", listStyle: "none" }}>
                   <strong style={{ color: "#ecca7a" }}>Geräte-Sync ▾</strong>
                   <span style={{ color: cloudSyncEnabled ? "#75d99c" : "#a39c92", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{cloudSyncEnabled ? "CLOUD AKTIV" : "NICHT VERBUNDEN"}</span>
@@ -158,7 +160,7 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                   <button type="button" onClick={syncSlipsWithCloud} disabled={syncBusy || !syncToken.trim()} style={{ padding: "10px 16px", borderRadius: 9, border: 0, background: "#83232d", color: "white", fontWeight: 700, cursor: syncBusy ? "wait" : "pointer", opacity: syncBusy ? .7 : 1 }}>{syncBusy ? "Synchronisiere …" : "Jetzt synchronisieren"}</button>
                 </div>
                 <small style={{ display: "block", marginTop: 9, color: "#a9a59f", lineHeight: 1.45 }}>Nutze auf Handy und Tablet denselben Code. Er wird nur lokal auf diesem Gerät gespeichert. Deine bisherigen Scheine werden beim ersten Abgleich mit den Cloud-Daten zusammengeführt.</small>
-              </details>
+              </details>}
               </>
               )}
     </>

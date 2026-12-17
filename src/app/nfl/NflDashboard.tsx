@@ -810,7 +810,7 @@ export default function NflDashboard() {
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} onOpenPlayer={openPlayer} />}
           {view === "players" && <PlayersList data={data} playerId={playerId} setPlayerId={setPlayerId} onBack={backToPlayers} onOpenTeam={openTeam} />}
-          {view === "slips" && <SportSlips />}
+          {view === "slips" && <SportSlips onRestored={() => go("combined")} />}
           <div style={{ height: 80 }} />
         </>
       )}

@@ -14,7 +14,7 @@ const eur = (v: number) => v.toLocaleString("de-DE", { style: "currency", curren
 const de = (v: number, d = 2) => v.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const num = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 1 });
 
-export const isMilestone = (p: EvalPick) => p.market === "DD" || p.market === "TD";
+export const isMilestone = (p: EvalPick) => p.market === "DD" || p.market === "TD" || !!p.binary;
 export const hasLine = (p: EvalPick) => typeof p.actualValue === "number" && !isMilestone(p) && p.market !== "WINNER" && p.market !== "HANDICAP";
 const col = (r?: Result) => r === "gewonnen" ? "var(--se-hit)" : r === "verloren" ? "var(--se-miss)" : r === "push" || r === "void" ? "var(--se-warn)" : "var(--se-open)";
 export const label = (r?: Result) => r === "gewonnen" ? "Gewonnen" : r === "verloren" ? "Verloren" : r === "push" ? "Push" : r === "void" ? "VOID" : "Offen";
@@ -22,6 +22,7 @@ const lastName = (n: string) => n.split(" ").slice(-1)[0];
 const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
 
 export function title(p: EvalPick) {
+  if (p.sport && p.label) return p.binary ? `${p.name}: ${p.label}` : p.label;
   if (p.market === "WINNER") return "Sieger";
   if (p.market === "HANDICAP") return `Handicap ${p.line > 0 ? "+" : ""}${num(p.line)}`;
   if (p.market === "DD") return "Double-Double";
