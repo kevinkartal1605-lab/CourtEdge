@@ -6,6 +6,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
+          set +e
           W=https://courtedge.kevinkartal1605.workers.dev/api/sport-settle
           for s in "nhl hockey/nhl" "nfl football/nfl" "soccer soccer/eng.1" "soccer soccer/ger.1"; do
             set -- $s
