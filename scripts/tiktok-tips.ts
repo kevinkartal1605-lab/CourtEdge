@@ -28,6 +28,7 @@ async function main() {
     const nba = await get("/api/analysis-picks");
     const seen = new Set<string>();
     for (const p of (nba.picks ?? []).sort((a: any, b: any) => b.probability - a.probability)) {
+      if (typeof p.line !== "number" || !(p.line > 0)) continue; // ohne Linie kein Tipp
       const game = [p.team, p.opponent].sort().join("-");
       if (seen.has(game)) continue;
       seen.add(game);

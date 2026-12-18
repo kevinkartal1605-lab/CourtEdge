@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>CourtEdge TikTok-Video</title>
+<style>
+  @font-face { font-family: "Bebas Neue"; src: url("fonts/bebas-neue-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Oswald"; src: url("fonts/oswald-latin-500-normal.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Oswald"; src: url("fonts/oswald-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+/*
+ * Ein Bild des Videos zeichnen: window.frame(n) → JPEG als data-URL.
+ * TikTok legt rechts Knöpfe (~180 px) und unten die Beschreibung (~470 px)
+ * über das Bild – Inhalt bleibt deshalb links/oben.
+ */
+const W = 1080, H = 1920;
+const C = {
+  bg1: "#120607", bg2: "#22090c", text: "#f6f2ee", muted: "#b0a79c", accent: "#e23c3c",
+  hit: "#4fca83", line: "#f3c84b", under: "#56b9f2", ink: "#160909",
+};
+const SPORT = {
+  NBA: { color: "#e2763c", icon: "🏀" }, NFL: { color: "#3c7be2", icon: "🏈" },
+  EISHOCKEY: { color: "#56b9f2", icon: "🏒" }, FUSSBALL: { color: "#4fca83", icon: "⚽" },
+};
+const D = "'Bebas Neue', Impact, sans-serif";
+const B = "Oswald, 'DejaVu Sans', sans-serif";
+const EMOJI = "'Noto Color Emoji'";
+
+const ctx = document.getElementById("c").getContext("2d");
+let DATA;
+// Datum fürs Bild, z. B. „FREITAG · 18.12.“ (kommt aus der Intro-Szene)
+const DAY = () => DATA.scenes.find((s) => s.day)?.day ?? "";
+
+let HERO = null;
+window.setup = async (data) => {
+  DATA = data;
+  if (data.hero) HERO = await loadImage(data.hero);
+  for (const scene of data.scenes) scene.chunks = chunk(scene.words);
+  await Promise.all([document.fonts.load(`80px ${D}`), document.fonts.load(`500 40px ${B}`), document.fonts.load(`700 40px ${B}`), document.fonts.load(`40px ${EMOJI}`)]);
+};
+
+window.frame = async (n, avatarSrc) => {
+  const t = n / DATA.fps;
+  const level = DATA.env[n] ?? 0;
+  const scene = DATA.scenes.find((s) => t >= s.start && t < s.end) ?? DATA.scenes[DATA.scenes.length - 1];
+  const avatar = avatarSrc ? await loadImage(avatarSrc) : null;
+  draw(t, level, scene, avatar);
+  return ctx.canvas.toDataURL("image/jpeg", 0.9);
+};
+
+/* ---------- Helfer ---------- */
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const easeBack = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function fitFont(text, maxW, max, min, make) {
+  for (let s = max; s > min; s -= 2) { ctx.font = make(s); if (ctx.measureText(text).width <= maxW) return s; }
+  ctx.font = make(min); return min;
+}
+/** Text mit dicker Kontur (Anime-/Comic-Look). */
+function bold(text, x, y, fill, stroke = C.ink, width = 10) {
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill; ctx.fillText(text, x, y);
+}
+/** Wörter zu kurzen Untertitel-Häppchen (max. ~18 Zeichen, Bruch nach Satzzeichen). */
+function chunk(words) {
+  const out = []; let cur = [];
+  for (const w of words) {
+    cur.push(w);
+    const len = cur.map((x) => x.w).join(" ").length;
+    if (len >= 14 || /[!?.…–]$/.test(w.w)) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+const loud = (w) => /!!|[A-ZÄÖÜ]{3,}/.test(w.w);
+
+/* ---------- Hintergrund ---------- */
+
+function background(t, level, scene) {
+  const tint = SPORT[scene.sport]?.color ?? C.accent;
+  const g = ctx.createLinearGradient(0, 0, W * 0.5, H);
+  g.addColorStop(0, tint); g.addColorStop(0.32, C.bg2); g.addColorStop(1, C.bg1);
+  ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, W, H);
+
+  // wandernde Diagonalstreifen
+  ctx.save(); ctx.globalAlpha = 0.06; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
+  const off = (t * 60) % 48;
+  for (let x = -H; x < W + 48; x += 48) { ctx.beginPath(); ctx.moveTo(x + off, 0); ctx.lineTo(x + off + H, H); ctx.stroke(); }
+  ctx.restore();
+
+  // Anime-Speedlines vom Maskottchen aus, stärker bei lauter Stimme
+  const cx = 300, cy = 1320;
+  ctx.save();
+  ctx.globalAlpha = 0.10 + level * 0.30;
+  for (let i = 0; i < 64; i++) {
+    const seed = Math.sin(i * 91.7 + Math.floor(t * 12) * 13.1) * 43758.5;
+    const r = seed - Math.floor(seed);
+    const a = (i / 64) * Math.PI * 2 + r * 0.05;
+    const inner = 260 + r * 160, outer = 1700;
+    const spread = 0.012 + r * 0.012;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a - spread) * outer, cy + Math.sin(a - spread) * outer);
+    ctx.lineTo(cx + Math.cos(a + spread) * outer, cy + Math.sin(a + spread) * outer);
+    ctx.closePath();
+    ctx.fillStyle = i % 3 ? "#ffffff" : tint;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function header() {
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.font = `64px ${D}`; bold("COURTEDGE", 60, 170, C.accent, C.ink, 8);
+  ctx.textAlign = "right"; ctx.font = `500 34px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("TIPPS DES TAGES", 880, 166);
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.accent; ctx.fillRect(60, 192, 820, 5);
+}
+
+/* ---------- Szenen-Karten ---------- */
+
+const CARD = { x: 60, y: 240, w: 820, h: 740 };
+
+function card(t, scene) {
+  const k = (t - scene.start) / 0.45;
+  const s = 0.6 + 0.4 * easeBack(k);
+  const dx = (1 - easeOut(k)) * 500;
+  // Wackeln bei lauten Wörtern
+  const w = scene.words.find((x) => t >= x.t && t <= x.e);
+  const shake = w && loud(w) ? 7 : 0;
+  ctx.save();
+  ctx.translate(CARD.x + CARD.w / 2 + dx + Math.sin(t * 90) * shake, CARD.y + CARD.h / 2 + Math.cos(t * 77) * shake);
+  ctx.scale(s, s);
+  ctx.rotate((1 - easeOut(k)) * 0.08 - 0.015);
+  ctx.translate(-CARD.w / 2, -CARD.h / 2);
+
+  const color = SPORT[scene.sport]?.color ?? C.accent;
+  // Schatten-Platte + Karte (Comic-Stil mit versetzter Kante)
+  rr(18, 18, CARD.w, CARD.h, 36); ctx.fillStyle = C.ink; ctx.fill();
+  rr(0, 0, CARD.w, CARD.h, 36); ctx.fillStyle = "rgba(20,8,10,.92)"; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = color; ctx.stroke();
+
+  if (scene.id === "intro") introCard(t, scene);
+  else if (scene.id === "outro") outroCard(t, scene);
+  else tipCard(t, scene, color);
+  ctx.restore();
+
+  // weißer Blitz beim Szenenwechsel
+  const flash = 1 - (t - scene.start) / 0.18;
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+function introCard(t, scene) {
+  ctx.textAlign = "center";
+  ctx.font = `150px ${D}`; bold("TIPPS", CARD.w / 2, 210, C.text, C.ink, 14);
+  ctx.font = `150px ${D}`; bold("DES TAGES", CARD.w / 2, 350, C.accent, C.ink, 14);
+  ctx.font = `700 46px ${B}`; ctx.fillStyle = C.line;
+  ctx.fillText(DAY(), CARD.w / 2, 440);
+  const sports = DATA.scenes.filter((s) => s.sport);
+  const size = 150, gap = 30, x0 = (CARD.w - (sports.length * size + (sports.length - 1) * gap)) / 2;
+  sports.forEach((s, i) => {
+    const pop = easeBack((t - scene.start - 0.6 - i * 0.45) / 0.35);
+    if (pop <= 0) return;
+    const cx = x0 + i * (size + gap) + size / 2, cy = 570;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(pop, pop);
+    ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = SPORT[s.sport].color; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    ctx.font = `76px ${EMOJI}`; ctx.textBaseline = "middle"; ctx.fillText(SPORT[s.sport].icon, 0, 4);
+    ctx.restore(); ctx.textBaseline = "alphabetic";
+  });
+  ctx.textAlign = "left";
+}
+
+function tipCard(t, scene, color) {
+  const local = t - scene.start;
+  // Sport-Chip
+  rr(40, 40, 260, 70, 35); ctx.fillStyle = color; ctx.fill();
+  ctx.font = `44px ${EMOJI}`; ctx.textBaseline = "middle"; ctx.fillText(SPORT[scene.sport].icon, 62, 77);
+  ctx.font = `48px ${D}`; ctx.fillStyle = C.ink; ctx.fillText(scene.sport, 122, 79);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "right"; ctx.font = `500 32px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText(`${scene.match} · ${scene.time}`, CARD.w - 40, 88);
+  ctx.textAlign = "left";
+
+  // Name
+  const name = scene.title.toUpperCase();
+  fitFont(name, CARD.w - 80, 130, 70, (s) => `${s}px ${D}`);
+  bold(name, 40, 250, C.text, C.ink, 12);
+
+  // Tipp-Balken
+  const betIn = easeOut((local - 0.5) / 0.3);
+  rr(40, 290, (CARD.w - 80) * betIn, 120, 24); ctx.fillStyle = C.hit; ctx.fill();
+  if (betIn > 0.9) {
+    const bet = scene.bet.toUpperCase();
+    fitFont(bet, CARD.w - 140, 84, 44, (s) => `${s}px ${D}`);
+    ctx.fillStyle = C.ink; ctx.fillText(bet, 70, 380);
+  }
+
+  // Prozent-Ring
+  const p = scene.pct * easeOut((local - 0.9) / 1.1);
+  const rx = 170, ry = 545, r = 105;
+  ctx.lineWidth = 26; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(rx, ry, r, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.stroke();
+  const ringColor = scene.pct >= 75 ? C.hit : scene.pct >= 60 ? C.line : "#ff9a5c";
+  ctx.beginPath(); ctx.arc(rx, ry, r, -Math.PI / 2, -Math.PI / 2 + (p / 100) * Math.PI * 2); ctx.strokeStyle = ringColor; ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.textAlign = "center"; ctx.font = `84px ${D}`; ctx.fillStyle = C.text; ctx.fillText(`${Math.round(p)}%`, rx, ry + 28);
+  ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted; ctx.fillText("CHANCE LAUT MODELL", rx, ry + 165);
+  ctx.textAlign = "right"; ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("Statistik · keine Garantie · 18+", CARD.w - 40, ry + 165);
+  ctx.textAlign = "left";
+
+  // Fakten
+  (scene.facts ?? []).forEach(([label, value], i) => {
+    const show = easeOut((local - 1.4 - i * 0.3) / 0.3);
+    if (show <= 0) return;
+    const x = 340, y = 440 + i * 120;
+    ctx.globalAlpha = show;
+    rr(x + (1 - show) * 60, y, 440, 100, 20); ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fill();
+    ctx.font = `500 30px ${B}`; ctx.fillStyle = C.muted; ctx.fillText(label.toUpperCase(), x + 28 + (1 - show) * 60, y + 62);
+    ctx.textAlign = "right"; ctx.font = `64px ${D}`; ctx.fillStyle = C.text; ctx.fillText(value, x + 412 + (1 - show) * 60, y + 74);
+    ctx.textAlign = "left"; ctx.globalAlpha = 1;
+  });
+}
+
+function outroCard(t, scene) {
+  ctx.textAlign = "center";
+  ctx.font = `120px ${D}`; bold("ALLE PROGNOSEN", CARD.w / 2, 200, C.text, C.ink, 12);
+  ctx.font = `150px ${D}`; bold("COURTEDGE", CARD.w / 2, 350, C.accent, C.ink, 14);
+  const pulse = 1 + Math.sin(t * 7) * 0.04;
+  ctx.save(); ctx.translate(CARD.w / 2, 480); ctx.scale(pulse, pulse);
+  rr(-260, -60, 520, 120, 60); ctx.fillStyle = C.hit; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.font = `76px ${D}`; ctx.fillStyle = C.ink; ctx.fillText("FOLGEN ➜ MORGEN", 0, 26);
+  ctx.restore();
+  ctx.font = `500 34px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("Statistik · keine Garantie · 18+", CARD.w / 2, 640);
+  ctx.textAlign = "left";
+}
+
+/* ---------- Untertitel ---------- */
+
+function subtitles(t, scene, y = 1060) {
+  const list = scene.chunks;
+  let current = null;
+  for (const c of list) if (t >= c[0].t - 0.05) current = c;
+  if (!current || t > current[current.length - 1].e + 0.6) return;
+  const parts = current.map((w) => w.w.toUpperCase());
+  let size = 92;
+  ctx.font = `${size}px ${D}`;
+  const space = 22;
+  let width = parts.reduce((a, p) => a + ctx.measureText(p).width, 0) + space * (parts.length - 1);
+  if (width > 820) { size = Math.floor(size * 820 / width); ctx.font = `${size}px ${D}`; width = parts.reduce((a, p) => a + ctx.measureText(p).width, 0) + space * (parts.length - 1); }
+  let x = 470 - width / 2;
+  current.forEach((w, i) => {
+    const active = t >= w.t && t <= w.e + 0.08;
+    const pop = active ? 1 + 0.18 * (1 - clamp((t - w.t) / 0.15)) : 1;
+    const wWidth = ctx.measureText(parts[i]).width;
+    ctx.save(); ctx.translate(x + wWidth / 2, y); ctx.scale(pop, pop); ctx.textAlign = "center";
+    bold(parts[i], 0, 0, active ? C.line : t > w.e ? C.text : "rgba(246,242,238,.55)", C.ink, 12);
+    ctx.restore();
+    x += wWidth + space;
+  });
+}
+
+/* ---------- Maskottchen ---------- */
+
+function mascot(t, level, scene) {
+  const blink = (t % 3.4) < 0.11;
+  const hype = level > 0.62;
+  const word = scene.words.find((x) => t >= x.t && t <= x.e);
+  const shout = word && loud(word);
+  const cx = 300, cy = 1300 + Math.sin(t * 9) * 5 * level - (shout ? 10 : 0);
+  const tilt = Math.sin(t * 3.1) * 0.05 + (shout ? Math.sin(t * 40) * 0.03 : 0);
+
+  // Aura bei lauten Stellen
+  if (level > 0.35) {
+    ctx.save(); ctx.globalAlpha = clamp((level - 0.35) * 1.4) * 0.8;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + t * 1.5;
+      const len = 230 + Math.sin(t * 20 + i * 2.3) * 30 + level * 60;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a - 0.12) * 150, cy + Math.sin(a - 0.12) * 150);
+      ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+      ctx.lineTo(cx + Math.cos(a + 0.12) * 150, cy + Math.sin(a + 0.12) * 150);
+      ctx.fillStyle = i % 2 ? C.line : "#ff8a3c"; ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(tilt); ctx.scale(1.12, 1.12);
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const style = DESIGNS[DATA.mascot] ? DATA.mascot : "held";
+  DESIGNS[style](t, level, shout, blink, hype);
+  ctx.restore();
+  if (style !== "ball") spinBall(t, 560, 1370 + Math.abs(Math.sin(t * 4)) * -40);
+}
+
+const ink = (w = 8) => { ctx.lineWidth = w; ctx.strokeStyle = C.ink; ctx.stroke(); };
+
+/** Gedrehter Basketball. */
+function spinBall(t, bx, by, r = 62) {
+  ctx.save(); ctx.translate(bx, by); ctx.rotate(t * 4);
+  ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = "#e2763c"; ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-62, 0); ctx.lineTo(62, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -62); ctx.lineTo(0, 62); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-70, 0, 50, -0.9, 0.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(70, 0, 50, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+  ctx.restore();
+}
+
+/** Comic-Mund: öffnet sich mit der Lautstärke (open in px), mit Zähnen und Zunge. */
+function mouth(x, y, wide, open, shout, inside = "#5a0f14") {
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(x - wide, y);
+    ctx.quadraticCurveTo(x, y - 8 - (shout ? 8 : 0), x + wide, y);
+    ctx.quadraticCurveTo(x + wide * 0.8, y + open, x, y + 2 + open);
+    ctx.quadraticCurveTo(x - wide * 0.8, y + open, x - wide, y);
+    ctx.closePath();
+  };
+  path(); ctx.fillStyle = inside; ctx.fill();
+  ctx.save(); path(); ctx.clip();
+  if (open > 18) { ctx.beginPath(); ctx.ellipse(x, y + 4 + open, wide * 0.6, open * 0.45, 0, 0, Math.PI * 2); ctx.fillStyle = "#e2554c"; ctx.fill(); }
+  ctx.fillStyle = "#fff"; ctx.fillRect(x - wide, y - 12, wide * 2, 14);
+  ctx.restore();
+  path(); ink(6);
+}
+
+/** Schweißtropfen. */
+function sweat(x, y) {
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 22, y + 35, x, y + 48); ctx.quadraticCurveTo(x - 20, y + 35, x, y);
+  ctx.fillStyle = "#9fdcff"; ctx.fill(); ink(4);
+}
+
+const DESIGNS = {};
+
+/* ---------- Figur 1: Anime-Held ---------- */
+DESIGNS.held = (t, level, shout, blink, hype) => {
+  // Körper: Trikot
+  ctx.beginPath();
+  ctx.moveTo(-210, 330); ctx.quadraticCurveTo(-200, 170, -70, 150); ctx.lineTo(70, 150); ctx.quadraticCurveTo(200, 170, 210, 330); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-70, 150); ctx.quadraticCurveTo(0, 230, 70, 150); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+  ctx.beginPath(); ctx.moveTo(-58, 152); ctx.quadraticCurveTo(0, 210, 58, 152); ctx.fillStyle = "#f2c29b"; ctx.fill();
+  ctx.font = `110px ${D}`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("1", 0, 320);
+
+  // Hals
+  ctx.beginPath(); ctx.rect(-40, 100, 80, 60); ctx.fillStyle = "#e8b48c"; ctx.fill();
+
+  // Haare hinten (Spikes)
+  const spikes = [[-150, -40], [-205, -120], [-150, -150], [-185, -250], [-95, -205], [-80, -320], [-10, -225], [40, -335], [75, -215], [165, -285], [140, -160], [220, -170], [160, -60]];
+  ctx.beginPath(); ctx.moveTo(-140, 0);
+  spikes.forEach(([x, y], i) => ctx.lineTo(x + (i % 2 ? Math.sin(t * 6 + i) * 4 * (1 + level) : 0), y + (i % 2 ? Math.cos(t * 5 + i) * 5 * (1 + level) : 0)));
+  ctx.lineTo(150, 0); ctx.closePath();
+  const hair = ctx.createLinearGradient(0, -330, 0, 0); hair.addColorStop(0, "#ff5b3c"); hair.addColorStop(0.35, "#2a2350"); hair.addColorStop(1, "#151230");
+  ctx.fillStyle = hair; ctx.fill(); ink();
+
+  // Kopf
+  ctx.beginPath(); ctx.ellipse(0, 0, 150, 160, 0, 0, Math.PI * 2); ctx.fillStyle = "#f2c29b"; ctx.fill(); ink();
+  // Ohren
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 150, 10, 26, 40, 0, 0, Math.PI * 2); ctx.fillStyle = "#eab48a"; ctx.fill(); ink(6); }
+  ctx.beginPath(); ctx.ellipse(0, 0, 147, 157, 0, 0, Math.PI * 2); ctx.fillStyle = "#f2c29b"; ctx.fill();
+
+  // Stirnband
+  ctx.beginPath(); ctx.moveTo(-150, -70); ctx.quadraticCurveTo(0, -105, 150, -70); ctx.lineTo(148, -30); ctx.quadraticCurveTo(0, -65, -148, -30); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink(6);
+  // flatternde Bandenden
+  ctx.beginPath(); ctx.moveTo(140, -60);
+  ctx.quadraticCurveTo(210, -70 + Math.sin(t * 14) * 20, 260, -40 + Math.sin(t * 11) * 25);
+  ctx.lineTo(250, -10 + Math.sin(t * 12) * 20); ctx.quadraticCurveTo(200, -35, 145, -38); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink(6);
+
+  // Pony-Strähnen vorne
+  ctx.beginPath(); ctx.moveTo(-150, -60); ctx.lineTo(-120, -160); ctx.lineTo(-90, -85); ctx.lineTo(-50, -175); ctx.lineTo(-20, -88); ctx.lineTo(30, -180); ctx.lineTo(50, -90); ctx.lineTo(110, -165); ctx.lineTo(150, -60);
+  ctx.quadraticCurveTo(0, -120, -150, -60); ctx.fillStyle = "#211c45"; ctx.fill(); ink(6);
+
+  // Augenbrauen (bei Lautstärke steiler)
+  const brow = 0.25 + level * 0.35;
+  for (const s of [-1, 1]) {
+    ctx.save(); ctx.translate(s * 58, -12 - level * 8); ctx.rotate(-s * brow);
+    rr(-42, -9, 84, 18, 9); ctx.fillStyle = "#151230"; ctx.fill(); ctx.restore();
+  }
+
+  // Augen
+  for (const s of [-1, 1]) {
+    const ex = s * 58, ey = 34;
+    if (blink) { ctx.beginPath(); ctx.moveTo(ex - 34, ey); ctx.quadraticCurveTo(ex, ey + 14, ex + 34, ey); ink(7); continue; }
+    if (hype && shout) {
+      // „> <“-Augen beim Schreien
+      ctx.beginPath(); ctx.moveTo(ex - s * 30, ey - 22); ctx.lineTo(ex + s * 26, ey); ctx.lineTo(ex - s * 30, ey + 22); ink(9); continue;
+    }
+    ctx.beginPath(); ctx.ellipse(ex, ey, 36, 42, 0, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    const look = Math.sin(t * 0.9) * 6;
+    ctx.beginPath(); ctx.ellipse(ex + 6 + look, ey + 4, 22, 28, 0, 0, Math.PI * 2);
+    const iris = ctx.createRadialGradient(ex + 6 + look, ey + 10, 2, ex + 6 + look, ey + 4, 28); iris.addColorStop(0, "#ffd34a"); iris.addColorStop(1, "#e2763c");
+    ctx.fillStyle = iris; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ex + 6 + look, ey + 6, 11, 15, 0, 0, Math.PI * 2); ctx.fillStyle = "#160909"; ctx.fill();
+    ctx.beginPath(); ctx.arc(ex - 4 + look, ey - 8, 8, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(ex + 14 + look, ey + 14, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Wangen-Striche (Anime-Röte)
+  ctx.globalAlpha = 0.35 + level * 0.4;
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(s * (88 + i * 14), 92); ctx.lineTo(s * (80 + i * 14), 108); ctx.lineWidth = 4; ctx.strokeStyle = "#e2554c"; ctx.stroke(); }
+  ctx.globalAlpha = 1;
+
+  // Nase
+  ctx.beginPath(); ctx.moveTo(4, 70); ctx.lineTo(-8, 88); ctx.lineTo(6, 90); ink(4);
+
+  mouth(0, 112, 46 + level * 26, 6 + level * 72, shout);
+  if (hype) sweat(128, -40);
+};
+
+/** Oberkörper mit Trikot (für mehrere Figuren). */
+function jersey(color, trim = "#fff", number = "1", skin = "#f2c29b") {
+  ctx.beginPath();
+  ctx.moveTo(-210, 330); ctx.quadraticCurveTo(-200, 170, -70, 150); ctx.lineTo(70, 150); ctx.quadraticCurveTo(200, 170, 210, 330); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-70, 150); ctx.quadraticCurveTo(0, 230, 70, 150); ctx.fillStyle = trim; ctx.fill(); ink(6);
+  ctx.beginPath(); ctx.moveTo(-58, 152); ctx.quadraticCurveTo(0, 210, 58, 152); ctx.fillStyle = skin; ctx.fill();
+  ctx.font = `110px ${D}`; ctx.textAlign = "center"; ctx.fillStyle = trim; ctx.fillText(number, 0, 320); ctx.textAlign = "left";
+}
+
+/** Mandelförmiges, scharfes Anime-Auge. */
+function sharpEye(ex, ey, s, iris, blink, look) {
+  if (blink) { ctx.beginPath(); ctx.moveTo(ex - 32, ey + 4); ctx.lineTo(ex + 32, ey - 2); ink(7); return; }
+  ctx.beginPath();
+  ctx.moveTo(ex - 36 * s, ey + 6); ctx.quadraticCurveTo(ex, ey - 30, ex + 38 * s, ey - 8);
+  ctx.quadraticCurveTo(ex + 6 * s, ey + 26, ex - 36 * s, ey + 6); ctx.closePath();
+  ctx.fillStyle = "#fff"; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.beginPath(); ctx.arc(ex + 4 * s + look, ey, 19, 0, Math.PI * 2); ctx.fillStyle = iris; ctx.fill();
+  ctx.beginPath(); ctx.arc(ex + 4 * s + look, ey, 9, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill();
+  ctx.beginPath(); ctx.arc(ex - 4 * s + look, ey - 8, 6, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(ex - 40 * s, ey + 8); ctx.quadraticCurveTo(ex, ey - 32, ex + 42 * s, ey - 10); ink(9);
+}
+
+/* ---------- Figur 2: Cooler Typ (Hoodie, weiße Haare, Sonnenbrille) ---------- */
+DESIGNS.cool = (t, level, shout, blink, hype) => {
+  // Kapuze hinter dem Kopf
+  ctx.beginPath(); ctx.ellipse(0, 20, 200, 205, 0, 0, Math.PI * 2); ctx.fillStyle = "#1d1d24"; ctx.fill(); ink();
+  // Hoodie-Körper
+  ctx.beginPath(); ctx.moveTo(-230, 340); ctx.quadraticCurveTo(-220, 150, -90, 140); ctx.lineTo(90, 140); ctx.quadraticCurveTo(220, 150, 230, 340); ctx.closePath();
+  ctx.fillStyle = "#24242d"; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-40, 160); ctx.lineTo(-48, 260); ctx.moveTo(40, 160); ctx.lineTo(48, 260); ctx.lineWidth = 6; ctx.strokeStyle = "#e9edf5"; ctx.stroke();
+  ctx.fillStyle = C.accent; ctx.fillRect(-230, 280, 460, 18);
+  // Hals
+  ctx.beginPath(); ctx.rect(-36, 100, 72, 60); ctx.fillStyle = "#d39a72"; ctx.fill();
+  // Gesicht mit spitzem Kinn
+  ctx.beginPath(); ctx.moveTo(-125, -40); ctx.quadraticCurveTo(-130, 80, -40, 145); ctx.quadraticCurveTo(0, 168, 40, 145); ctx.quadraticCurveTo(130, 80, 125, -40);
+  ctx.quadraticCurveTo(0, -190, -125, -40); ctx.closePath(); ctx.fillStyle = "#e3ad85"; ctx.fill(); ink();
+  // Ohrring
+  ctx.beginPath(); ctx.arc(-128, 40, 9, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = "#f3c84b"; ctx.stroke();
+  // Augenbrauen scharf
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 20, -10 - level * 6); ctx.lineTo(s * 95, -30 - level * 2); ctx.lineWidth = 12; ctx.strokeStyle = "#cfd6e4"; ctx.stroke(); }
+  // Augen
+  const look = Math.sin(t * 0.9) * 4;
+  for (const s of [-1, 1]) sharpEye(s * 55, 22, s, hype ? "#ff4040" : "#e23c3c", blink, look);
+  // Nase
+  ctx.beginPath(); ctx.moveTo(6, 50); ctx.lineTo(-6, 82); ctx.lineTo(8, 84); ink(4);
+  // Mund: geschlossen = Grinsen
+  if (level < 0.12) { ctx.beginPath(); ctx.moveTo(-34, 112); ctx.quadraticCurveTo(10, 120, 40, 100); ink(6); }
+  else mouth(4, 110, 36 + level * 22, 6 + level * 60, shout);
+  // Haare: weiß/silber, zur Seite gestylt
+  ctx.beginPath(); ctx.moveTo(-135, 0);
+  const tips = [[-170, -40], [-150, -110], [-190, -150], [-110, -170], [-120, -235], [-40, -200], [0, -265], [40, -205], [120, -240], [100, -170], [190, -170], [140, -100], [175, -40], [130, -10]];
+  tips.forEach(([x, y], i) => ctx.lineTo(x + (i % 2 ? Math.sin(t * 6 + i) * 3 * (1 + level) : 0), y));
+  ctx.quadraticCurveTo(80, -60, 30, -50); ctx.lineTo(10, -10); ctx.lineTo(-20, -60); ctx.lineTo(-70, -20); ctx.lineTo(-80, -70); ctx.lineTo(-135, 0); ctx.closePath();
+  const hair = ctx.createLinearGradient(0, -260, 0, 0); hair.addColorStop(0, "#ffffff"); hair.addColorStop(1, "#aab4c8");
+  ctx.fillStyle = hair; ctx.fill(); ink();
+  // Sonnenbrille im Haar
+  ctx.save(); ctx.translate(0, -150); ctx.rotate(-0.08);
+  for (const s of [-1, 1]) { rr(s * 60 - 48, -22, 96, 44, 18); ctx.fillStyle = "#111"; ctx.fill(); ink(5); ctx.beginPath(); ctx.moveTo(s * 60 - 26, -10); ctx.lineTo(s * 60 - 6, -10); ctx.lineWidth = 5; ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(-12, -4); ctx.lineTo(12, -4); ink(6);
+  ctx.restore();
+  if (hype) sweat(118, -10);
+};
+
+/* ---------- Figur 3: Wolf ---------- */
+DESIGNS.wolf = (t, level, shout, blink, hype) => {
+  jersey(C.accent, "#fff", "1", "#9aa6ba");
+  const fur = "#7a879e", light = "#e6ebf3";
+  // Ohren
+  for (const s of [-1, 1]) {
+    const wig = Math.sin(t * 5 + s) * 0.05 * (1 + level * 2);
+    ctx.save(); ctx.translate(s * 95, -110); ctx.rotate(s * 0.25 + wig);
+    ctx.beginPath(); ctx.moveTo(-50, 30); ctx.lineTo(0, -120); ctx.lineTo(50, 30); ctx.closePath(); ctx.fillStyle = fur; ctx.fill(); ink();
+    ctx.beginPath(); ctx.moveTo(-26, 20); ctx.lineTo(0, -75); ctx.lineTo(26, 20); ctx.closePath(); ctx.fillStyle = "#f2a5a5"; ctx.fill();
+    ctx.restore();
+  }
+  // Kopf mit Fell-Zacken an den Wangen
+  ctx.beginPath(); ctx.moveTo(0, -150);
+  ctx.quadraticCurveTo(140, -150, 150, -20); ctx.lineTo(205, 20); ctx.lineTo(150, 50); ctx.lineTo(190, 95); ctx.lineTo(120, 105); ctx.quadraticCurveTo(60, 160, 0, 160);
+  ctx.quadraticCurveTo(-60, 160, -120, 105); ctx.lineTo(-190, 95); ctx.lineTo(-150, 50); ctx.lineTo(-205, 20); ctx.lineTo(-150, -20); ctx.quadraticCurveTo(-140, -150, 0, -150); ctx.closePath();
+  ctx.fillStyle = fur; ctx.fill(); ink();
+  // Stirn-Zeichnung
+  ctx.beginPath(); ctx.moveTo(-40, -150); ctx.lineTo(0, -40); ctx.lineTo(40, -150); ctx.closePath(); ctx.fillStyle = "#5d6880"; ctx.fill();
+  // Schnauze hell
+  ctx.beginPath(); ctx.ellipse(0, 85, 95, 72, 0, 0, Math.PI * 2); ctx.fillStyle = light; ctx.fill(); ink(6);
+  // Brauen + Augen (gelb, böse)
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(s * 18, -10 - level * 6); ctx.lineTo(s * 100, -35); ctx.lineWidth = 14; ctx.strokeStyle = "#3b4357"; ctx.stroke();
+    sharpEye(s * 62, 18, s, "#ffd34a", blink, Math.sin(t * 0.9) * 4);
+  }
+  // Nase
+  ctx.beginPath(); ctx.ellipse(0, 45, 30, 20, 0, 0, Math.PI * 2); ctx.fillStyle = "#1a1a22"; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-8, 39, 9, 5, 0, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.fill();
+  // Maul mit Reißzähnen
+  const open = 6 + level * 70, wide = 50 + level * 20;
+  mouth(0, 100, wide, open, shout);
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * wide * 0.55, 92); ctx.lineTo(s * wide * 0.45, 92 + 12 + level * 14); ctx.lineTo(s * wide * 0.35, 92); ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ink(3); }
+  if (hype) sweat(140, -60);
+};
+
+/* ---------- Figur 4: Lebender Basketball ---------- */
+DESIGNS.ball = (t, level, shout, blink, hype) => {
+  // Beine + Sneaker
+  for (const s of [-1, 1]) {
+    const hop = Math.abs(Math.sin(t * 6 + (s > 0 ? 1.5 : 0))) * 12 * (0.4 + level);
+    ctx.beginPath(); ctx.moveTo(s * 60, 150); ctx.lineTo(s * 75, 250 - hop); ctx.lineWidth = 26; ctx.strokeStyle = C.ink; ctx.stroke(); ctx.lineWidth = 14; ctx.strokeStyle = "#ffa55c"; ctx.stroke();
+    rr(s * 75 - 55, 240 - hop, 110, 50, 24); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    ctx.fillStyle = C.accent; ctx.fillRect(s * 75 - 50, 266 - hop, 100, 10);
+  }
+  // Arme gestikulieren
+  for (const s of [-1, 1]) {
+    const a = -0.2 - level * 1.0 + Math.sin(t * 7 + s * 2) * 0.3 * (0.5 + level);
+    const ex = s * (205 + Math.cos(a) * 25), ey = 40 + Math.sin(a) * 110;
+    ctx.beginPath(); ctx.moveTo(s * 160, 30); ctx.quadraticCurveTo(s * 220, 40, ex, ey); ctx.lineWidth = 26; ctx.strokeStyle = C.ink; ctx.stroke(); ctx.lineWidth = 14; ctx.strokeStyle = "#ffa55c"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ex, ey, 34, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    ctx.beginPath(); ctx.moveTo(ex - 14, ey - 4); ctx.lineTo(ex + 14, ey - 4); ink(3);
+  }
+  // Ball-Körper
+  const R = 175;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+  const g = ctx.createRadialGradient(-60, -70, 20, 0, 0, R); g.addColorStop(0, "#ffa55c"); g.addColorStop(1, "#d8622a");
+  ctx.fillStyle = g; ctx.fill(); ink(9);
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.clip();
+  ctx.lineWidth = 7; ctx.strokeStyle = C.ink;
+  ctx.beginPath(); ctx.moveTo(0, -R); ctx.lineTo(0, -95); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-R * 1.25, 0, R * 1.0, -0.75, 0.75); ctx.stroke();
+  ctx.beginPath(); ctx.arc(R * 1.25, 0, R * 1.0, Math.PI - 0.75, Math.PI + 0.75); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-R, -40); ctx.quadraticCurveTo(0, -60, R, -40); ctx.stroke();
+  ctx.restore();
+  // Stirnband
+  ctx.beginPath(); ctx.moveTo(-160, -80); ctx.quadraticCurveTo(0, -120, 160, -80); ctx.lineTo(166, -50); ctx.quadraticCurveTo(0, -90, -166, -50); ctx.closePath();
+  ctx.fillStyle = "#fff"; ctx.fill(); ink(6); ctx.fillStyle = C.accent; ctx.fillRect(-150, -84, 300, 10);
+  // Gesicht
+  for (const s of [-1, 1]) {
+    ctx.save(); ctx.translate(s * 60, -18 - level * 8); ctx.rotate(-s * (0.25 + level * 0.35)); rr(-40, -9, 80, 18, 9); ctx.fillStyle = C.ink; ctx.fill(); ctx.restore();
+    const ex = s * 60, ey = 28;
+    if (blink) { ctx.beginPath(); ctx.moveTo(ex - 30, ey); ctx.quadraticCurveTo(ex, ey + 12, ex + 30, ey); ink(7); continue; }
+    if (hype && shout) { ctx.beginPath(); ctx.moveTo(ex - s * 28, ey - 20); ctx.lineTo(ex + s * 24, ey); ctx.lineTo(ex - s * 28, ey + 20); ink(9); continue; }
+    ctx.beginPath(); ctx.ellipse(ex, ey, 32, 38, 0, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    ctx.beginPath(); ctx.arc(ex + 6 + Math.sin(t * 0.9) * 5, ey + 4, 16, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill();
+    ctx.beginPath(); ctx.arc(ex + 1 + Math.sin(t * 0.9) * 5, ey - 3, 6, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  }
+  mouth(0, 100, 52 + level * 26, 6 + level * 66, shout);
+  if (hype) sweat(130, -40);
+};
+
+/* ---------- Figur 5: Roboter ---------- */
+DESIGNS.robot = (t, level, shout, blink, hype) => {
+  const metal = ctx.createLinearGradient(-170, -160, 170, 160); metal.addColorStop(0, "#e9eef5"); metal.addColorStop(1, "#8d98aa");
+  // Körper
+  rr(-190, 150, 380, 200, 40); ctx.fillStyle = metal; ctx.fill(); ink();
+  rr(-80, 190, 160, 90, 18); ctx.fillStyle = "#14161c"; ctx.fill(); ink(5);
+  ctx.font = `64px ${D}`; ctx.textAlign = "center"; ctx.fillStyle = C.accent; ctx.fillText("CE", 0, 258); ctx.textAlign = "left";
+  rr(-30, 110, 60, 50, 8); ctx.fillStyle = "#6b7585"; ctx.fill(); ink(5);
+  // Antenne mit blinkendem Licht
+  ctx.beginPath(); ctx.moveTo(0, -150); ctx.lineTo(0, -215); ink(8);
+  ctx.beginPath(); ctx.arc(0, -225, 18, 0, Math.PI * 2); ctx.fillStyle = Math.floor(t * 4) % 2 || hype ? "#ff4040" : "#5a1a1a"; ctx.fill(); ink(5);
+  // Ohr-Bolzen
+  for (const s of [-1, 1]) { rr(s * 170 - 22, -40, 44, 90, 14); ctx.fillStyle = "#6b7585"; ctx.fill(); ink(6); }
+  // Kopf
+  rr(-170, -160, 340, 290, 60); ctx.fillStyle = metal; ctx.fill(); ink();
+  // Bildschirm
+  rr(-135, -115, 270, 205, 34); ctx.fillStyle = "#0b0f16"; ctx.fill(); ink(6);
+  const glow = hype ? "#ff5050" : "#3ee6ff";
+  ctx.save(); ctx.shadowColor = glow; ctx.shadowBlur = 24; ctx.strokeStyle = glow; ctx.fillStyle = glow; ctx.lineWidth = 12;
+  for (const s of [-1, 1]) {
+    const ex = s * 58, ey = -40;
+    ctx.beginPath();
+    if (blink) { ctx.moveTo(ex - 28, ey); ctx.lineTo(ex + 28, ey); }
+    else if (shout) { ctx.moveTo(ex - 28, ey + 14); ctx.lineTo(ex, ey - 16); ctx.lineTo(ex + 28, ey + 14); }
+    else { ctx.arc(ex, ey, 22, 0, Math.PI * 2); ctx.fill(); }
+    ctx.stroke();
+  }
+  // Mund: Equalizer-Balken
+  const bars = 9;
+  for (let i = 0; i < bars; i++) {
+    const f = Math.sin(i / (bars - 1) * Math.PI);
+    const jitter = 0.6 + 0.4 * Math.abs(Math.sin(t * 23 + i * 1.7));
+    const h = 8 + level * 70 * f * jitter;
+    ctx.fillRect(-100 + i * 25 - 7, 40 - h / 2, 14, h);
+  }
+  ctx.restore();
+};
+
+/* ---------- Figur 6: Trainer (Glatze, Sonnenbrille, Bart, Pfeife) ---------- */
+DESIGNS.coach = (t, level, shout, blink, hype) => {
+  // Polo-Shirt
+  ctx.beginPath(); ctx.moveTo(-220, 340); ctx.quadraticCurveTo(-215, 160, -80, 145); ctx.lineTo(80, 145); ctx.quadraticCurveTo(215, 160, 220, 340); ctx.closePath();
+  ctx.fillStyle = "#1f2b4a"; ctx.fill(); ink();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 175); ctx.lineTo(s * 80, 145); ctx.lineTo(s * 70, 205); ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ink(5); }
+  ctx.font = `600 34px ${B}`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("COACH", 120, 280); ctx.textAlign = "left";
+  // Pfeife an Schnur
+  ctx.beginPath(); ctx.moveTo(-70, 150); ctx.quadraticCurveTo(-40, 250, -20, 255); ctx.moveTo(70, 150); ctx.quadraticCurveTo(10, 250, -20, 255); ctx.lineWidth = 4; ctx.strokeStyle = "#f3c84b"; ctx.stroke();
+  rr(-50, 248, 60, 30, 12); ctx.fillStyle = "#c8ced8"; ctx.fill(); ink(4);
+  // Hals + Kopf (Glatze)
+  ctx.beginPath(); ctx.rect(-50, 95, 100, 60); ctx.fillStyle = "#b77a52"; ctx.fill();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 152, 20, 26, 40, 0, 0, Math.PI * 2); ctx.fillStyle = "#b77a52"; ctx.fill(); ink(6); }
+  ctx.beginPath(); ctx.ellipse(0, 0, 152, 162, 0, 0, Math.PI * 2); ctx.fillStyle = "#c98a5e"; ctx.fill(); ink();
+  ctx.beginPath(); ctx.ellipse(-55, -105, 45, 18, -0.4, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fill();
+  // Stirnfalten bei Lautstärke
+  ctx.globalAlpha = 0.4 + level * 0.6;
+  for (let i = 0; i < 2; i++) { ctx.beginPath(); ctx.moveTo(-50, -85 + i * 16); ctx.quadraticCurveTo(0, -95 + i * 16, 50, -85 + i * 16); ink(4); }
+  ctx.globalAlpha = 1;
+  // Bart (Vollbart um den Mund)
+  ctx.beginPath(); ctx.moveTo(-148, 20); ctx.quadraticCurveTo(-150, 175, 0, 185); ctx.quadraticCurveTo(150, 175, 148, 20);
+  ctx.quadraticCurveTo(120, 70, 60, 60); ctx.quadraticCurveTo(0, 50, -60, 60); ctx.quadraticCurveTo(-120, 70, -148, 20); ctx.closePath();
+  ctx.fillStyle = "#2b211c"; ctx.fill(); ink(6);
+  // Sonnenbrille (Wraparound)
+  ctx.beginPath(); ctx.moveTo(-150, -15); ctx.quadraticCurveTo(0, -40, 150, -15); ctx.lineTo(140, 30); ctx.quadraticCurveTo(70, 55, 12, 25); ctx.lineTo(-12, 25); ctx.quadraticCurveTo(-70, 55, -140, 30); ctx.closePath();
+  const lens = ctx.createLinearGradient(0, -30, 0, 50); lens.addColorStop(0, "#2a2f3a"); lens.addColorStop(1, hype ? "#e23c3c" : "#0d0f14");
+  ctx.fillStyle = lens; ctx.fill(); ink(6);
+  const glare = ((t * 0.5) % 2) * 300 - 150;
+  ctx.save(); ctx.clip(); ctx.beginPath(); ctx.moveTo(glare - 20, -40); ctx.lineTo(glare + 10, -40); ctx.lineTo(glare - 30, 60); ctx.lineTo(glare - 60, 60); ctx.closePath(); ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fill(); ctx.restore();
+  // Brauen über der Brille
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 25, -38 - level * 10); ctx.lineTo(s * 105, -50 + level * 4); ctx.lineWidth = 14; ctx.strokeStyle = "#2b211c"; ctx.stroke(); }
+  // Nase
+  ctx.beginPath(); ctx.moveTo(0, 30); ctx.quadraticCurveTo(-26, 70, 0, 74); ink(5);
+  // Mund im Bart
+  mouth(0, 108, 44 + level * 24, 6 + level * 60, shout);
+  if (hype) sweat(125, -70);
+};
+
+/* ---------- Piraten-Abenteuer-Stil (eigene Figuren) ---------- */
+
+/** Riesiges Zahn-Grinsen: geschlossen = Zahnreihe, offen = obere/untere Zähne. */
+function grin(x, y, wide, open, shout) {
+  const bottom = y + 30 + open;
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(x - wide, y - 6);
+    ctx.quadraticCurveTo(x, y + 8 - (shout ? 10 : 0), x + wide, y - 6);
+    ctx.quadraticCurveTo(x + wide * 0.75, bottom, x, bottom + 4);
+    ctx.quadraticCurveTo(x - wide * 0.75, bottom, x - wide, y - 6);
+    ctx.closePath();
+  };
+  path(); ctx.fillStyle = "#3a0a0e"; ctx.fill();
+  ctx.save(); path(); ctx.clip();
+  if (open > 14) { ctx.beginPath(); ctx.ellipse(x, bottom - 4, wide * 0.5, open * 0.45, 0, 0, Math.PI * 2); ctx.fillStyle = "#e2554c"; ctx.fill(); }
+  const closed = open < 8;
+  const upperEnd = closed ? bottom + 10 : y + 12;
+  ctx.fillStyle = "#fff"; ctx.fillRect(x - wide, y - 30, wide * 2, upperEnd - (y - 30));
+  if (!closed) { ctx.fillRect(x - wide, bottom - 14, wide * 2, 30); }
+  ctx.lineWidth = 3; ctx.strokeStyle = C.ink;
+  for (let i = -3; i <= 3; i++) {
+    const tx = x + i * wide / 4;
+    ctx.beginPath(); ctx.moveTo(tx, y - 30); ctx.lineTo(tx, upperEnd); ctx.stroke();
+    if (!closed) { ctx.beginPath(); ctx.moveTo(tx, bottom - 14); ctx.lineTo(tx, bottom + 10); ctx.stroke(); }
+  }
+  ctx.beginPath(); ctx.moveTo(x - wide, closed ? y + 12 : y + 12); ctx.lineTo(x + wide, y + 12); ctx.stroke();
+  if (!closed) { ctx.beginPath(); ctx.moveTo(x - wide, bottom - 14); ctx.lineTo(x + wide, bottom - 14); ctx.stroke(); }
+  ctx.restore();
+  path(); ink(7);
+}
+
+/** Runde Augen mit Punkt-Pupille; beim Schreien riesige Schock-Augen. */
+function dotEyes(t, level, shout, blink, y, gap, size = 1) {
+  for (const s of [-1, 1]) {
+    const ex = s * gap, ey = y;
+    if (blink) { ctx.beginPath(); ctx.moveTo(ex - 26 * size, ey); ctx.quadraticCurveTo(ex, ey - 14, ex + 26 * size, ey); ink(7); continue; }
+    const r = (shout ? 34 : 26) * size;
+    ctx.beginPath(); ctx.ellipse(ex, ey, r, r * 1.12, 0, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    const pr = shout ? 6 : 9 + level * 2;
+    ctx.beginPath(); ctx.arc(ex + Math.sin(t * 0.9) * 5 * size, ey + 2, pr * size, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill();
+  }
+}
+
+/** Dicke kantige Brauen. */
+function thickBrows(level, y, gap, color = C.ink) {
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(s * (gap - 48), y + 10 + level * 10); ctx.lineTo(s * (gap + 44), y - 14 - level * 6); ctx.lineTo(s * (gap + 40), y + 4 - level * 6); ctx.lineTo(s * (gap - 44), y + 26 + level * 10); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+  }
+}
+
+/** Schraffur-Striche (z. B. unter den Augen bei Aufregung). */
+function hatch(x, y, n, len, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.moveTo(x + i * 12, y); ctx.lineTo(x + i * 12 - 6, y + len); ink(4); }
+  ctx.restore();
+}
+
+/** Totenkopf-Emblem mit Basketball statt Schädel. */
+function ballJolly(x, y, r) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.lineWidth = r * 0.28; ctx.strokeStyle = "#fff";
+  ctx.beginPath(); ctx.moveTo(-r * 1.3, -r * 1.1); ctx.lineTo(r * 1.3, r * 1.1); ctx.moveTo(r * 1.3, -r * 1.1); ctx.lineTo(-r * 1.3, r * 1.1); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = "#e2763c"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- Figur 7: Kapitän (Dreispitz, Mantel, Koteletten) ---------- */
+DESIGNS.kapitaen = (t, level, shout, blink, hype) => {
+  // Mantel offen, darunter Hemd
+  ctx.beginPath(); ctx.moveTo(-230, 340); ctx.quadraticCurveTo(-225, 160, -80, 140); ctx.lineTo(80, 140); ctx.quadraticCurveTo(225, 160, 230, 340); ctx.closePath();
+  ctx.fillStyle = "#7a1c1c"; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-80, 140); ctx.lineTo(-30, 340); ctx.lineTo(30, 340); ctx.lineTo(80, 140); ctx.closePath(); ctx.fillStyle = "#f3ead8"; ctx.fill(); ink(6);
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 80, 140); ctx.lineTo(s * 130, 250); ctx.lineTo(s * 40, 340); ctx.lineWidth = 8; ctx.strokeStyle = "#f3c84b"; ctx.stroke(); }
+  // Hals + Kopf (eckiges Kinn)
+  ctx.beginPath(); ctx.rect(-45, 90, 90, 60); ctx.fillStyle = "#d9976a"; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-140, -60); ctx.lineTo(-145, 60); ctx.quadraticCurveTo(-120, 150, -50, 165); ctx.lineTo(50, 165); ctx.quadraticCurveTo(120, 150, 145, 60); ctx.lineTo(140, -60); ctx.closePath();
+  ctx.fillStyle = "#eaa877"; ctx.fill(); ink();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 148, 20, 22, 38, 0, 0, Math.PI * 2); ctx.fillStyle = "#d9976a"; ctx.fill(); ink(6); }
+  // Koteletten + Haare unter dem Hut
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 140, -60); ctx.lineTo(s * 150, 90); ctx.lineTo(s * 118, 70); ctx.lineTo(s * 115, -40); ctx.closePath(); ctx.fillStyle = "#3b2414"; ctx.fill(); ink(5); }
+  thickBrows(level, -10, 58, "#3b2414");
+  dotEyes(t, level, shout, blink, 30, 58);
+  hatch(-95, 66, 3, 18, 0.3 + level * 0.6); hatch(73, 66, 3, 18, 0.3 + level * 0.6);
+  ctx.beginPath(); ctx.moveTo(-6, 46); ctx.lineTo(-18, 84); ctx.lineTo(4, 86); ink(5);
+  grin(0, 96, 84 + level * 12, level * 42, shout);
+  // Dreispitz mit Emblem
+  ctx.save(); ctx.translate(0, -80); ctx.rotate(Math.sin(t * 3) * 0.03);
+  ctx.beginPath(); ctx.moveTo(-230, 10); ctx.quadraticCurveTo(-180, -40, -120, -60); ctx.quadraticCurveTo(-60, -170, 0, -175); ctx.quadraticCurveTo(60, -170, 120, -60); ctx.quadraticCurveTo(180, -40, 230, 10);
+  ctx.quadraticCurveTo(0, -40, -230, 10); ctx.closePath(); ctx.fillStyle = "#1c1c24"; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-200, 0); ctx.quadraticCurveTo(0, -48, 200, 0); ctx.lineWidth = 10; ctx.strokeStyle = "#f3c84b"; ctx.stroke();
+  ballJolly(0, -95, 30);
+  ctx.restore();
+  if (hype) sweat(128, -10);
+};
+
+/* ---------- Figur 8: Abenteurer (Bandana, offene Weste) ---------- */
+DESIGNS.abenteurer = (t, level, shout, blink, hype) => {
+  // Oberkörper: offene Weste, Bauchbinde
+  ctx.beginPath(); ctx.moveTo(-215, 340); ctx.quadraticCurveTo(-205, 165, -75, 145); ctx.lineTo(75, 145); ctx.quadraticCurveTo(205, 165, 215, 340); ctx.closePath();
+  ctx.fillStyle = "#e8a56f"; ctx.fill(); ink();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 75, 145); ctx.quadraticCurveTo(s * 200, 165, s * 215, 340); ctx.lineTo(s * 95, 340); ctx.quadraticCurveTo(s * 70, 230, s * 60, 150); ctx.closePath(); ctx.fillStyle = "#2f5fb3"; ctx.fill(); ink(6); }
+  ctx.beginPath(); ctx.moveTo(0, 200); ctx.lineTo(0, 300); ctx.moveTo(-40, 250); ctx.quadraticCurveTo(-20, 240, -2, 250); ctx.moveTo(40, 250); ctx.quadraticCurveTo(20, 240, 2, 250); ink(4);
+  ctx.fillStyle = "#f3c84b"; ctx.fillRect(-215, 312, 430, 28);
+  // Hals + rundliches Gesicht
+  ctx.beginPath(); ctx.rect(-40, 95, 80, 60); ctx.fillStyle = "#d9976a"; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 10, 145, 150, 0, 0, Math.PI * 2); ctx.fillStyle = "#f0b585"; ctx.fill(); ink();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 145, 25, 22, 36, 0, 0, Math.PI * 2); ctx.fillStyle = "#e0a274"; ctx.fill(); ink(6); }
+  ctx.beginPath(); ctx.ellipse(0, 10, 142, 147, 0, 0, Math.PI * 2); ctx.fillStyle = "#f0b585"; ctx.fill();
+  // Haare stehen unter dem Bandana raus (grün)
+  const tufts = [[-150, -20], [-175, -70], [-140, -80], [-150, -130], [-100, -110], [100, -110], [150, -130], [140, -80], [175, -70], [150, -20]];
+  ctx.beginPath(); ctx.moveTo(-130, -10); tufts.forEach(([x, y], i) => ctx.lineTo(x, y + (i % 2 ? Math.sin(t * 7 + i) * 4 : 0))); ctx.lineTo(130, -10); ctx.closePath();
+  ctx.fillStyle = "#14141c"; ctx.fill(); ink(6);
+  // Bandana mit Knoten
+  ctx.beginPath(); ctx.moveTo(-150, -40); ctx.quadraticCurveTo(-150, -175, 0, -180); ctx.quadraticCurveTo(150, -175, 150, -40); ctx.quadraticCurveTo(0, -85, -150, -40); ctx.closePath();
+  ctx.fillStyle = "#1f2b4a"; ctx.fill(); ink();
+  ctx.fillStyle = C.accent; ctx.fillRect(-150, -72, 300, 12);
+  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(-80 + i * 40, -110 + (i % 2) * 18, 7, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); }
+  ctx.save(); ctx.translate(150, -60);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(50, -10 + Math.sin(t * 12) * 12, 85, 25 + Math.sin(t * 10) * 14); ctx.lineTo(60, 40); ctx.quadraticCurveTo(30, 20, 0, 22); ctx.closePath(); ctx.fillStyle = "#1f2b4a"; ctx.fill(); ink(5);
+  ctx.restore();
+  // Gesicht
+  thickBrows(level, -14, 56);
+  dotEyes(t, level, shout, blink, 26, 56, 1.05);
+  // Pflaster auf der Wange
+  ctx.save(); ctx.translate(92, 80); ctx.rotate(-0.4); rr(-24, -10, 48, 20, 6); ctx.fillStyle = "#f6e1c8"; ctx.fill(); ink(4);
+  ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(-6, 10); ctx.moveTo(6, -10); ctx.lineTo(6, 10); ink(2); ctx.restore();
+  ctx.beginPath(); ctx.moveTo(-4, 46); ctx.quadraticCurveTo(-20, 74, 2, 76); ink(5);
+  grin(0, 92, 88 + level * 12, level * 44, shout);
+  hatch(-110, 60, 3, 16, 0.25 + level * 0.6);
+  if (hype) sweat(-130, -20);
+};
+
+/* ---------- Figur 9: Schwertkämpfer (kurze Haare, Kopftuch am Arm, Ohrringe) ---------- */
+DESIGNS.krieger = (t, level, shout, blink, hype) => {
+  // Mantel/Kimono-Kragen
+  ctx.beginPath(); ctx.moveTo(-225, 340); ctx.quadraticCurveTo(-215, 160, -80, 140); ctx.lineTo(80, 140); ctx.quadraticCurveTo(215, 160, 225, 340); ctx.closePath();
+  ctx.fillStyle = "#2a2f3a"; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-80, 140); ctx.lineTo(10, 340); ctx.moveTo(80, 140); ctx.lineTo(-10, 340); ctx.lineWidth = 16; ctx.strokeStyle = "#f3ead8"; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-80, 140); ctx.lineTo(0, 300); ctx.lineTo(80, 140); ctx.closePath(); ctx.fillStyle = "#d9976a"; ctx.fill();
+  // Schwertgriffe über der Schulter
+  for (const [dx, col] of [[150, "#e23c3c"], [185, "#f6f2ee"]]) {
+    ctx.save(); ctx.translate(dx, 140); ctx.rotate(-0.5);
+    rr(-12, -150, 24, 130, 8); ctx.fillStyle = col; ctx.fill(); ink(5);
+    for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(-12, -140 + i * 24); ctx.lineTo(12, -128 + i * 24); ink(3); }
+    rr(-26, -22, 52, 14, 6); ctx.fillStyle = "#f3c84b"; ctx.fill(); ink(4);
+    ctx.restore();
+  }
+  // Kopf kantig
+  ctx.beginPath(); ctx.rect(-45, 90, 90, 60); ctx.fillStyle = "#c98a5e"; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-135, -90); ctx.lineTo(-140, 50); ctx.quadraticCurveTo(-110, 150, -40, 168); ctx.lineTo(40, 168); ctx.quadraticCurveTo(110, 150, 140, 50); ctx.lineTo(135, -90); ctx.quadraticCurveTo(0, -150, -135, -90); ctx.closePath();
+  ctx.fillStyle = "#dfa070"; ctx.fill(); ink();
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 142, 20, 20, 36, 0, 0, Math.PI * 2); ctx.fillStyle = "#c98a5e"; ctx.fill(); ink(6); }
+  // drei Ohrringe links
+  for (let i = 0; i < 3; i++) { rr(-158, 30 + i * 18, 8, 22, 3); ctx.fillStyle = "#f3c84b"; ctx.fill(); }
+  // kurze, kantige Haare (dunkelrot)
+  ctx.beginPath(); ctx.moveTo(-140, -40); ctx.lineTo(-150, -110); ctx.lineTo(-110, -105); ctx.lineTo(-120, -160); ctx.lineTo(-60, -140); ctx.lineTo(-50, -190); ctx.lineTo(0, -150); ctx.lineTo(40, -195); ctx.lineTo(60, -145); ctx.lineTo(120, -165); ctx.lineTo(112, -110); ctx.lineTo(155, -105); ctx.lineTo(142, -40);
+  ctx.quadraticCurveTo(100, -100, 0, -95); ctx.quadraticCurveTo(-100, -100, -140, -40); ctx.closePath();
+  ctx.fillStyle = "#8a1f2b"; ctx.fill(); ink(6);
+  // Augen: ein Auge zu (Narbe-frei, einfach zugekniffen), eins offen – bei Hype beide auf
+  thickBrows(level, -18, 58, "#8a1f2b");
+  if (!hype) {
+    ctx.beginPath(); ctx.moveTo(-84, 28); ctx.lineTo(-32, 22); ink(8);
+    const ex = 58, ey = 26;
+    if (blink) { ctx.beginPath(); ctx.moveTo(ex - 26, ey); ctx.lineTo(ex + 26, ey); ink(7); }
+    else { ctx.beginPath(); ctx.ellipse(ex, ey, 26, 22, 0, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6); ctx.beginPath(); ctx.arc(ex + 2, ey + 2, 8, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill(); }
+  } else dotEyes(t, level, shout, blink, 26, 58);
+  ctx.beginPath(); ctx.moveTo(-2, 44); ctx.lineTo(-14, 84); ctx.lineTo(6, 86); ink(5);
+  if (level < 0.12) { ctx.beginPath(); ctx.moveTo(-50, 118); ctx.lineTo(10, 122); ctx.quadraticCurveTo(40, 118, 56, 104); ink(7); }
+  else grin(0, 98, 76 + level * 14, level * 42, shout);
+  if (hype) sweat(118, -40);
+};
+
+/* ---------- Sprechender Avatar (fertiges Video, z. B. aus Dreamina) ---------- */
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; });
+}
+
+/** Avatar groß im Rahmen, darüber ein Titel-Banner; Inhalt links (TikTok-Knöpfe rechts). */
+function avatarScene(t, level, scene, img) {
+  const k = easeOut((t - scene.start) / 0.4);
+  const size = 860, x = 40, y = 240 + (1 - k) * 80;
+  const color = SPORT[scene.sport]?.color ?? C.accent;
+  ctx.save();
+  ctx.globalAlpha = k;
+  // Rahmen mit Comic-Schatten, leichter Puls bei lauter Stimme
+  const pulse = 1 + level * 0.012;
+  ctx.translate(x + size / 2, y + size / 2); ctx.scale(pulse, pulse); ctx.translate(-size / 2, -size / 2);
+  rr(16, 16, size, size, 36); ctx.fillStyle = C.ink; ctx.fill();
+  ctx.save(); rr(0, 0, size, size, 36); ctx.clip();
+  const s = Math.max(size / img.width, size / img.height);
+  ctx.drawImage(img, (size - img.width * s) / 2, (size - img.height * s) / 2, img.width * s, img.height * s);
+  ctx.restore();
+  rr(0, 0, size, size, 36); ctx.lineWidth = 8; ctx.strokeStyle = color; ctx.stroke();
+  ctx.restore();
+
+  // Banner unter dem Avatar
+  const by = y + size + 30;
+  ctx.save(); ctx.globalAlpha = k;
+  ctx.translate(x + 20, by); ctx.rotate(-0.02);
+  rr(0, 0, 800, 110, 20); ctx.fillStyle = C.ink; ctx.fill();
+  rr(-8, -8, 800, 110, 20); ctx.fillStyle = scene.sport ? color : C.accent; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.textAlign = "left"; ctx.fillStyle = C.ink;
+  const title = scene.banner ?? (scene.sport ? `${SPORT[scene.sport].icon} ${scene.title.toUpperCase()}` : "COURTEDGE");
+  fitFont(title, 740, 80, 40, (s) => `${s}px ${D}`);
+  ctx.fillText(title, 24, 76);
+  ctx.restore();
+
+  const flash = 1 - (t - scene.start) / 0.18;
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+/* ---------- Alle Tipps auf einem Bild (Raster) ---------- */
+
+/** Text in Zeilen umbrechen, die in maxW passen. */
+function wrap(text, maxW) {
+  const out = []; let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width > maxW && line) { out.push(line); line = word; } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/** Spalten/Zeilen: bis 4 Tipps 2×2, bis 6 3×2, bis 8 4×2, darüber 4 Spalten. */
+function gridShape(n) {
+  const cols = n <= 4 ? 2 : n <= 6 ? 3 : 4;
+  return { cols, rows: Math.ceil(n / cols) };
+}
+
+function tipTile(tip, x, y, w, h, t, appear) {
+  const color = SPORT[tip.sport]?.color ?? C.accent;
+  const k = easeBack(appear);
+  if (k <= 0) return;
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2); ctx.scale(k, k); ctx.translate(-w / 2, -h / 2);
+  rr(10, 10, w, h, 24); ctx.fillStyle = C.ink; ctx.fill();
+  rr(0, 0, w, h, 24); ctx.fillStyle = "rgba(20,8,10,.94)"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = color; ctx.stroke();
+
+  const pad = Math.round(w * 0.07);
+  const small = w < 260;
+  // Kopf: Sport-Band
+  ctx.save(); rr(0, 0, w, small ? 58 : 66, 24); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(0, 0, w, small ? 58 : 66); ctx.restore();
+  ctx.textBaseline = "middle";
+  ctx.font = `${small ? 30 : 36}px ${EMOJI}`; ctx.fillStyle = C.ink; ctx.fillText(SPORT[tip.sport].icon, pad, small ? 31 : 35);
+  // Sport-Name so groß, dass er neben das Prozent passt
+  ctx.font = `${small ? 34 : 42}px ${D}`;
+  const pctW = ctx.measureText("100%").width + 10, iconW = small ? 42 : 52;
+  fitFont(tip.sport, w - pad * 2 - pctW - iconW, small ? 34 : 42, 20, (sz) => `${sz}px ${D}`);
+  ctx.fillText(tip.sport, pad + iconW, small ? 32 : 36);
+  ctx.textBaseline = "alphabetic";
+  let cy = (small ? 58 : 66) + (small ? 34 : 40);
+
+  // Chance rechts im Kopf
+  const p = Math.round(tip.pct * easeOut((appear - 0.6) / 1.4));
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.font = `${small ? 34 : 42}px ${D}`; ctx.fillStyle = C.ink;
+  ctx.fillText(`${p}%`, w - pad, small ? 32 : 36);
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+
+  // Spiel + Zeit
+  ctx.font = `500 ${small ? 20 : 24}px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText(fitText([tip.match, tip.time].filter(Boolean).join(" · "), w - pad * 2), pad, cy);
+  cy += small ? 40 : 52;
+
+  // Name: Vorname klein, Nachname groß
+  const team = tip.title.includes("–");
+  const parts = tip.title.split(" ");
+  const first = !team && parts.length > 1 ? parts[0].toUpperCase() : "";
+  const last = (!team && parts.length > 1 ? parts.slice(1).join(" ") : tip.title).toUpperCase();
+  if (first) { ctx.font = `500 ${small ? 22 : 26}px ${B}`; ctx.fillStyle = C.muted; ctx.fillText(fitText(first, w - pad * 2), pad, cy - (small ? 4 : 6)); cy += small ? 40 : 50; }
+  ctx.font = `${small ? 44 : 56}px ${D}`;
+  // lange Doppelnamen am Bindestrich umbrechen, notfalls Schrift verkleinern
+  // Spiele („Bayern – Bremen“): Heim- und Gastteam je eine Zeile
+  const nameLines = team ? last.split(" – ").map((x, i, a) => (i < a.length - 1 ? `${x} –` : x)) : wrap(last.replace(/-/g, "- "), w - pad * 2);
+  nameLines.slice(0, 2).forEach((line) => {
+    line = line.replace(/- /g, "-");
+    ctx.save(); fitFont(line, w - pad * 2, small ? 44 : 56, 24, (sz) => `${sz}px ${D}`);
+    ctx.fillStyle = C.text; ctx.fillText(line, pad, cy); ctx.restore();
+    cy += small ? 42 : 52;
+  });
+  cy += 4;
+
+  // Tipp-Balken
+  ctx.font = `${small ? 34 : 42}px ${D}`;
+  const betLines = wrap(tip.bet.toUpperCase(), w - pad * 2 - 20).slice(0, 3);
+  const lh = small ? 34 : 42;
+  const bh = betLines.length * lh + 22;
+  rr(pad - 6, cy - 6, w - pad * 2 + 12, bh, 14); ctx.fillStyle = C.hit; ctx.fill();
+  ctx.fillStyle = C.ink;
+  betLines.forEach((line, i) => ctx.fillText(line, pad + 6, cy + lh * (i + 1) - 4));
+  cy += bh + 14;
+
+  // Chance-Balken unten, füllt sich
+  const barY = Math.max(cy - 4, h - (small ? 30 : 34)), barW = w - pad * 2;
+  rr(pad, barY, barW, 14, 7); ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fill();
+  rr(pad, barY, Math.max(14, barW * p / 100), 14, 7); ctx.fillStyle = tip.pct >= 75 ? C.hit : tip.pct >= 60 ? C.line : "#ff9a5c"; ctx.fill();
+  ctx.restore();
+}
+
+function fitText(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let cut = text;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxW) cut = cut.slice(0, -1);
+  return `${cut}…`;
+}
+
+function gridScene(t, level, scene) {
+  const tips = DATA.tips;
+  const local = t - scene.start;
+  // Titel
+  ctx.textAlign = "left";
+  ctx.font = `96px ${D}`; bold("ALLE TIPPS", 60, 320, C.text, C.ink, 12);
+  const w1 = ctx.measureText("ALLE TIPPS ").width;
+  bold("AUF EINEN BLICK", 60 + w1, 320, C.accent, C.ink, 12);
+  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`${DAY()} · ${tips.length} TIPPS`, 62, 370);
+
+  const { cols, rows } = gridShape(tips.length);
+  const gx = 40, gy = 400, gw = 860, gh = 1310 - gy, gap = 18;
+  const w = (gw - gap * (cols - 1)) / cols, h = (gh - gap * (rows - 1)) / rows;
+  tips.forEach((tip, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    const appear = (local - 0.2 - i * 0.22) / 0.35;
+    // kurzes Aufleuchten, wenn die Sportart gerade gesagt wird
+    const said = scene.words.find((wd) => t >= wd.t && t <= wd.e + 0.2 && wd.w.toUpperCase().replace(/[^A-ZÄÖÜß]/g, "").startsWith(tip.sport.slice(0, 4)));
+    const x = gx + col * (w + gap), y = gy + row * (h + gap) - (said ? 10 : 0);
+    tipTile(tip, x, y, w, h, t, appear);
+    if (said) { ctx.save(); rr(x - 4, y - 4, w + 8, h + 8, 28); ctx.lineWidth = 6; ctx.strokeStyle = C.line; ctx.stroke(); ctx.restore(); }
+  });
+  ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted; ctx.textAlign = "right";
+  ctx.fillText("% = Chance laut Modell · Statistik · keine Garantie · 18+", 900, 1350); ctx.textAlign = "left";
+
+  const flash = 1 - local / 0.18;
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+/** Held als Standbild klein in der Ecke (wippt zur Stimme). */
+function heroBadge(t, level, img) {
+  const r = 120, cx = 160, cy = 1420 - Math.abs(Math.sin(t * 8)) * 14 * level;
+  if (level > 0.3) {
+    ctx.save(); ctx.globalAlpha = clamp((level - 0.3) * 1.5) * 0.7;
+    ctx.beginPath(); ctx.arc(cx, cy, r + 18 + level * 12, 0, Math.PI * 2); ctx.fillStyle = C.line; ctx.fill(); ctx.restore();
+  }
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+  const s = Math.max((r * 2.4) / img.width, (r * 2.4) / img.height);
+  ctx.drawImage(img, cx - (img.width * s) / 2, cy - r * 0.95, img.width * s, img.height * s);
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = 8; ctx.strokeStyle = C.accent; ctx.stroke();
+}
+
+function draw(t, level, scene, avatar) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.textBaseline = "alphabetic";
+  background(t, level, scene);
+  header();
+  if (avatar) {
+    avatarScene(t, level, scene, avatar);
+    subtitles(t, scene, 1330);
+    return;
+  }
+  if (scene.grid) {
+    gridScene(t, level, scene);
+    if (HERO) heroBadge(t, level, HERO);
+    subtitles(t, scene, 1440);
+    return;
+  }
+  if (DATA.mascot !== "none") mascot(t, level, scene);
+  card(t, scene);
+  subtitles(t, scene);
+}
+</script>
+</body>
+</html>
