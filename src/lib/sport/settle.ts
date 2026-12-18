@@ -87,3 +87,76 @@ export function playerLineSpec(sport: SettleSport, playerId: string, key: string
   const e = keys.map((k) => `P:${playerId}:${k}`).join("+");
   return dir === "OVER" ? over(e, line) : under(e, line);
 }
+
+/* ---------- Regel aus dem Tipp-Text (für ältere Tipps ohne gespeicherte Regel) ---------- */
+type LegLike = { id: string; sport: string; label: string; matchLabel: string; market?: string; pick?: string };
+
+const words = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+/** Passt ein Kürzel oder Name zu einem Teamnamen? (z. B. „NJ“ ↔ „New Jersey Devils“) */
+function matchesTeam(text: string, team: string) {
+  const t = text.trim().toLowerCase();
+  if (!t) return false;
+  if (team.toLowerCase().startsWith(t) || t.startsWith(team.toLowerCase())) return true;
+  const w = words(team);
+  const initials = w.map((x) => x[0]).join("");
+  return initials.startsWith(t.replace(/[^a-z]/g, "")) || w.some((x) => x.length > 3 && t.includes(x));
+}
+
+export function specFromLeg(leg: LegLike): Spec | undefined {
+  const cut = leg.label.lastIndexOf(": ");
+  const market = (leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label)).trim();
+  const pick = (leg.pick ?? (cut > 0 ? leg.label.slice(cut + 2) : "")).trim();
+  const soccer = leg.sport === "Fußball";
+  const [first, second] = soccer ? leg.matchLabel.split(" – ") : leg.matchLabel.split(" @ ");
+  const home = soccer ? first : second, away = soccer ? second : first;
+  if (!home || !away) return undefined;
+
+  // Spieler: Torschütze / Touchdown
+  const pid = leg.id.match(/:(?:scorer|td):(\d+)/)?.[1];
+  if (pid) return leg.sport === "NFL" ? playerLineSpec("nfl", pid, "td", "OVER", 0.5) : atLeast(`P:${pid}:goals`, 1);
+
+  const side = market.startsWith(home) ? "H" : market.startsWith(away) ? "A" : undefined;
+  const scope = /1\. (Drittel|Viertel)/.test(market) ? "P1" : /1\. Halbzeit/.test(market) ? "H1" : /2\. Halbzeit/.test(market) ? "S2" : /reguläre Spielzeit/.test(market) ? "R" : "";
+  const yes = /^ja$/i.test(pick), no = /^nein$/i.test(pick);
+  const yn = (s: Spec) => (yes ? s : no ? negate(s) : undefined);
+  const num = (s: string) => Number(s.replace(/\s/g, "").replace("−", "-").replace(",", "."));
+
+  // Über / Unter
+  const ou = pick.match(/^(Über|Unter)\s+([\d.,]+)/);
+  if (ou) {
+    const line = num(ou[2]);
+    const metric = /Ecken/.test(market) ? (side ? `C${side}` : "CT") : /Gelbe Karten/.test(market) ? "YT" : `${scope}${side ?? "T"}`;
+    return ou[1] === "Über" ? over(metric, line) : under(metric, line);
+  }
+  // Ja / Nein
+  const btts = market.match(/^Beide Teams treffen(?: (\d)\+ Tore)?/);
+  if (btts) { const n = Number(btts[1] ?? 1); return yn(both(atLeast(`${scope}H`, n), atLeast(`${scope}A`, n))); }
+  if (/zu Null$/.test(market) && side) return yn(equals(side === "H" ? "A" : "H", 0));
+  if (/^Tor in beiden Halbzeiten/.test(market)) return yn(both(atLeast("H1T", 1), atLeast("S2T", 1)));
+  if (/gewinnt beide Halbzeiten$/.test(market) && side) return yn(side === "H" ? both(over("H1D", 0), over("S2D", 0)) : both(under("H1D", 0), under("S2D", 0)));
+  if (/^Overtime/.test(market)) return yn(atLeast("OT", 1));
+  if (/^Beide Teams 20\+ Punkte/.test(market)) return yn(both(atLeast("H", 20), atLeast("A", 20)));
+  // Handicap / Puck Line: „-2,5“ oder „NJ −1,5“
+  const hc = pick.match(/^(.*?)\s*([+\-−]\s*[\d.,]+)$/);
+  if (hc && /Handicap|Puck|Spread/i.test(market)) {
+    const line = num(hc[2]);
+    const team = side ?? (matchesTeam(hc[1], home) ? "H" : matchesTeam(hc[1], away) ? "A" : undefined);
+    if (!team) return undefined;
+    return team === "H" ? over("D", -line) : under("D", line);
+  }
+  // Sieger / Ergebnis (1 X 2)
+  if (/Sieger|Ergebnis|3-Weg|1X2/i.test(market)) {
+    const sc = /reguläre|3-Weg/i.test(market) ? "R" : scope;
+    if (/^X$/i.test(pick)) return draw(sc);
+    if (/^1( ·|$)/.test(pick)) return homeWins(sc);
+    if (/^2( ·|$)/.test(pick)) return awayWins(sc);
+    if (matchesTeam(pick, home)) return homeWins(sc);
+    if (matchesTeam(pick, away)) return awayWins(sc);
+  }
+  if (/Doppelte Chance/.test(market)) {
+    if (pick === "1X") return atLeast("D", 0);
+    if (pick === "X2") return { all: [{ e: "D", op: "<=", v: 0 }] };
+    if (pick === "12") return negate(draw());
+  }
+  return undefined;
+}

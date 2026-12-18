@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { sportKeyOf, type LegResult, type SettleLeg } from "@/lib/sport/settle";
+import { sportKeyOf, specFromLeg, type LegResult, type SettleLeg } from "@/lib/sport/settle";
 import { useSportSlip, type SavedSportSlip, type SlipStatus } from "./useSportSlip";
 
 /** Status eines Scheins aus den Einzelergebnissen */
@@ -30,7 +30,7 @@ export function useSportSettle() {
           const sport = sportKeyOf(l.sport);
           const done = s.results?.[l.id]?.hit !== undefined;
           if (!sport || done || Date.parse(l.date) > now) continue;
-          legs.push({ id: l.id, sport, league: l.league, eventId: l.eventId, spec: l.spec });
+          legs.push({ id: l.id, sport, league: l.league, eventId: l.eventId, spec: l.spec ?? specFromLeg(l) });
         }
       }
       if (!legs.length) return;
