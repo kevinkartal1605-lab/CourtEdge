@@ -13,6 +13,7 @@
  * genau diese Tipps und der Sprecher liest jeden einzeln vor.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gameTitle, spokenName } from "./teams.mjs";
 mkdirSync("out", { recursive: true });
 
 const src = JSON.parse(readFileSync(process.argv[2] ?? "tips.json", "utf8"));
@@ -77,9 +78,10 @@ const SPOKEN = { NBA: "NBA", NFL: "NFL", EISHOCKEY: "Eishockey", FUSSBALL: "Fuß
 const cueOf = (text) => (text.split(/[\s–-]+/).find((w) => w.length > 1) ?? text).toUpperCase().replace(/[^A-ZÄÖÜß0-9]/g, "");
 if (KOMBI) for (const [i, k] of src.kombi.slice(0, 16).entries()) {
   const sport = ICON[k.sport] ? k.sport : "NBA";
-  const title = String(k.title ?? "").slice(0, 60), bet = String(k.bet ?? "").slice(0, 70);
+  // Spiel-Kürzel („LAL vs. MIN“) als Teamnamen zeigen und vorlesen
+  const title = gameTitle(sport, String(k.title ?? "").slice(0, 60)), bet = String(k.bet ?? "").slice(0, 70);
   tips.push({ id: `tipp${i + 1}`, sport, icon: ICON[sport], spoken: SPOKEN[sport], match: String(k.match ?? "").slice(0, 60), time: String(k.time ?? ""), title, bet,
-    pct: Math.round(Number(k.pct) || 0), facts: [], cue: cueOf(title), say: `${title}. ${bet}.`, hype: `${title}… ${bet}!` });
+    pct: Math.round(Number(k.pct) || 0), facts: [], cue: cueOf(spokenName(title)), say: `${title}. ${bet}.`, hype: `${title}… ${bet}!` });
 }
 if (!KOMBI) for (const key of Object.keys(SPORT)) {
   for (const [i, t] of (src.tips[key] ?? []).slice(0, PER_SPORT).entries()) {
@@ -100,7 +102,7 @@ if (!tips.length) throw new Error("Keine Tipps in tips.json – heute keine Spie
 const sports = [...new Set(tips.map((t) => t.spoken))];
 const list = sports.length > 1 ? `${sports.slice(0, -1).join(", ")} und ${sports.at(-1)}` : sports[0];
 // Zum Vorlesen: „UTAH vs. BOS“ → „UTAH gegen BOS“, „ANA @ MIN“ → „ANA bei MIN“
-const speak = (x) => x.replace(/\s+vs\.?\s+/gi, " gegen ").replace(/\s+@\s+/g, " bei ").replace(/\s+–\s+/g, " gegen ");
+const speak = (x) => spokenName(x).replace(/\s+vs\.?\s+/gi, " gegen ").replace(/\s+@\s+/g, " bei ").replace(/\s+–\s+/g, " gegen ");
 const read = tips.map((t, i) => `${i === tips.length - 1 && tips.length > 1 ? "Und zum Schluss: " : ""}${speak(t.title)}… ${t.bet}!`).join(" ");
 const scenes = KOMBI ? [
   { id: "intro", say: "Hier kommen meine Prognosen.", hype: "Yo, Leute! Hier kommen meine Prognosen… Statistik pur. LOS GEHT'S!!!", banner: `MEINE PROGNOSEN · ${wd} ${dm}`, card: ["MEINE", "PROGNOSEN"], day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
