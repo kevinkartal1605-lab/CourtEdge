@@ -666,7 +666,7 @@ export default function HockeyDashboard() {
   }, [data, soon]);
   const scorers = useMemo(() => (data ? nhlScorers(data) : {}), [data]);
   const teamLogos = useMemo(() => {
-    const map = new Map<string, { name: string; abbr?: string; logo?: string }>();
+    const map = new Map<string, { name: string; abbr?: string; logo?: string; sport?: string }>();
     for (const m of data?.games ?? []) for (const t of [m.home.team, m.away.team]) map.set(t.name, { sport: "Eishockey", name: t.name, abbr: t.abbreviation, logo: t.logo || `https://a.espncdn.com/i/teamlogos/nhl/500/${t.abbreviation.toLowerCase()}.png` });
     return rememberTeamLogos([...map.values()]);
   }, [data]);
