@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import CombinedPicks, { type Pick } from "@/components/courtvision/CombinedPicks";
 import { useSportSlip, type SlipLeg } from "./useSportSlip";
+import { fixedTeamLogo } from "@/lib/sport/teamLogos";
 
 /**
  * Kombis für Fußball, Eishockey und NFL – derselbe Kombi-Builder wie bei der NBA
@@ -39,7 +40,14 @@ function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
   const soccer = leg.sport === "Fußball";
   const [a, b] = soccer ? leg.matchLabel.split(" – ") : leg.matchLabel.split(" @ ");
   const home = soccer ? a : b, away = soccer ? b : a;
-  const find = (name?: string) => (name ? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase() && t.sport === leg.sport) ?? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined);
+  const find = (name?: string): TeamLogo | undefined => {
+    if (!name) return undefined;
+    const n = name.trim().toLowerCase();
+    const hit = teams.find((t) => t.name.toLowerCase() === n && t.sport === leg.sport) ?? teams.find((t) => t.name.toLowerCase() === n);
+    if (hit?.logo) return hit;
+    const fixed = fixedTeamLogo(leg.sport, name);
+    return fixed ? { name: name.trim(), ...fixed } : hit;
+  };
   const H = find(home), A = find(away);
   const text = `${leg.market ?? ""} ${leg.pick ?? ""} ${leg.label}`;
   const abbrHit = (t?: TeamLogo) => !!t?.abbr && new RegExp(`(^|[^A-Za-z])${t.abbr}([^A-Za-z]|$)`).test(leg.pick ?? leg.label.split(": ").pop() ?? "");
@@ -59,6 +67,9 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
   const cut = leg.label.lastIndexOf(": ");
   const market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
   const choice = leg.pick ?? (cut > 0 ? leg.label.slice(cut + 2) : leg.label);
+  const ou = choice.match(/^(Über|Unter)\s+([\d.,]+)/);
+  const hc = choice.match(/([+\-−]\s*[\d.,]+)$/);
+  const parsedLine = ou ? Number(ou[2].replace(",", ".")) : hc ? Number(hc[1].replace(/\s/g, "").replace("−", "-").replace(",", ".")) : undefined;
   return {
     id: leg.id,
     gameId: leg.eventId,
@@ -67,8 +78,8 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
     name: market,
     label: choice,
     value: leg.projection ?? Number.NaN,
-    line: leg.line ?? 0.5,
-    direction: leg.dir ?? "OVER",
+    line: leg.line ?? parsedLine ?? 0.5,
+    direction: leg.dir ?? (ou?.[1] === "Unter" ? "UNDER" : "OVER"),
     quality: n >= 12 ? "high" : n >= 7 ? "medium" : n >= 5 ? "low" : "unknown",
     hitRate: leg.rate !== undefined ? leg.rate / 100 : undefined,
     sampleSize: n || undefined,
@@ -78,7 +89,7 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
     ...imagesFor(leg, teams),
     sport: leg.sport,
     unitLabel: leg.unit,
-    binary: leg.binary ?? (!leg.values && leg.line === undefined),
+    binary: leg.binary ?? (!leg.values && leg.line === undefined && parsedLine === undefined),
   };
 }
 

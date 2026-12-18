@@ -22,7 +22,10 @@ function toSavedSlip(s: SavedSportSlip, teams: TeamLogo[]): SavedSlip {
     picks: s.legs.map((leg) => {
       const r = s.results?.[leg.id];
       const result: PickResult = r?.hit === true ? "gewonnen" : r?.hit === false ? "verloren" : "offen";
-      const first = r?.text ? Number(r.text.split(" / ")[0].replace(/\./g, "").replace(",", ".")) : Number.NaN;
+      let first = r?.text ? Number(r.text.split(" / ")[0].replace(/\./g, "").replace(",", ".")) : Number.NaN;
+      // Handicap: Differenz aus Sicht des getippten Teams (Gast = umgedrehtes Vorzeichen)
+      const away = leg.sport === "Fußball" ? leg.matchLabel.split(" – ")[1] : leg.matchLabel.split(" @ ")[0];
+      if (/Handicap|Puck/i.test(leg.market ?? leg.label) && away && (leg.market ?? leg.label).startsWith(away)) first = -first;
       const pick = legToPick(leg, teams);
       return {
         ...pick,
