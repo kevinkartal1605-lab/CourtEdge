@@ -559,7 +559,7 @@ export function buildAutoCandidates(
             if (typeof prop.overOdds === "number" && Number.isFinite(prop.overOdds)) {
               result.push(calculateBookmakerPlayerPick(player, forecast.gameId, gameLabel, prop.market, prop.line, "OVER", prop.overOdds));
             }
-            if (typeof prop.underOdds === "number" && Number.isFinite(prop.underOdds)) {
+            if (typeof prop.underOdds === "number" && Number.isFinite(prop.underOdds) && String(prop.market) !== "3PM") {
               result.push(calculateBookmakerPlayerPick(player, forecast.gameId, gameLabel, prop.market, prop.line, "UNDER", prop.underOdds));
             }
           });
@@ -604,6 +604,8 @@ export function buildAutoCandidates(
               typicalLine(usualLine - (market === "3PM" ? 1 : Math.max(2, usualLine * 0.3)))
             );
             if (historicalPick.direction === "KEIN TIPP") return;
+            // Keine „Unter X Dreier“-Tipps – bei Dreiern nur Über
+            if (market === "3PM" && historicalPick.direction === "UNDER") return;
             result.push({
               id: `model-${forecast.gameId}-${player.id}-${market}`,
               gameId: forecast.gameId,
