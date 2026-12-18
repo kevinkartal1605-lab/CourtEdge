@@ -99,21 +99,23 @@ if (!tips.length) throw new Error("Keine Tipps in tips.json – heute keine Spie
 
 const sports = [...new Set(tips.map((t) => t.spoken))];
 const list = sports.length > 1 ? `${sports.slice(0, -1).join(", ")} und ${sports.at(-1)}` : sports[0];
-const read = tips.map((t, i) => `${i === tips.length - 1 && tips.length > 1 ? "Und zum Schluss: " : ""}${t.title}… ${t.bet}!`).join(" ");
+// Zum Vorlesen: „UTAH vs. BOS“ → „UTAH gegen BOS“, „ANA @ MIN“ → „ANA bei MIN“
+const speak = (x) => x.replace(/\s+vs\.?\s+/gi, " gegen ").replace(/\s+@\s+/g, " bei ").replace(/\s+–\s+/g, " gegen ");
+const read = tips.map((t, i) => `${i === tips.length - 1 && tips.length > 1 ? "Und zum Schluss: " : ""}${speak(t.title)}… ${t.bet}!`).join(" ");
 const scenes = KOMBI ? [
-  { id: "intro", say: "Hier kommt meine Kombi.", hype: "Yo, Leute! Hier kommt meine Kombi… Statistik pur. LOS GEHT'S!!!", banner: `MEINE KOMBI · ${wd} ${dm}`, day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
-  { id: "tipps", grid: true, title: ["MEINE", "KOMBI"], say: "Hier sind alle Tipps.", hype: `${tips.length} Tipps! ${read} Screenshot machen!!!` },
+  { id: "intro", say: "Hier kommen meine Prognosen.", hype: "Yo, Leute! Hier kommen meine Prognosen… Statistik pur. LOS GEHT'S!!!", banner: `MEINE PROGNOSEN · ${wd} ${dm}`, card: ["MEINE", "PROGNOSEN"], day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
+  { id: "tipps", grid: true, title: ["MEINE", "PROGNOSEN"], unit: "PROGNOSEN", say: "Hier sind alle Prognosen.", hype: `${tips.length} Prognosen! ${read} Screenshot machen!!!` },
   ...tips.map(({ spoken, ...t }) => t),
-  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },
+  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE PROGNOSEN" },
 ] : [
   { id: "intro", say: "Die Tipps des Tages sind da.", hype: "Yo, Leute! Die Tipps des Tages sind da… Statistik pur. LOS GEHT'S!!!", banner: `TIPPS DES TAGES · ${wd} ${dm}`, day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
   { id: "tipps", grid: true, say: "Hier sind alle Tipps auf einen Blick.", hype: `Hier sind ALLE Tipps auf einen Blick! ${list}… Screenshot machen – und LOS GEHT'S!!!` },
   ...tips.map(({ spoken, ...t }) => t),
-  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },
+  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE PROGNOSEN" },
 ];
 // Infos für die App: Datum, Tipps und fertiger TikTok-Text zum Kopieren
-const tags = ["#prognose", "#sportstatistik", "#tippsdestages", ...sports.map((s) => `#${s.toLowerCase().replace("ß", "ss")}`), "#courtedge"];
-const caption = `🔥 Tipps des Tages · ${wd} ${dm}\n` + tips.map((t) => `${t.icon} ${t.title}: ${t.bet} (${t.pct} %)`).join("\n") +
+const tags = ["#prognose", "#sportstatistik", "#prognosendestages", ...sports.map((s) => `#${s.toLowerCase().replace("ß", "ss")}`), "#courtedge"];
+const caption = `🔥 ${KOMBI ? "Meine Prognosen" : "Prognosen des Tages"} · ${wd} ${dm}\n` + tips.map((t) => `${t.icon} ${t.title}: ${t.bet} (${t.pct} %)`).join("\n") +
   `\n\nNur Statistik, keine Garantie. 18+ · Glücksspiel kann süchtig machen.\n${tags.join(" ")}`;
 writeFileSync(process.env.INFO ?? "out/info.json", JSON.stringify({ date: src.date, label: `${wd} ${dm}`, tips: tips.map(({ id, sport, icon, title, bet, pct, match, time }) => ({ id, sport, icon, title, bet, pct, match, time })), caption }));
 writeFileSync(target, "[\n" + scenes.map((s) => " " + JSON.stringify(s)).join(",\n") + "\n]\n");

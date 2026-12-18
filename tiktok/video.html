@@ -123,7 +123,7 @@ function header() {
   ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
   ctx.font = `64px ${D}`; bold("COURTEDGE", 60, 170, C.accent, C.ink, 8);
   ctx.textAlign = "right"; ctx.font = `500 34px ${B}`; ctx.fillStyle = C.muted;
-  ctx.fillText("TIPPS DES TAGES", 880, 166);
+  ctx.fillText("PROGNOSEN DES TAGES", 880, 166);
   ctx.textAlign = "left";
   ctx.fillStyle = C.accent; ctx.fillRect(60, 192, 820, 5);
 }
@@ -163,8 +163,9 @@ function card(t, scene) {
 
 function introCard(t, scene) {
   ctx.textAlign = "center";
-  ctx.font = `150px ${D}`; bold("TIPPS", CARD.w / 2, 210, C.text, C.ink, 14);
-  ctx.font = `150px ${D}`; bold("DES TAGES", CARD.w / 2, 350, C.accent, C.ink, 14);
+  const [c1, c2] = scene.card ?? ["PROGNOSEN", "DES TAGES"];
+  ctx.font = `150px ${D}`; bold(c1, CARD.w / 2, 210, C.text, C.ink, 14);
+  ctx.font = `150px ${D}`; bold(c2, CARD.w / 2, 350, C.accent, C.ink, 14);
   ctx.font = `700 46px ${B}`; ctx.fillStyle = C.line;
   ctx.fillText(DAY(), CARD.w / 2, 440);
   const sports = DATA.scenes.filter((s) => s.sport);
@@ -921,7 +922,8 @@ function tipTile(tip, x, y, w, h, t, appear) {
   cy += small ? 40 : 52;
 
   // Name: Vorname klein, Nachname groß
-  const team = tip.title.includes("–");
+  // Spiel statt Spieler („Bayern – Bremen“, „UTAH vs. BOS“, „ANA @ MIN“): beide Teams groß
+  const team = /\s+(–|vs\.?|@)\s+/i.test(tip.title);
   const parts = tip.title.split(" ");
   const first = !team && parts.length > 1 ? parts[0].toUpperCase() : "";
   const last = (!team && parts.length > 1 ? parts.slice(1).join(" ") : tip.title).toUpperCase();
@@ -929,7 +931,8 @@ function tipTile(tip, x, y, w, h, t, appear) {
   ctx.font = `${small ? 44 : 56}px ${D}`;
   // lange Doppelnamen am Bindestrich umbrechen, notfalls Schrift verkleinern
   // Spiele („Bayern – Bremen“): Heim- und Gastteam je eine Zeile
-  const nameLines = team ? last.split(" – ").map((x, i, a) => (i < a.length - 1 ? `${x} –` : x)) : wrap(last.replace(/-/g, "- "), w - pad * 2);
+  const sides = last.split(/\s+(–|VS\.?|@)\s+/); // [Heim, Trenner, Gast]
+  const nameLines = team && sides.length === 3 ? [`${sides[0]} ${sides[1]}`, sides[2]] : wrap(last.replace(/-/g, "- "), w - pad * 2);
   nameLines.slice(0, 2).forEach((line) => {
     line = line.replace(/- /g, "-");
     ctx.save(); fitFont(line, w - pad * 2, small ? 44 : 56, 24, (sz) => `${sz}px ${D}`);
@@ -971,8 +974,8 @@ function compactTile(tip, w, h, pad, color, t, appear) {
   if (big && tip.match && tip.match !== tip.title) { ctx.fillText(fitText(tip.match, w - pad * 2), pad, cy); cy += 8; } else cy -= 18;
   const nameSize = big ? 40 : 36;
   ctx.font = `${nameSize}px ${D}`; ctx.fillStyle = C.text;
-  const team = tip.title.includes("–");
-  const names = team ? tip.title.toUpperCase().split(" – ").map((x, i, a) => (i < a.length - 1 ? `${x} –` : x)) : [tip.title.toUpperCase()];
+  const parts = tip.title.toUpperCase().split(/\s+(–|VS\.?|@)\s+/);
+  const names = parts.length === 3 ? [`${parts[0]} ${parts[1]}`, parts[2]] : [tip.title.toUpperCase()];
   for (const line of names.slice(0, 2)) {
     cy += nameSize;
     ctx.save(); fitFont(line, w - pad * 2, nameSize, 20, (sz) => `${sz}px ${D}`); ctx.fillText(fitText(line, w - pad * 2), pad, cy); ctx.restore();
@@ -1024,11 +1027,11 @@ function gridScene(t, level, scene) {
   const local = t - scene.start;
   // Titel
   ctx.textAlign = "left";
-  const [t1, t2] = scene.title ?? ["ALLE TIPPS", "AUF EINEN BLICK"];
+  const [t1, t2] = scene.title ?? ["ALLE PROGNOSEN", "AUF EINEN BLICK"];
   ctx.font = `96px ${D}`; bold(t1, 60, 320, C.text, C.ink, 12);
   const w1 = ctx.measureText(`${t1} `).width;
   bold(t2, 60 + w1, 320, C.accent, C.ink, 12);
-  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`${DAY()} · ${tips.length} TIPPS`, 62, 370);
+  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`${DAY()} · ${tips.length} PROGNOSEN`, 62, 370);
 
   const { cols, rows } = gridShape(tips.length);
   const gx = 40, gy = 400, gw = 860, gh = 1310 - gy, gap = 18;

@@ -22,12 +22,14 @@ async function toTips(rows: Row[]) {
   const { targetText } = await import("./shareTiktok");
   return rows.map(({ pick, rate }) => {
     const other = !!pick.sport;
+    // NBA-Spielwetten (Gesamtpunkte): das Spiel ist der Name, sonst weiß niemand, welches Spiel gemeint ist
+    const game = !other && (pick.type === "Gesamtpunkte" || pick.market === "TOTAL");
     return {
       sport: other ? SPORT[pick.sport as string] : "NBA",
       // NBA: Spieler/Team + „Über 22,5 Punkte“; andere Sportarten: Spiel + „Markt: Auswahl“
-      title: other ? pick.gameLabel : pick.name,
+      title: other || game ? pick.gameLabel : pick.name,
       bet: other ? `${pick.name}: ${targetText(pick)}` : targetText(pick),
-      match: other ? "" : pick.gameLabel,
+      match: other || game ? "" : pick.gameLabel,
       pct: Math.round((rate ?? pick.hitRate ?? 0) * 100),
     };
   });
