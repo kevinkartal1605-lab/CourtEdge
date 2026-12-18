@@ -9,7 +9,7 @@
  *
  * Optional: ELEVENLABS_VOICE_ID (Standard: Anime baller), ELEVENLABS_MODEL.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const KEY = process.env.ELEVENLABS_API_KEY;
 const VOICE = process.env.ELEVENLABS_VOICE_ID ?? "ldKuwMM6wX0M5QMJl9TH";
@@ -70,6 +70,19 @@ let chars = 0;
 for (const [i, scene] of scenes.entries()) {
   const text = scene.hype ?? scene.say;
   if (!text) continue;
+  // Fester Text mit fertigem Lip-Sync-Clip (tiktok/avatar/<id>.mp3 + .json): nicht neu sprechen,
+  // sonst passt der Mund im Avatar-Video nicht mehr. Kostet keine Credits.
+  const fixed = `tiktok/avatar/${scene.id}`;
+  if (existsSync(`${fixed}.mp3`) && existsSync(`${fixed}.json`)) {
+    const saved = JSON.parse(readFileSync(`${fixed}.json`, "utf8"));
+    if (saved.text === text) {
+      copyFileSync(`${fixed}.mp3`, `${OUT}/${scene.id}.mp3`);
+      timing[scene.id] = saved.words;
+      console.log(`OK ${scene.id} (feste Aufnahme)`);
+      continue;
+    }
+    console.log(`Hinweis: Text von „${scene.id}“ weicht von ${fixed}.json ab – wird neu gesprochen, der Avatar-Clip passt dann nicht mehr.`);
+  }
   const data = await speak(text, scenes[i - 1]?.hype ?? scenes[i - 1]?.say, scenes[i + 1]?.hype ?? scenes[i + 1]?.say);
   writeFileSync(`${OUT}/${scene.id}.mp3`, Buffer.from(data.audio_base64, "base64"));
   timing[scene.id] = words(data.alignment);

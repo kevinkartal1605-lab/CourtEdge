@@ -7,6 +7,7 @@
  *
  * Sprechender Avatar statt gezeichneter Figur: Video als out/avatar-<szene>.mp4 ablegen
  * (z. B. out/avatar-intro.mp4) – es wird in dieser Szene groß eingeblendet.
+ * Dauerhafte Clips liegen in tiktok/avatar/<szene>.mp4 (mit passender .mp3 und .json).
  * LONG=1: nach dem Raster zusätzlich jeden Tipp einzeln (lange Version, über 60 s).
  * Figur wählen: MASCOT=held|cool|wolf|ball|robot|coach|kapitaen|abenteurer|krieger (Standard: held).
  * Braucht ffmpeg und Playwright (Chromium). Gezeichnet wird in tiktok/video.html.
@@ -46,8 +47,8 @@ const plan = scenes.map((scene, i) => {
   const words = (timing[scene.id] ?? []).map((w) => ({ w: w.w, t: t + w.t, e: t + w.e }));
   // Sprechender Avatar (z. B. aus Dreamina): out/avatar-<id>.mp4 → Einzelbilder
   let avatar;
-  const clip = `${OUT}/avatar-${scene.id}.mp4`;
-  if (existsSync(clip)) {
+  const clip = [`${OUT}/avatar-${scene.id}.mp4`, resolve(HERE, `avatar/${scene.id}.mp4`)].find((f) => existsSync(f));
+  if (clip) {
     const dir = `${OUT}/avatar-${scene.id}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });

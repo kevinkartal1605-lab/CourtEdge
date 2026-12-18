@@ -1,0 +1,90 @@
+/**
+ * Macht aus tips.json (scripts/tiktok-tips.ts) die Szenen fürs Video: tiktok/scenes.json.
+ *
+ *   npx -y tsx@4 scripts/tiktok-tips.ts        # echte Tipps von CourtEdge → tips.json
+ *   node tiktok/make-scenes.mjs [tips.json] [tiktok/scenes.json]
+ *
+ * Intro und Outro haben festen Text (ohne Datum und Anzahl), damit derselbe
+ * Lip-Sync-Clip aus tiktok/avatar/ jeden Tag passt. Datum steht nur im Bild.
+ * Die Sprechtexte der Tipps entstehen nur aus den Zahlen in tips.json.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+
+const src = JSON.parse(readFileSync(process.argv[2] ?? "tips.json", "utf8"));
+const target = process.argv[3] ?? "tiktok/scenes.json";
+const PER_SPORT = Number(process.env.PER_SPORT ?? 2); // höchstens 8 Kacheln im Raster
+
+const SPORT = { nba: ["NBA", "🏀", "NBA"], nfl: ["NFL", "🏈", "NFL"], nhl: ["EISHOCKEY", "🏒", "Eishockey"], fussball: ["FUSSBALL", "⚽", "Fußball"] };
+const day = new Date(`${src.date}T12:00:00Z`);
+const wd = day.toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" }).replace(".", "").toUpperCase();
+const dm = day.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
+const num = (s) => Number(String(s).replace(",", "."));
+const de = (x, d = 1) => x.toFixed(d).replace(".", ",").replace(/,0$/, "");
+const nightTime = (t) => (t && Number(t.slice(0, 2)) < 6 ? `Nacht ${t}` : t);
+
+function nba(t) {
+  // „Shai Gilgeous-Alexander über 24,5 Punkte“, „Prognose 32 Punkte · Saison Ø 31,3“
+  const [, name, line] = t.title.match(/^(.*) über ([\d,]+) Punkte$/) ?? [, t.title, ""];
+  const proj = t.detail.match(/Prognose ([\d,]+)/)?.[1];
+  const avg = t.detail.match(/Ø ([\d,]+)/)?.[1];
+  const facts = [avg && ["Saison Ø", avg], proj && ["Prognose", proj]].filter(Boolean);
+  const room = proj && line ? num(proj) - num(line) : 0;
+  const hype = `NBA! ${name}… über ${line} Punkte!` +
+    (avg ? ` Im Schnitt macht er ${de(num(avg))}` + (proj ? ` – unsere Prognose: ${de(num(proj))}!` : "!") : "") +
+    (room >= 2 ? ` Das sind ${de(room)} Punkte Luft.` : "");
+  return { title: name, bet: `Über ${line} Punkte`, facts, hype, match: t.match?.replace(" vs ", " – ") };
+}
+
+function nfl(t) {
+  const name = t.title.replace(/ Touchdown$/, "");
+  const [, td, gp] = t.detail.match(/(\d+) TDs in (\d+) Spielen/) ?? [];
+  const facts = td ? [["Touchdowns", td], ["Spiele", gp]] : [];
+  const hype = `NFL! ${name}… erzielt einen Touchdown!` + (td ? ` ${td} Touchdowns in ${gp} Spielen!` : "");
+  return { title: name, bet: "Erzielt einen Touchdown", facts, hype };
+}
+
+function nhl(t) {
+  const name = t.title.replace(/ trifft$/, "");
+  const [, g, gp] = t.detail.match(/(\d+) Tore in (\d+) Spielen/) ?? [];
+  const facts = g ? [["Tore", g], ["Spiele", gp]] : [];
+  const hype = `Eishockey! ${name} trifft!` + (g ? ` ${g} Tore in ${gp} Spielen!` : "");
+  return { title: name, bet: "Trifft (Torschütze)", facts, hype };
+}
+
+function fussball(t) {
+  const [home, away] = t.detail.split(" – ");
+  const win = t.title.match(/^(.*) gewinnt$/)?.[1];
+  const bet = win ? `${win} gewinnt` : t.title;
+  const facts = [t.match && ["Liga", t.match], t.time && ["Anstoß", t.time]].filter(Boolean);
+  const hype = `Fußball! ${home} gegen ${away}… ${bet}!` + (t.match ? ` ${t.match}` + (t.time ? `, Anstoß ${t.time}.` : ".") : "");
+  return { title: `${home} – ${away}`, bet, facts, hype, match: t.match || "Fußball" };
+}
+
+const build = { nba, nfl, nhl, fussball };
+const tips = [];
+for (const key of Object.keys(SPORT)) {
+  for (const [i, t] of (src.tips[key] ?? []).slice(0, PER_SPORT).entries()) {
+    const [sport, icon, spoken] = SPORT[key];
+    const b = build[key](t);
+    const pct = Math.round(t.pct);
+    tips.push({
+      id: `${key}${i + 1}`, sport, icon, spoken,
+      match: b.match ?? t.match ?? "", time: nightTime(t.time) ?? "",
+      title: b.title, bet: b.bet, pct, facts: b.facts,
+      say: `${spoken}. ${b.title}. ${b.bet}.`,
+      hype: `${b.hype} Das Modell sagt: ${pct} Prozent.`,
+    });
+  }
+}
+if (!tips.length) throw new Error("Keine Tipps in tips.json – heute keine Spiele oder Seite nicht erreichbar.");
+
+const sports = [...new Set(tips.map((t) => t.spoken))];
+const list = sports.length > 1 ? `${sports.slice(0, -1).join(", ")} und ${sports.at(-1)}` : sports[0];
+const scenes = [
+  { id: "intro", say: "Die Tipps des Tages sind da.", hype: "Yo, Leute! Die Tipps des Tages sind da… Statistik pur. LOS GEHT'S!!!", banner: `TIPPS DES TAGES · ${wd} ${dm}` },
+  { id: "tipps", grid: true, say: "Hier sind alle Tipps auf einen Blick.", hype: `Hier sind ALLE Tipps auf einen Blick! ${list}… Screenshot machen – und LOS GEHT'S!!!` },
+  ...tips.map(({ spoken, ...t }) => t),
+  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },
+];
+writeFileSync(target, "[\n" + scenes.map((s) => " " + JSON.stringify(s)).join(",\n") + "\n]\n");
+console.log(`${target}: ${tips.length} Tipps (${list}) für ${wd} ${dm}`);
