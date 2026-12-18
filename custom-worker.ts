@@ -15,6 +15,7 @@ function jobsFor(hour: number): string[] {
   if (hour % 4 === 1) jobs.push("nhl-snapshot.yml"); // Eishockey: alle 4 Std.
   if (hour % 6 === 3) jobs.push("nfl-snapshot.yml"); // NFL: alle 6 Std.
   if (hour % 8 === 5) jobs.push("football-snapshot.yml"); // Fußball: alle 8 Std. (dauert am längsten)
+  if (hour === 10) jobs.push("tiktok-video.yml"); // TikTok-Video: täglich gegen 11/12 Uhr deutscher Zeit
   return jobs;
 }
 

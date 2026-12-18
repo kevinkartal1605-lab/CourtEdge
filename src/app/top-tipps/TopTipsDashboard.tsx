@@ -125,6 +125,7 @@ export default function TopTipsDashboard() {
             <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>ALLE SPORTARTEN</div>
             <h1 style={{ margin: "4px 0", fontSize: 44, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Top-Tipps</h1>
             <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 24 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
+            <a href="/tiktok" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 10, minHeight: 44, padding: "0 16px", borderRadius: 12, background: C.gold, color: C.bg, fontWeight: 800, textDecoration: "none" }}>🎬 TikTok-Video des Tages</a>
           </section>
         )}
 

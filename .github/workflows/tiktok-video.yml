@@ -1,0 +1,79 @@
+name: TikTok-Video
+
+# Baut das tägliche TikTok-Video (echte Tipps → Stimme → Video) und legt es im
+# Cloudflare-KV-Speicher ab. Die App zeigt es unter /tiktok zum Teilen und Herunterladen.
+# Angestoßen vom Cloudflare-Zeitplan (custom-worker.ts), vom Knopf „Neu erstellen“ in der App
+# oder von Hand (Actions → TikTok-Video → Run workflow).
+# Braucht zusätzlich das Repository-Secret ELEVENLABS_API_KEY (Stimme „Anime baller“).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: tiktok-video
+  cancel-in-progress: false
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+    steps:
+      - name: Schlüssel prüfen
+        run: |
+          if [ -z "$ELEVENLABS_API_KEY" ]; then echo "::error::Secret ELEVENLABS_API_KEY fehlt (Settings → Secrets and variables → Actions)."; exit 1; fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::error::Cloudflare-Secrets fehlen."; exit 1; fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Werkzeuge installieren (ffmpeg, Emoji-Schrift, Chromium)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji
+          npm install --prefix tiktok --no-save --no-audit --no-fund playwright@1
+          npx --prefix tiktok playwright install --with-deps chromium
+
+      - name: Echte Tipps holen
+        run: npx -y tsx@4 scripts/tiktok-tips.ts
+
+      - name: Szenen bauen
+        run: node tiktok/make-scenes.mjs tips.json tiktok/scenes.json
+
+      - name: Stimme (ElevenLabs)
+        run: node tiktok/voice-elevenlabs.mjs
+
+      - name: Video rendern
+        run: |
+          MASCOT=none CRF=24 node tiktok/render.mjs tiktok/scenes.json out/tiktok.mp4
+          SIZE=$(stat -c %s out/tiktok.mp4)
+          echo "Größe: $SIZE Bytes"
+          # KV nimmt höchstens 25 MB pro Eintrag
+          if [ "$SIZE" -gt 24000000 ]; then
+            ffmpeg -y -v error -i out/tiktok.mp4 -c:v libx264 -crf 29 -preset medium -c:a copy -movflags +faststart out/small.mp4
+            mv out/small.mp4 out/tiktok.mp4
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiktok-video
+          path: |
+            out/tiktok.mp4
+            out/info.json
+          retention-days: 7
+
+      - name: In Cloudflare-KV hochladen
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          BASE="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values"
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @out/tiktok.mp4 "$BASE/tiktok-video" | jq -e '.success'
+          jq --arg at "$(date -u +%FT%TZ)" --argjson size "$(stat -c %s out/tiktok.mp4)" '. + {createdAt: $at, size: $size}' out/info.json > out/info-full.json
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @out/info-full.json "$BASE/tiktok-video-info" | jq -e '.success'

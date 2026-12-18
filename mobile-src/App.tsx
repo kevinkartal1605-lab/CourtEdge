@@ -43,11 +43,13 @@ async function finishShare(job: ShareJob) {
     file.write(base64ToBytes(f.data));
     fileUris.push(file.uri);
   }
+  // Videos (TikTok-Video des Tages) als Video teilen, sonst als Bild
+  const mimeType = job.files[0]?.name.endsWith(".mp4") ? "video/mp4" : "image/png";
   try {
     if (fileUris.length === 1) {
-      await Sharing.shareAsync(fileUris[0], { mimeType: "image/png", dialogTitle: "Teilen" });
+      await Sharing.shareAsync(fileUris[0], { mimeType, dialogTitle: "Teilen" });
     } else {
-      await RNShare.open({ urls: fileUris, type: "image/png", failOnCancel: false });
+      await RNShare.open({ urls: fileUris, type: mimeType, failOnCancel: false });
     }
     return;
   } catch {

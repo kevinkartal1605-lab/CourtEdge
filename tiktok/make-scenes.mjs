@@ -8,7 +8,8 @@
  * Lip-Sync-Clip aus tiktok/avatar/ jeden Tag passt. Datum steht nur im Bild.
  * Die Sprechtexte der Tipps entstehen nur aus den Zahlen in tips.json.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+mkdirSync("out", { recursive: true });
 
 const src = JSON.parse(readFileSync(process.argv[2] ?? "tips.json", "utf8"));
 const target = process.argv[3] ?? "tiktok/scenes.json";
@@ -88,5 +89,10 @@ const scenes = [
   ...tips.map(({ spoken, ...t }) => t),
   { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },
 ];
+// Infos für die App: Datum, Tipps und fertiger TikTok-Text zum Kopieren
+const tags = ["#prognose", "#sportstatistik", "#tippsdestages", ...sports.map((s) => `#${s.toLowerCase().replace("ß", "ss")}`), "#courtedge"];
+const caption = `🔥 Tipps des Tages · ${wd} ${dm}\n` + tips.map((t) => `${t.icon} ${t.title}: ${t.bet} (${t.pct} %)`).join("\n") +
+  `\n\nNur Statistik, keine Garantie. 18+ · Glücksspiel kann süchtig machen.\n${tags.join(" ")}`;
+writeFileSync(process.env.INFO ?? "out/info.json", JSON.stringify({ date: src.date, label: `${wd} ${dm}`, tips: tips.map(({ id, sport, icon, title, bet, pct, match, time }) => ({ id, sport, icon, title, bet, pct, match, time })), caption }));
 writeFileSync(target, "[\n" + scenes.map((s) => " " + JSON.stringify(s)).join(",\n") + "\n]\n");
 console.log(`${target}: ${tips.length} Tipps (${list}) für ${wd} ${dm}`);

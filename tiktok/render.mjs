@@ -126,7 +126,7 @@ const ff = spawn("ffmpeg", [
   "-y", "-v", "error",
   "-f", "image2pipe", "-framerate", String(FPS), "-i", "-",
   "-i", `${OUT}/voice.wav`,
-  "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+  "-c:v", "libx264", "-preset", "medium", "-crf", process.env.CRF ?? "19", "-pix_fmt", "yuv420p",
   "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
   target,
 ], { stdio: ["pipe", "inherit", "inherit"] });
