@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>CourtEdge TikTok-Video</title>
+<style>
+  @font-face { font-family: "Bebas Neue"; src: url("fonts/bebas-neue-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Oswald"; src: url("fonts/oswald-latin-500-normal.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Oswald"; src: url("fonts/oswald-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+/*
+ * Ein Bild des Videos zeichnen: window.frame(n) → JPEG als data-URL.
+ * TikTok legt rechts Knöpfe (~180 px) und unten die Beschreibung (~470 px)
+ * über das Bild – Inhalt bleibt deshalb links/oben.
+ */
+const W = 1080, H = 1920;
+const C = {
+  bg1: "#120607", bg2: "#22090c", text: "#f6f2ee", muted: "#b0a79c", accent: "#e23c3c",
+  hit: "#4fca83", line: "#f3c84b", under: "#56b9f2", ink: "#160909",
+};
+const SPORT = {
+  NBA: { color: "#e2763c", icon: "🏀" }, NFL: { color: "#3c7be2", icon: "🏈" },
+  EISHOCKEY: { color: "#56b9f2", icon: "🏒" }, FUSSBALL: { color: "#4fca83", icon: "⚽" },
+};
+const D = "'Bebas Neue', Impact, sans-serif";
+const B = "Oswald, 'DejaVu Sans', sans-serif";
+const EMOJI = "'Noto Color Emoji'";
+
+const ctx = document.getElementById("c").getContext("2d");
+let DATA;
+
+window.setup = async (data) => {
+  DATA = data;
+  for (const scene of data.scenes) scene.chunks = chunk(scene.words);
+  await Promise.all([document.fonts.load(`80px ${D}`), document.fonts.load(`500 40px ${B}`), document.fonts.load(`700 40px ${B}`), document.fonts.load(`40px ${EMOJI}`)]);
+};
+
+window.frame = (n) => {
+  const t = n / DATA.fps;
+  const level = DATA.env[n] ?? 0;
+  const scene = DATA.scenes.find((s) => t >= s.start && t < s.end) ?? DATA.scenes[DATA.scenes.length - 1];
+  draw(t, level, scene);
+  return ctx.canvas.toDataURL("image/jpeg", 0.9);
+};
+
+/* ---------- Helfer ---------- */
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const easeBack = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function fitFont(text, maxW, max, min, make) {
+  for (let s = max; s > min; s -= 2) { ctx.font = make(s); if (ctx.measureText(text).width <= maxW) return s; }
+  ctx.font = make(min); return min;
+}
+/** Text mit dicker Kontur (Anime-/Comic-Look). */
+function bold(text, x, y, fill, stroke = C.ink, width = 10) {
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill; ctx.fillText(text, x, y);
+}
+/** Wörter zu kurzen Untertitel-Häppchen (max. ~18 Zeichen, Bruch nach Satzzeichen). */
+function chunk(words) {
+  const out = []; let cur = [];
+  for (const w of words) {
+    cur.push(w);
+    const len = cur.map((x) => x.w).join(" ").length;
+    if (len >= 14 || /[!?.…–]$/.test(w.w)) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+const loud = (w) => /!!|[A-ZÄÖÜ]{3,}/.test(w.w);
+
+/* ---------- Hintergrund ---------- */
+
+function background(t, level, scene) {
+  const tint = SPORT[scene.sport]?.color ?? C.accent;
+  const g = ctx.createLinearGradient(0, 0, W * 0.5, H);
+  g.addColorStop(0, tint); g.addColorStop(0.32, C.bg2); g.addColorStop(1, C.bg1);
+  ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, W, H);
+
+  // wandernde Diagonalstreifen
+  ctx.save(); ctx.globalAlpha = 0.06; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3;
+  const off = (t * 60) % 48;
+  for (let x = -H; x < W + 48; x += 48) { ctx.beginPath(); ctx.moveTo(x + off, 0); ctx.lineTo(x + off + H, H); ctx.stroke(); }
+  ctx.restore();
+
+  // Anime-Speedlines vom Maskottchen aus, stärker bei lauter Stimme
+  const cx = 300, cy = 1320;
+  ctx.save();
+  ctx.globalAlpha = 0.10 + level * 0.30;
+  for (let i = 0; i < 64; i++) {
+    const seed = Math.sin(i * 91.7 + Math.floor(t * 12) * 13.1) * 43758.5;
+    const r = seed - Math.floor(seed);
+    const a = (i / 64) * Math.PI * 2 + r * 0.05;
+    const inner = 260 + r * 160, outer = 1700;
+    const spread = 0.012 + r * 0.012;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a - spread) * outer, cy + Math.sin(a - spread) * outer);
+    ctx.lineTo(cx + Math.cos(a + spread) * outer, cy + Math.sin(a + spread) * outer);
+    ctx.closePath();
+    ctx.fillStyle = i % 3 ? "#ffffff" : tint;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function header() {
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.font = `64px ${D}`; bold("COURTEDGE", 60, 170, C.accent, C.ink, 8);
+  ctx.textAlign = "right"; ctx.font = `500 34px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("TIPPS DES TAGES", 880, 166);
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.accent; ctx.fillRect(60, 192, 820, 5);
+}
+
+/* ---------- Szenen-Karten ---------- */
+
+const CARD = { x: 60, y: 240, w: 820, h: 740 };
+
+function card(t, scene) {
+  const k = (t - scene.start) / 0.45;
+  const s = 0.6 + 0.4 * easeBack(k);
+  const dx = (1 - easeOut(k)) * 500;
+  // Wackeln bei lauten Wörtern
+  const w = scene.words.find((x) => t >= x.t && t <= x.e);
+  const shake = w && loud(w) ? 7 : 0;
+  ctx.save();
+  ctx.translate(CARD.x + CARD.w / 2 + dx + Math.sin(t * 90) * shake, CARD.y + CARD.h / 2 + Math.cos(t * 77) * shake);
+  ctx.scale(s, s);
+  ctx.rotate((1 - easeOut(k)) * 0.08 - 0.015);
+  ctx.translate(-CARD.w / 2, -CARD.h / 2);
+
+  const color = SPORT[scene.sport]?.color ?? C.accent;
+  // Schatten-Platte + Karte (Comic-Stil mit versetzter Kante)
+  rr(18, 18, CARD.w, CARD.h, 36); ctx.fillStyle = C.ink; ctx.fill();
+  rr(0, 0, CARD.w, CARD.h, 36); ctx.fillStyle = "rgba(20,8,10,.92)"; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = color; ctx.stroke();
+
+  if (scene.id === "intro") introCard(t, scene);
+  else if (scene.id === "outro") outroCard(t, scene);
+  else tipCard(t, scene, color);
+  ctx.restore();
+
+  // weißer Blitz beim Szenenwechsel
+  const flash = 1 - (t - scene.start) / 0.18;
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+function introCard(t, scene) {
+  ctx.textAlign = "center";
+  ctx.font = `150px ${D}`; bold("TIPPS", CARD.w / 2, 210, C.text, C.ink, 14);
+  ctx.font = `150px ${D}`; bold("DES TAGES", CARD.w / 2, 350, C.accent, C.ink, 14);
+  ctx.font = `700 46px ${B}`; ctx.fillStyle = C.line;
+  ctx.fillText("SONNTAG · 13.12.", CARD.w / 2, 440);
+  const sports = DATA.scenes.filter((s) => s.sport);
+  const size = 150, gap = 30, x0 = (CARD.w - (sports.length * size + (sports.length - 1) * gap)) / 2;
+  sports.forEach((s, i) => {
+    const pop = easeBack((t - scene.start - 0.6 - i * 0.45) / 0.35);
+    if (pop <= 0) return;
+    const cx = x0 + i * (size + gap) + size / 2, cy = 570;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(pop, pop);
+    ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = SPORT[s.sport].color; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    ctx.font = `76px ${EMOJI}`; ctx.textBaseline = "middle"; ctx.fillText(SPORT[s.sport].icon, 0, 4);
+    ctx.restore(); ctx.textBaseline = "alphabetic";
+  });
+  ctx.textAlign = "left";
+}
+
+function tipCard(t, scene, color) {
+  const local = t - scene.start;
+  // Sport-Chip
+  rr(40, 40, 260, 70, 35); ctx.fillStyle = color; ctx.fill();
+  ctx.font = `44px ${EMOJI}`; ctx.textBaseline = "middle"; ctx.fillText(SPORT[scene.sport].icon, 62, 77);
+  ctx.font = `48px ${D}`; ctx.fillStyle = C.ink; ctx.fillText(scene.sport, 122, 79);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "right"; ctx.font = `500 32px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText(`${scene.match} · ${scene.time}`, CARD.w - 40, 88);
+  ctx.textAlign = "left";
+
+  // Name
+  const name = scene.title.toUpperCase();
+  fitFont(name, CARD.w - 80, 130, 70, (s) => `${s}px ${D}`);
+  bold(name, 40, 250, C.text, C.ink, 12);
+
+  // Tipp-Balken
+  const betIn = easeOut((local - 0.5) / 0.3);
+  rr(40, 290, (CARD.w - 80) * betIn, 120, 24); ctx.fillStyle = C.hit; ctx.fill();
+  if (betIn > 0.9) {
+    const bet = scene.bet.toUpperCase();
+    fitFont(bet, CARD.w - 140, 84, 44, (s) => `${s}px ${D}`);
+    ctx.fillStyle = C.ink; ctx.fillText(bet, 70, 380);
+  }
+
+  // Prozent-Ring
+  const p = scene.pct * easeOut((local - 0.9) / 1.1);
+  const rx = 170, ry = 545, r = 105;
+  ctx.lineWidth = 26; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(rx, ry, r, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.stroke();
+  const ringColor = scene.pct >= 75 ? C.hit : scene.pct >= 60 ? C.line : "#ff9a5c";
+  ctx.beginPath(); ctx.arc(rx, ry, r, -Math.PI / 2, -Math.PI / 2 + (p / 100) * Math.PI * 2); ctx.strokeStyle = ringColor; ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.textAlign = "center"; ctx.font = `84px ${D}`; ctx.fillStyle = C.text; ctx.fillText(`${Math.round(p)}%`, rx, ry + 28);
+  ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted; ctx.fillText("CHANCE LAUT MODELL", rx, ry + 165);
+  ctx.textAlign = "right"; ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("Statistik · keine Garantie · 18+", CARD.w - 40, ry + 165);
+  ctx.textAlign = "left";
+
+  // Fakten
+  (scene.facts ?? []).forEach(([label, value], i) => {
+    const show = easeOut((local - 1.4 - i * 0.3) / 0.3);
+    if (show <= 0) return;
+    const x = 340, y = 440 + i * 120;
+    ctx.globalAlpha = show;
+    rr(x + (1 - show) * 60, y, 440, 100, 20); ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fill();
+    ctx.font = `500 30px ${B}`; ctx.fillStyle = C.muted; ctx.fillText(label.toUpperCase(), x + 28 + (1 - show) * 60, y + 62);
+    ctx.textAlign = "right"; ctx.font = `64px ${D}`; ctx.fillStyle = C.text; ctx.fillText(value, x + 412 + (1 - show) * 60, y + 74);
+    ctx.textAlign = "left"; ctx.globalAlpha = 1;
+  });
+}
+
+function outroCard(t, scene) {
+  ctx.textAlign = "center";
+  ctx.font = `120px ${D}`; bold("ALLE PROGNOSEN", CARD.w / 2, 200, C.text, C.ink, 12);
+  ctx.font = `150px ${D}`; bold("COURTEDGE", CARD.w / 2, 350, C.accent, C.ink, 14);
+  const pulse = 1 + Math.sin(t * 7) * 0.04;
+  ctx.save(); ctx.translate(CARD.w / 2, 480); ctx.scale(pulse, pulse);
+  rr(-260, -60, 520, 120, 60); ctx.fillStyle = C.hit; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.font = `76px ${D}`; ctx.fillStyle = C.ink; ctx.fillText("FOLGEN ➜ MORGEN", 0, 26);
+  ctx.restore();
+  ctx.font = `500 34px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText("Statistik · keine Garantie · 18+", CARD.w / 2, 640);
+  ctx.textAlign = "left";
+}
+
+/* ---------- Untertitel ---------- */
+
+function subtitles(t, scene) {
+  const list = scene.chunks;
+  let current = null;
+  for (const c of list) if (t >= c[0].t - 0.05) current = c;
+  if (!current || t > current[current.length - 1].e + 0.6) return;
+  const y = 1060;
+  const parts = current.map((w) => w.w.toUpperCase());
+  let size = 92;
+  ctx.font = `${size}px ${D}`;
+  const space = 22;
+  let width = parts.reduce((a, p) => a + ctx.measureText(p).width, 0) + space * (parts.length - 1);
+  if (width > 820) { size = Math.floor(size * 820 / width); ctx.font = `${size}px ${D}`; width = parts.reduce((a, p) => a + ctx.measureText(p).width, 0) + space * (parts.length - 1); }
+  let x = 470 - width / 2;
+  current.forEach((w, i) => {
+    const active = t >= w.t && t <= w.e + 0.08;
+    const pop = active ? 1 + 0.18 * (1 - clamp((t - w.t) / 0.15)) : 1;
+    const wWidth = ctx.measureText(parts[i]).width;
+    ctx.save(); ctx.translate(x + wWidth / 2, y); ctx.scale(pop, pop); ctx.textAlign = "center";
+    bold(parts[i], 0, 0, active ? C.line : t > w.e ? C.text : "rgba(246,242,238,.55)", C.ink, 12);
+    ctx.restore();
+    x += wWidth + space;
+  });
+}
+
+/* ---------- Maskottchen ---------- */
+
+function mascot(t, level, scene) {
+  const blink = (t % 3.4) < 0.11;
+  const hype = level > 0.62;
+  const word = scene.words.find((x) => t >= x.t && t <= x.e);
+  const shout = word && loud(word);
+  const cx = 300, cy = 1300 + Math.sin(t * 9) * 5 * level - (shout ? 10 : 0);
+  const tilt = Math.sin(t * 3.1) * 0.05 + (shout ? Math.sin(t * 40) * 0.03 : 0);
+
+  // Aura bei lauten Stellen
+  if (level > 0.35) {
+    ctx.save(); ctx.globalAlpha = clamp((level - 0.35) * 1.4) * 0.8;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + t * 1.5;
+      const len = 230 + Math.sin(t * 20 + i * 2.3) * 30 + level * 60;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a - 0.12) * 150, cy + Math.sin(a - 0.12) * 150);
+      ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+      ctx.lineTo(cx + Math.cos(a + 0.12) * 150, cy + Math.sin(a + 0.12) * 150);
+      ctx.fillStyle = i % 2 ? C.line : "#ff8a3c"; ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(tilt); ctx.scale(1.12, 1.12);
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const ink = (w = 8) => { ctx.lineWidth = w; ctx.strokeStyle = C.ink; ctx.stroke(); };
+
+  // Körper: Trikot
+  ctx.beginPath();
+  ctx.moveTo(-210, 330); ctx.quadraticCurveTo(-200, 170, -70, 150); ctx.lineTo(70, 150); ctx.quadraticCurveTo(200, 170, 210, 330); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink();
+  ctx.beginPath(); ctx.moveTo(-70, 150); ctx.quadraticCurveTo(0, 230, 70, 150); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+  ctx.beginPath(); ctx.moveTo(-58, 152); ctx.quadraticCurveTo(0, 210, 58, 152); ctx.fillStyle = "#f2c29b"; ctx.fill();
+  ctx.font = `110px ${D}`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("1", 0, 320);
+
+  // Hals
+  ctx.beginPath(); ctx.rect(-40, 100, 80, 60); ctx.fillStyle = "#e8b48c"; ctx.fill();
+
+  // Haare hinten (Spikes)
+  const spikes = [[-150, -40], [-205, -120], [-150, -150], [-185, -250], [-95, -205], [-80, -320], [-10, -225], [40, -335], [75, -215], [165, -285], [140, -160], [220, -170], [160, -60]];
+  ctx.beginPath(); ctx.moveTo(-140, 0);
+  spikes.forEach(([x, y], i) => ctx.lineTo(x + (i % 2 ? Math.sin(t * 6 + i) * 4 * (1 + level) : 0), y + (i % 2 ? Math.cos(t * 5 + i) * 5 * (1 + level) : 0)));
+  ctx.lineTo(150, 0); ctx.closePath();
+  const hair = ctx.createLinearGradient(0, -330, 0, 0); hair.addColorStop(0, "#ff5b3c"); hair.addColorStop(0.35, "#2a2350"); hair.addColorStop(1, "#151230");
+  ctx.fillStyle = hair; ctx.fill(); ink();
+
+  // Kopf
+  ctx.beginPath(); ctx.ellipse(0, 0, 150, 160, 0, 0, Math.PI * 2); ctx.fillStyle = "#f2c29b"; ctx.fill(); ink();
+  // Ohren
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 150, 10, 26, 40, 0, 0, Math.PI * 2); ctx.fillStyle = "#eab48a"; ctx.fill(); ink(6); }
+  ctx.beginPath(); ctx.ellipse(0, 0, 147, 157, 0, 0, Math.PI * 2); ctx.fillStyle = "#f2c29b"; ctx.fill();
+
+  // Stirnband
+  ctx.beginPath(); ctx.moveTo(-150, -70); ctx.quadraticCurveTo(0, -105, 150, -70); ctx.lineTo(148, -30); ctx.quadraticCurveTo(0, -65, -148, -30); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink(6);
+  // flatternde Bandenden
+  ctx.beginPath(); ctx.moveTo(140, -60);
+  ctx.quadraticCurveTo(210, -70 + Math.sin(t * 14) * 20, 260, -40 + Math.sin(t * 11) * 25);
+  ctx.lineTo(250, -10 + Math.sin(t * 12) * 20); ctx.quadraticCurveTo(200, -35, 145, -38); ctx.closePath();
+  ctx.fillStyle = C.accent; ctx.fill(); ink(6);
+
+  // Pony-Strähnen vorne
+  ctx.beginPath(); ctx.moveTo(-150, -60); ctx.lineTo(-120, -160); ctx.lineTo(-90, -85); ctx.lineTo(-50, -175); ctx.lineTo(-20, -88); ctx.lineTo(30, -180); ctx.lineTo(50, -90); ctx.lineTo(110, -165); ctx.lineTo(150, -60);
+  ctx.quadraticCurveTo(0, -120, -150, -60); ctx.fillStyle = "#211c45"; ctx.fill(); ink(6);
+
+  // Augenbrauen (bei Lautstärke steiler)
+  const brow = 0.25 + level * 0.35;
+  for (const s of [-1, 1]) {
+    ctx.save(); ctx.translate(s * 58, -12 - level * 8); ctx.rotate(-s * brow);
+    rr(-42, -9, 84, 18, 9); ctx.fillStyle = "#151230"; ctx.fill(); ctx.restore();
+  }
+
+  // Augen
+  for (const s of [-1, 1]) {
+    const ex = s * 58, ey = 34;
+    if (blink) { ctx.beginPath(); ctx.moveTo(ex - 34, ey); ctx.quadraticCurveTo(ex, ey + 14, ex + 34, ey); ink(7); continue; }
+    if (hype && shout) {
+      // „> <“-Augen beim Schreien
+      ctx.beginPath(); ctx.moveTo(ex - s * 30, ey - 22); ctx.lineTo(ex + s * 26, ey); ctx.lineTo(ex - s * 30, ey + 22); ink(9); continue;
+    }
+    ctx.beginPath(); ctx.ellipse(ex, ey, 36, 42, 0, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); ink(6);
+    const look = Math.sin(t * 0.9) * 6;
+    ctx.beginPath(); ctx.ellipse(ex + 6 + look, ey + 4, 22, 28, 0, 0, Math.PI * 2);
+    const iris = ctx.createRadialGradient(ex + 6 + look, ey + 10, 2, ex + 6 + look, ey + 4, 28); iris.addColorStop(0, "#ffd34a"); iris.addColorStop(1, "#e2763c");
+    ctx.fillStyle = iris; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ex + 6 + look, ey + 6, 11, 15, 0, 0, Math.PI * 2); ctx.fillStyle = "#160909"; ctx.fill();
+    ctx.beginPath(); ctx.arc(ex - 4 + look, ey - 8, 8, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(ex + 14 + look, ey + 14, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Wangen-Striche (Anime-Röte)
+  ctx.globalAlpha = 0.35 + level * 0.4;
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(s * (88 + i * 14), 92); ctx.lineTo(s * (80 + i * 14), 108); ctx.lineWidth = 4; ctx.strokeStyle = "#e2554c"; ctx.stroke(); }
+  ctx.globalAlpha = 1;
+
+  // Nase
+  ctx.beginPath(); ctx.moveTo(4, 70); ctx.lineTo(-8, 88); ctx.lineTo(6, 90); ink(4);
+
+  // Mund: öffnet sich mit der Lautstärke
+  const open = 6 + level * 72;
+  const wide = 46 + level * 26;
+  ctx.beginPath();
+  ctx.moveTo(-wide, 112);
+  ctx.quadraticCurveTo(0, 104 - (shout ? 8 : 0), wide, 112);
+  ctx.quadraticCurveTo(wide * 0.8, 112 + open, 0, 114 + open);
+  ctx.quadraticCurveTo(-wide * 0.8, 112 + open, -wide, 112);
+  ctx.closePath();
+  ctx.fillStyle = "#5a0f14"; ctx.fill();
+  ctx.save(); ctx.clip();
+  if (open > 18) { ctx.beginPath(); ctx.ellipse(0, 116 + open, wide * 0.6, open * 0.45, 0, 0, Math.PI * 2); ctx.fillStyle = "#e2554c"; ctx.fill(); }
+  ctx.fillStyle = "#fff"; ctx.fillRect(-wide, 100, wide * 2, 14);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(-wide, 112); ctx.quadraticCurveTo(0, 104 - (shout ? 8 : 0), wide, 112);
+  ctx.quadraticCurveTo(wide * 0.8, 112 + open, 0, 114 + open); ctx.quadraticCurveTo(-wide * 0.8, 112 + open, -wide, 112);
+  ink(6);
+
+  // Schweißtropfen bei Hype
+  if (hype) {
+    ctx.beginPath(); ctx.moveTo(128, -40); ctx.quadraticCurveTo(150, -5, 128, 8); ctx.quadraticCurveTo(108, -5, 128, -40);
+    ctx.fillStyle = "#9fdcff"; ctx.fill(); ink(4);
+  }
+  ctx.restore();
+
+  // Ball in der Hand rechts, dreht sich
+  const bx = 560, by = 1370 + Math.abs(Math.sin(t * 4)) * -40;
+  ctx.save(); ctx.translate(bx, by); ctx.rotate(t * 4);
+  ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = "#e2763c"; ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-62, 0); ctx.lineTo(62, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -62); ctx.lineTo(0, 62); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-70, 0, 50, -0.9, 0.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(70, 0, 50, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+  ctx.restore();
+}
+
+function draw(t, level, scene) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.textBaseline = "alphabetic";
+  background(t, level, scene);
+  header();
+  mascot(t, level, scene);
+  card(t, scene);
+  subtitles(t, scene);
+}
+</script>
+</body>
+</html>
