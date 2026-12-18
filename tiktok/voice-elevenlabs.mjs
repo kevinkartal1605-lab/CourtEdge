@@ -9,7 +9,7 @@
  *
  * Optional: ELEVENLABS_VOICE_ID (Standard: Anime baller), ELEVENLABS_MODEL.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const KEY = process.env.ELEVENLABS_API_KEY;
 const VOICE = process.env.ELEVENLABS_VOICE_ID ?? "ldKuwMM6wX0M5QMJl9TH";
@@ -21,7 +21,10 @@ if (!KEY) {
   process.exit(1);
 }
 
-const scenes = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8"));
+const all = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8"));
+// Mit Raster-Szene („grid“) werden die einzelnen Tipps nicht gesprochen. ONLY="tipps" spricht nur diese Szenen.
+const only = process.env.ONLY?.split(",");
+const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport)).filter((s) => !only || only.includes(s.id));
 mkdirSync(OUT, { recursive: true });
 
 /** Zeichen-Zeiten von ElevenLabs → Wörter mit Start und Ende. */
@@ -62,7 +65,7 @@ async function speak(text, previous, next) {
   return res.json();
 }
 
-const timing = {};
+const timing = only && existsSync(`${OUT}/timing.json`) ? JSON.parse(readFileSync(`${OUT}/timing.json`, "utf8")) : {};
 let chars = 0;
 for (const [i, scene] of scenes.entries()) {
   const text = scene.hype ?? scene.say;
@@ -74,4 +77,4 @@ for (const [i, scene] of scenes.entries()) {
   console.log(`OK ${scene.id} (${text.length} Zeichen)`);
 }
 writeFileSync(`${OUT}/timing.json`, JSON.stringify(timing));
-console.log(`Fertig: ${Object.keys(timing).length} Szenen, ${chars} Zeichen (≈ ${chars} Credits).`);
+console.log(`Fertig: ${scenes.length} Szenen gesprochen, ${chars} Zeichen (≈ ${chars} Credits).`);

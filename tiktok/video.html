@@ -35,8 +35,10 @@ const EMOJI = "'Noto Color Emoji'";
 const ctx = document.getElementById("c").getContext("2d");
 let DATA;
 
+let HERO = null;
 window.setup = async (data) => {
   DATA = data;
+  if (data.hero) HERO = await loadImage(data.hero);
   for (const scene of data.scenes) scene.chunks = chunk(scene.words);
   await Promise.all([document.fonts.load(`80px ${D}`), document.fonts.load(`500 40px ${B}`), document.fonts.load(`700 40px ${B}`), document.fonts.load(`40px ${EMOJI}`)]);
 };
@@ -861,6 +863,143 @@ function avatarScene(t, level, scene, img) {
   if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
 }
 
+/* ---------- Alle Tipps auf einem Bild (Raster) ---------- */
+
+/** Text in Zeilen umbrechen, die in maxW passen. */
+function wrap(text, maxW) {
+  const out = []; let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width > maxW && line) { out.push(line); line = word; } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/** Spalten/Zeilen: bis 4 Tipps 2×2, bis 6 3×2, bis 8 4×2, darüber 4 Spalten. */
+function gridShape(n) {
+  const cols = n <= 4 ? 2 : n <= 6 ? 3 : 4;
+  return { cols, rows: Math.ceil(n / cols) };
+}
+
+function tipTile(tip, x, y, w, h, t, appear) {
+  const color = SPORT[tip.sport]?.color ?? C.accent;
+  const k = easeBack(appear);
+  if (k <= 0) return;
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2); ctx.scale(k, k); ctx.translate(-w / 2, -h / 2);
+  rr(10, 10, w, h, 24); ctx.fillStyle = C.ink; ctx.fill();
+  rr(0, 0, w, h, 24); ctx.fillStyle = "rgba(20,8,10,.94)"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = color; ctx.stroke();
+
+  const pad = Math.round(w * 0.07);
+  const small = w < 260;
+  // Kopf: Sport-Band
+  ctx.save(); rr(0, 0, w, small ? 58 : 66, 24); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(0, 0, w, small ? 58 : 66); ctx.restore();
+  ctx.textBaseline = "middle";
+  ctx.font = `${small ? 30 : 36}px ${EMOJI}`; ctx.fillStyle = C.ink; ctx.fillText(SPORT[tip.sport].icon, pad, small ? 31 : 35);
+  // Sport-Name so groß, dass er neben das Prozent passt
+  ctx.font = `${small ? 34 : 42}px ${D}`;
+  const pctW = ctx.measureText("100%").width + 10, iconW = small ? 42 : 52;
+  fitFont(tip.sport, w - pad * 2 - pctW - iconW, small ? 34 : 42, 20, (sz) => `${sz}px ${D}`);
+  ctx.fillText(tip.sport, pad + iconW, small ? 32 : 36);
+  ctx.textBaseline = "alphabetic";
+  let cy = (small ? 58 : 66) + (small ? 34 : 40);
+
+  // Chance rechts im Kopf
+  const p = Math.round(tip.pct * easeOut((appear - 0.6) / 1.4));
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.font = `${small ? 34 : 42}px ${D}`; ctx.fillStyle = C.ink;
+  ctx.fillText(`${p}%`, w - pad, small ? 32 : 36);
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+
+  // Spiel + Zeit
+  ctx.font = `500 ${small ? 20 : 24}px ${B}`; ctx.fillStyle = C.muted;
+  ctx.fillText(fitText(`${tip.match} · ${tip.time ?? ""}`, w - pad * 2), pad, cy);
+  cy += small ? 40 : 52;
+
+  // Name: Vorname klein, Nachname groß
+  const team = tip.title.includes("–");
+  const parts = tip.title.split(" ");
+  const first = !team && parts.length > 1 ? parts[0].toUpperCase() : "";
+  const last = (!team && parts.length > 1 ? parts.slice(1).join(" ") : tip.title).toUpperCase();
+  if (first) { ctx.font = `500 ${small ? 22 : 26}px ${B}`; ctx.fillStyle = C.muted; ctx.fillText(fitText(first, w - pad * 2), pad, cy - (small ? 4 : 6)); cy += small ? 40 : 50; }
+  ctx.font = `${small ? 44 : 56}px ${D}`;
+  // lange Doppelnamen am Bindestrich umbrechen, notfalls Schrift verkleinern
+  wrap(last.replace(/-/g, "- "), w - pad * 2).slice(0, 2).forEach((line) => {
+    line = line.replace(/- /g, "-");
+    ctx.save(); fitFont(line, w - pad * 2, small ? 44 : 56, 24, (sz) => `${sz}px ${D}`);
+    ctx.fillStyle = C.text; ctx.fillText(line, pad, cy); ctx.restore();
+    cy += small ? 42 : 52;
+  });
+  cy += 4;
+
+  // Tipp-Balken
+  ctx.font = `${small ? 34 : 42}px ${D}`;
+  const betLines = wrap(tip.bet.toUpperCase(), w - pad * 2 - 20).slice(0, 3);
+  const lh = small ? 34 : 42;
+  const bh = betLines.length * lh + 22;
+  rr(pad - 6, cy - 6, w - pad * 2 + 12, bh, 14); ctx.fillStyle = C.hit; ctx.fill();
+  ctx.fillStyle = C.ink;
+  betLines.forEach((line, i) => ctx.fillText(line, pad + 6, cy + lh * (i + 1) - 4));
+  cy += bh + 14;
+
+  // Chance-Balken unten, füllt sich
+  const barY = Math.max(cy - 4, h - (small ? 30 : 34)), barW = w - pad * 2;
+  rr(pad, barY, barW, 14, 7); ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fill();
+  rr(pad, barY, Math.max(14, barW * p / 100), 14, 7); ctx.fillStyle = tip.pct >= 75 ? C.hit : tip.pct >= 60 ? C.line : "#ff9a5c"; ctx.fill();
+  ctx.restore();
+}
+
+function fitText(text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let cut = text;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxW) cut = cut.slice(0, -1);
+  return `${cut}…`;
+}
+
+function gridScene(t, level, scene) {
+  const tips = DATA.tips;
+  const local = t - scene.start;
+  // Titel
+  ctx.textAlign = "left";
+  ctx.font = `96px ${D}`; bold("ALLE TIPPS", 60, 320, C.text, C.ink, 12);
+  const w1 = ctx.measureText("ALLE TIPPS ").width;
+  bold("AUF EINEN BLICK", 60 + w1, 320, C.accent, C.ink, 12);
+  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`SONNTAG · 13.12. · ${tips.length} TIPPS`, 62, 370);
+
+  const { cols, rows } = gridShape(tips.length);
+  const gx = 40, gy = 400, gw = 860, gh = 1310 - gy, gap = 18;
+  const w = (gw - gap * (cols - 1)) / cols, h = (gh - gap * (rows - 1)) / rows;
+  tips.forEach((tip, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    const appear = (local - 0.2 - i * 0.22) / 0.35;
+    // kurzes Aufleuchten, wenn die Sportart gerade gesagt wird
+    const said = scene.words.find((wd) => t >= wd.t && t <= wd.e + 0.2 && wd.w.toUpperCase().replace(/[^A-ZÄÖÜß]/g, "").startsWith(tip.sport.slice(0, 4)));
+    const x = gx + col * (w + gap), y = gy + row * (h + gap) - (said ? 10 : 0);
+    tipTile(tip, x, y, w, h, t, appear);
+    if (said) { ctx.save(); rr(x - 4, y - 4, w + 8, h + 8, 28); ctx.lineWidth = 6; ctx.strokeStyle = C.line; ctx.stroke(); ctx.restore(); }
+  });
+  ctx.font = `500 26px ${B}`; ctx.fillStyle = C.muted; ctx.textAlign = "right";
+  ctx.fillText("% = Chance laut Modell · Statistik · keine Garantie · 18+", 900, 1350); ctx.textAlign = "left";
+
+  const flash = 1 - local / 0.18;
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+/** Held als Standbild klein in der Ecke (wippt zur Stimme). */
+function heroBadge(t, level, img) {
+  const r = 120, cx = 160, cy = 1420 - Math.abs(Math.sin(t * 8)) * 14 * level;
+  if (level > 0.3) {
+    ctx.save(); ctx.globalAlpha = clamp((level - 0.3) * 1.5) * 0.7;
+    ctx.beginPath(); ctx.arc(cx, cy, r + 18 + level * 12, 0, Math.PI * 2); ctx.fillStyle = C.line; ctx.fill(); ctx.restore();
+  }
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+  const s = Math.max((r * 2.4) / img.width, (r * 2.4) / img.height);
+  ctx.drawImage(img, cx - (img.width * s) / 2, cy - r * 0.95, img.width * s, img.height * s);
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = 8; ctx.strokeStyle = C.accent; ctx.stroke();
+}
+
 function draw(t, level, scene, avatar) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.textBaseline = "alphabetic";
@@ -869,6 +1008,12 @@ function draw(t, level, scene, avatar) {
   if (avatar) {
     avatarScene(t, level, scene, avatar);
     subtitles(t, scene, 1330);
+    return;
+  }
+  if (scene.grid) {
+    gridScene(t, level, scene);
+    if (HERO) heroBadge(t, level, HERO);
+    subtitles(t, scene, 1440);
     return;
   }
   if (DATA.mascot !== "none") mascot(t, level, scene);

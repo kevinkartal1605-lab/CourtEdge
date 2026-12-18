@@ -27,7 +27,11 @@ const TAIL = 1.2; // Nachlauf am Ende (s)
 
 // ONLY="intro,nba" rendert nur diese Szenen (zum Testen)
 const only = process.env.ONLY?.split(",");
-const scenes = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8")).filter((s) => !only || only.includes(s.id));
+const all = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8"));
+// Alle Tipps (Szenen mit „sport“). Gibt es eine Raster-Szene („grid“), zeigt sie alle auf einmal
+// und die einzelnen Tipp-Szenen entfallen – das Video wird deutlich kürzer.
+const tips = all.filter((s) => s.sport);
+const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport)).filter((s) => !only || only.includes(s.id));
 const target = process.argv[3] ?? `${OUT}/tiktok.mp4`;
 const timing = JSON.parse(readFileSync(`${OUT}/timing.json`, "utf8"));
 
@@ -90,11 +94,20 @@ function avatarData(n) {
   return `data:image/jpeg;base64,${readFileSync(`${OUT}/avatar-${scene.id}/${String(i).padStart(5, "0")}.jpg`).toString("base64")}`;
 }
 
+
+// Standbild des Helden (out/hero.png oder .jpg) für Szenen ohne Avatar-Video
+function heroData() {
+  for (const [file, type] of [[`${OUT}/hero.png`, "png"], [`${OUT}/hero.jpg`, "jpeg"]]) {
+    if (existsSync(file)) return `data:image/${type};base64,${readFileSync(file).toString("base64")}`;
+  }
+  return null;
+}
+
 // Zeichnen im Browser, Bilder direkt an ffmpeg
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
 await page.goto(pathToFileURL(resolve(HERE, "video.html")).href);
-await page.evaluate(async (data) => window.setup(data), { scenes: plan, env, fps: FPS, total, mascot: process.env.MASCOT ?? "held" });
+await page.evaluate(async (data) => window.setup(data), { scenes: plan, tips, env, fps: FPS, total, mascot: process.env.MASCOT ?? "held", hero: heroData() });
 
 // Vorschau: STILLS="2.5,10,20" speichert nur Einzelbilder zu diesen Sekunden
 if (process.env.STILLS) {
