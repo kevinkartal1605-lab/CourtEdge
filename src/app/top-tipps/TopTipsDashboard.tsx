@@ -33,7 +33,7 @@ const TITLES = {
 };
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
 const EMOJI: Record<Exclude<View, "all">, string> = { nba: "🏀", soccer: "⚽", nhl: "🏒", nfl: "🏈" };
-const HORIZON = 36 * 3600e3;
+const HORIZON = 24 * 3600e3;
 const NBA_KOMBI_KEY = "courtvision-kombi-draft-v1";
 
 type Tip = { key: string; sport: Exclude<View, "all">; label: string; game: string; date: string; rate: number; hits?: number; games?: number; leg?: SlipLeg; nbaId?: string };
@@ -124,7 +124,7 @@ export default function TopTipsDashboard() {
           <section style={{ padding: "6px 2px" }}>
             <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>ALLE SPORTARTEN</div>
             <h1 style={{ margin: "4px 0", fontSize: 44, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Top-Tipps</h1>
-            <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 36 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
+            <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 24 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
           </section>
         )}
 
@@ -143,7 +143,7 @@ export default function TopTipsDashboard() {
         </section>
 
         {loading && <p style={{ color: C.muted, margin: 0 }}>Lade Tipps aus allen Sportarten …</p>}
-        {!loading && shown.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Gerade keine Tipps ab {min} % in den nächsten 36 Stunden.</p>}
+        {!loading && shown.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Gerade keine Tipps ab {min} % in den nächsten 24 Stunden.</p>}
 
         {shown.length > 0 && (
           <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "4px 14px" }}>
