@@ -54,6 +54,7 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                     return match ? getPlayerImage(String(match.id)) : undefined;
                   }}
                   logoFor={(pick) => {
+                    if (pick.teamLogo) return pick.teamLogo;
                     if (pick.type !== "Team") return undefined;
                     const code = resolveTeamAbbreviation(pick.name, pick.teamAbbreviation);
                     return code ? getTeamLogo(code) : undefined;

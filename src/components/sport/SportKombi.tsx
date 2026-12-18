@@ -10,10 +10,33 @@ import { useSportSlip, type SlipLeg } from "./useSportSlip";
  * Die Tipps kommen aus dem Sport-Schein („+“ in Begegnungen, Teams und Spielern).
  */
 
-export function legToPick(leg: SlipLeg): Pick {
+export type TeamLogo = { name: string; abbr?: string; logo?: string };
+
+const HEADSHOT: Record<string, string> = { Eishockey: "nhl", NFL: "nfl", "Fußball": "soccer" };
+
+/** Bild für einen Tipp: Spielerfoto oder Team-Logo (Team aus Markt/Auswahl, sonst Heimteam) */
+function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
+  const pid = leg.playerId ?? leg.id.match(/:(?:scorer|td|player):(\d+)/)?.[1];
+  const playerImage = leg.image ?? (pid ? `https://a.espncdn.com/i/headshots/${HEADSHOT[leg.sport]}/players/full/${pid}.png` : undefined);
+  const soccer = leg.sport === "Fußball";
+  const [a, b] = soccer ? leg.matchLabel.split(" – ") : leg.matchLabel.split(" @ ");
+  const home = soccer ? a : b, away = soccer ? b : a;
+  const find = (name?: string) => (name ? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined);
+  const H = find(home), A = find(away);
+  const text = `${leg.market ?? ""} ${leg.pick ?? ""} ${leg.label}`;
+  const abbrHit = (t?: TeamLogo) => !!t?.abbr && new RegExp(`(^|[^A-Za-z])${t.abbr}([^A-Za-z]|$)`).test(leg.pick ?? leg.label.split(": ").pop() ?? "");
+  const team = (H && text.startsWith(H.name)) || (H && (leg.market ?? leg.label).startsWith(H.name)) ? H
+    : A && (leg.market ?? leg.label).startsWith(A.name) ? A
+    : abbrHit(A) || /^2( ·|$)/.test(leg.pick ?? "") ? A
+    : abbrHit(H) || /^1( ·|$)/.test(leg.pick ?? "") ? H
+    : H ?? A;
+  return { playerImage: pid ? playerImage : undefined, teamLogo: team?.logo };
+}
+
+export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
   const values = leg.values ?? [];
   const n = values.length;
-  const type: Pick["type"] = leg.playerId ? "Spieler" : "Team";
+  const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) ? "Spieler" : "Team";
   // Ältere Tipps ohne getrennten Markt: „Markt: Auswahl“ aufteilen
   const cut = leg.label.lastIndexOf(": ");
   const market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
@@ -34,16 +57,16 @@ export function legToPick(leg: SlipLeg): Pick {
     recentValues: values,
     odds: leg.odds,
     playerId: leg.playerId,
-    playerImage: leg.image,
+    ...imagesFor(leg, teams),
     sport: leg.sport,
     unitLabel: leg.unit,
     binary: leg.binary ?? (!leg.values && leg.line === undefined),
   };
 }
 
-export default function SportKombi({ onSaved, onOpenPlayer }: { onSaved: () => void; onOpenPlayer?: (id: string) => void }) {
+export default function SportKombi({ onSaved, onOpenPlayer, teams = [] }: { onSaved: () => void; onOpenPlayer?: (id: string) => void; teams?: TeamLogo[] }) {
   const slip = useSportSlip();
-  const picks = useMemo(() => slip.legs.map(legToPick), [slip.legs]);
+  const picks = useMemo(() => slip.legs.map((leg) => legToPick(leg, teams)), [slip.legs, teams]);
   const odds = useMemo(() => Object.fromEntries(slip.legs.filter((l) => l.odds).map((l) => [l.id, l.odds as number])), [slip.legs]);
 
   return (

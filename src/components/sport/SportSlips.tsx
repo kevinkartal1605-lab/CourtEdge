@@ -5,7 +5,7 @@ import SlipsView from "@/components/courtvision/SlipsView";
 import type { SavedSlip, PickResult } from "@/components/courtvision/useSavedSlips";
 import { useSportSlip, type SavedSportSlip } from "./useSportSlip";
 import { useSportSettle } from "./useSportSettle";
-import { legToPick } from "./SportKombi";
+import { legToPick, type TeamLogo } from "./SportKombi";
 
 /**
  * Scheine für Fußball, Eishockey und NFL – dieselbe Ansicht wie bei der NBA
@@ -13,7 +13,7 @@ import { legToPick } from "./SportKombi";
  * Ausgewertet wird automatisch über /api/sport-settle.
  */
 
-function toSavedSlip(s: SavedSportSlip): SavedSlip {
+function toSavedSlip(s: SavedSportSlip, teams: TeamLogo[]): SavedSlip {
   return {
     id: s.id,
     createdAt: s.createdAt,
@@ -23,7 +23,7 @@ function toSavedSlip(s: SavedSportSlip): SavedSlip {
       const r = s.results?.[leg.id];
       const result: PickResult = r?.hit === true ? "gewonnen" : r?.hit === false ? "verloren" : "offen";
       const first = r?.text ? Number(r.text.split(" / ")[0].replace(/\./g, "").replace(",", ".")) : Number.NaN;
-      const pick = legToPick(leg);
+      const pick = legToPick(leg, teams);
       return {
         ...pick,
         result,
@@ -36,10 +36,10 @@ function toSavedSlip(s: SavedSportSlip): SavedSlip {
 
 const noSync = { token: "", setToken: () => {}, enabled: false, status: "", busy: false, run: async () => {} };
 
-export default function SportSlips({ onRestored }: { onRestored?: () => void }) {
+export default function SportSlips({ onRestored, teams = [] }: { onRestored?: () => void; teams?: TeamLogo[] }) {
   useSportSettle();
   const slip = useSportSlip();
-  const slips = useMemo(() => slip.saved.map(toSavedSlip), [slip.saved]);
+  const slips = useMemo(() => slip.saved.map((s) => toSavedSlip(s, teams)), [slip.saved, teams]);
 
   return (
     <SlipsView

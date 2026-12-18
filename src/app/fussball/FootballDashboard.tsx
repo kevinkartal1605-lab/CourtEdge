@@ -897,6 +897,11 @@ export default function FootballDashboard() {
     for (const m of data?.matches ?? []) { const p = projectMatch(m, avg); if (p) out[m.eventId] = p; }
     return out;
   }, [data]);
+  const teamLogos = useMemo(() => {
+    const map = new Map<string, { name: string; abbr?: string; logo?: string }>();
+    for (const m of data?.matches ?? []) for (const t of [m.home.team, m.away.team]) map.set(t.name, { name: t.name, abbr: t.abbreviation, logo: t.logo || `https://a.espncdn.com/i/teamlogos/soccer/500/${t.id}.png` });
+    return [...map.values()];
+  }, [data]);
   const matchupGames = useMemo((): MatchupGame[] => {
     if (!data) return [];
     const teamOf = (f: UpcomingMatch["home"]): MatchupTeam => ({
@@ -961,11 +966,11 @@ export default function FootballDashboard() {
             </>
           )}
           {view === "combined" && (
-            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} />
+            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} teams={teamLogos} />
           )}
           {view === "statistics" && <TeamsView data={data} league={teamsLeague} setLeague={setTeamsLeague} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <ScorersView data={data} openTeam={openTeam} focus={playerFocus} />}
-          {view === "slips" && <SportSlips onRestored={() => go("combined")} />}
+          {view === "slips" && <SportSlips onRestored={() => go("combined")} teams={teamLogos} />}
           <div style={{ height: 80 }} />
         </>
       )}

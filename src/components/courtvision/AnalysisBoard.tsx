@@ -143,7 +143,7 @@ function MiniChart({ row, height }: { row: Row; height: number }) {
 function Avatar({ row, size }: { row: Row; size: number }) {
   const { pick, team } = row;
   const bg = team ? TEAM_COLORS[team.toUpperCase()] ?? "#3a1216" : "#3a1216";
-  const src = pick.type === "Spieler" ? pick.playerImage : team ? teamLogo(team) : undefined;
+  const src = pick.type === "Spieler" ? pick.playerImage : pick.teamLogo ?? (team ? teamLogo(team) : undefined);
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, overflow: "hidden", background: bg, border: "2px solid #ffffff22", display: "grid", placeItems: "center", color: "#fff", fontWeight: 900, fontSize: size / 3 }}>
       {src ? (

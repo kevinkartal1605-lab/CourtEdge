@@ -665,6 +665,11 @@ export default function HockeyDashboard() {
       .map((l) => ({ id: l.playerId, name: l.name, team: l.teamAbbreviation }));
   }, [data, soon]);
   const scorers = useMemo(() => (data ? nhlScorers(data) : {}), [data]);
+  const teamLogos = useMemo(() => {
+    const map = new Map<string, { name: string; abbr?: string; logo?: string }>();
+    for (const m of data?.games ?? []) for (const t of [m.home.team, m.away.team]) map.set(t.name, { name: t.name, abbr: t.abbreviation, logo: t.logo || `https://a.espncdn.com/i/teamlogos/nhl/500/${t.abbreviation.toLowerCase()}.png` });
+    return [...map.values()];
+  }, [data]);
   const matchupGames = useMemo((): MatchupGame[] => {
     if (!data) return [];
     const teamOf = (f: UpcomingMatch["home"]): MatchupTeam => ({
@@ -723,11 +728,11 @@ export default function HockeyDashboard() {
             </>
           )}
           {view === "combined" && (
-            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} />
+            <SportKombi onSaved={() => go("slips")} onOpenPlayer={openPlayer} teams={teamLogos} />
           )}
           {view === "statistics" && <TeamsList data={data} teamId={teamId} setTeamId={setTeamId} onBack={backToTeams} />}
           {view === "players" && <PlayersList data={data} onOpenTeam={openTeam} focus={playerFocus} />}
-          {view === "slips" && <SportSlips onRestored={() => go("combined")} />}
+          {view === "slips" && <SportSlips onRestored={() => go("combined")} teams={teamLogos} />}
           <div style={{ height: 80 }} />
         </>
       )}
