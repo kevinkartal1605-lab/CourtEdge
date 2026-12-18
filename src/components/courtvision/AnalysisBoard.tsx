@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Pick } from "./CombinedPicks";
+import KombiVideo from "./KombiVideo";
 import { pickHit } from "../../lib/nba/picks";
 
 /* Teamfarben (Primärfarbe) für den Kartenverlauf */
@@ -401,6 +402,7 @@ export default function AnalysisBoard({ picks, onOpenPick }: { picks: Pick[]; on
               <button type="button" disabled={shareBusy} onClick={() => shareTiktok("sheet")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>📋 Zettel</button>
               <button type="button" disabled={shareBusy} onClick={() => shareTiktok("slides")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>🎬 Zettel + Details</button>
               <button type="button" disabled={shareBusy} onClick={() => shareTiktok("caption")} style={{ ...tabStyle(false), color: C.text, opacity: shareBusy ? 0.6 : 1 }}>📝 Beschreibung</button>
+              <KombiVideo rows={rows} onStatus={setShareStatus} />
             </>
           )}
           {shareStatus && <span role="status" style={{ fontSize: 12, color: C.hit, fontWeight: 700 }}>{shareStatus}</span>}

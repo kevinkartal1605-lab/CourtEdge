@@ -15,7 +15,7 @@ import SportMatchups, { type MatchupGame, type MatchupTeam } from "@/components/
 import SportSlips from "@/components/sport/SportSlips";
 import SportShell from "@/components/sport/SportShell";
 import SportLive from "@/components/sport/SportLive";
-import { useSportSlip } from "@/components/sport/useSportSlip";
+import { SlipScopeProvider, useSportSlip } from "@/components/sport/useSportSlip";
 import Overview from "@/components/courtvision/Overview";
 import type { LiveGame } from "@/components/courtvision/LiveCenter";
 import type { LiveEvent } from "@/app/api/sport-live/route";
@@ -706,7 +706,7 @@ export default function NflDashboard() {
   const backToTeams = useBackNavigation("nfl-team", teamId, setTeamId, null);
   const backToPlayers = useBackNavigation("nfl-player", playerId, setPlayerId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
-  const slip = useSportSlip();
+  const slip = useSportSlip("nfl");
 
   useEffect(() => {
     fetch("/api/nfl", { cache: "no-store" })
@@ -777,6 +777,7 @@ export default function NflDashboard() {
     <SportNavContext.Provider value={{ openPlayer, openTeam }}>
     <ScorerContext.Provider value={scorers}>
     <ProjectionContext.Provider value={projections}>
+    <SlipScopeProvider scope="nfl">
     <SportShell sport="nfl" sportName="NFL" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
       {error && <p style={{ color: C.loss }}>{error}</p>}
@@ -821,6 +822,7 @@ export default function NflDashboard() {
       )}
       {view !== "slips" && view !== "combined" && <SportSlip onOpen={() => go("combined")} />}
     </SportShell>
+    </SlipScopeProvider>
     </ProjectionContext.Provider>
     </ScorerContext.Provider>
     </SportNavContext.Provider>

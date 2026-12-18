@@ -31,7 +31,7 @@ export function rememberTeamLogos(teams: TeamLogo[]): TeamLogo[] {
   return all;
 }
 
-const HEADSHOT: Record<string, string> = { Eishockey: "nhl", NFL: "nfl", "Fußball": "soccer" };
+const HEADSHOT: Record<string, string> = { Eishockey: "nhl", NFL: "nfl", "Fußball": "soccer", NBA: "nba" };
 
 /** Bild für einen Tipp: Spielerfoto oder Team-Logo (Team aus Markt/Auswahl, sonst Heimteam) */
 function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
@@ -60,6 +60,8 @@ function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
 }
 
 export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
+  // NBA-Tipp aus den Top-Tipps: unverändert wie in der NBA-Kombi zeigen
+  if (leg.nbaPick) return { ...leg.nbaPick, odds: leg.odds ?? leg.nbaPick.odds };
   const values = leg.values ?? [];
   const n = values.length;
   const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) ? "Spieler" : "Team";
@@ -87,13 +89,13 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
     odds: leg.odds,
     playerId: leg.playerId,
     ...imagesFor(leg, teams),
-    sport: leg.sport,
+    sport: leg.sport === "NBA" ? undefined : leg.sport,
     unitLabel: leg.unit,
     binary: leg.binary ?? (!leg.values && leg.line === undefined && parsedLine === undefined),
   };
 }
 
-export default function SportKombi({ onSaved, onOpenPlayer, teams = [] }: { onSaved: () => void; onOpenPlayer?: (id: string) => void; teams?: TeamLogo[] }) {
+export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introText }: { onSaved: () => void; onOpenPlayer?: (id: string) => void; teams?: TeamLogo[]; introText?: string }) {
   const slip = useSportSlip();
   const allTeams = useMemo(() => rememberTeamLogos(teams), [teams]);
   const picks = useMemo(() => slip.legs.map((leg) => legToPick(leg, allTeams)), [slip.legs, allTeams]);
@@ -110,7 +112,7 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [] }: { onSa
       onClearPicks={() => slip.clear()}
       onSaveSlip={(_picks, stake) => { slip.save(stake); onSaved(); }}
       onOpenPlayer={onOpenPlayer ? (p) => { if (p.id) onOpenPlayer(p.id); } : undefined}
-      introText="Alle Märkte, Team-, Spieler- und Torschützen-Auswahlen – hinzufügen mit „+“ in den Begegnungen, bei Teams oder Spielern."
+      introText={introText ?? "Alle Märkte, Team-, Spieler- und Torschützen-Auswahlen – hinzufügen mit „+“ in den Begegnungen, bei Teams oder Spielern."}
     />
   );
 }

@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Flame, Trophy, Circle, Shield, Target } from "lucide-react";
+import { Flame, Trophy, Circle, Shield, Target, Layers3, Ticket } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
-import { useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
+import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
+import SportKombi from "@/components/sport/SportKombi";
+import SportSlips from "@/components/sport/SportSlips";
+import type { Pick as NbaPick } from "@/lib/nba/picks";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { buildRow } from "@/components/courtvision/AnalysisBoard";
 import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "@/lib/nba/picks";
@@ -17,37 +20,30 @@ import { candidatesFor as nflCandidates } from "../nfl/NflDashboard";
 
 /** Top-Tipps: die stärksten Tipps aller Sportarten an einem Ort */
 
-type View = "all" | "nba" | "soccer" | "nhl" | "nfl";
+type View = "all" | "nba" | "soccer" | "nhl" | "nfl" | "combined" | "slips";
+type SportView = "nba" | "soccer" | "nhl" | "nfl";
 const NAV = [
   { id: "all" as const, label: "Alle", icon: Flame },
   { id: "nba" as const, label: "NBA", icon: Trophy },
   { id: "soccer" as const, label: "Fußball", icon: Circle },
   { id: "nhl" as const, label: "Eishockey", icon: Target },
   { id: "nfl" as const, label: "NFL", icon: Shield },
+  { id: "combined" as const, label: "Kombis", icon: Layers3 },
+  { id: "slips" as const, label: "Scheine", icon: Ticket },
 ];
 const TITLES = {
   nba: { title: "NBA", text: "Die stärksten NBA-Tipps der nächsten Spiele – Punkte, Dreier, Rebounds, Assists, Teams." },
   soccer: { title: "Fußball", text: "Die stärksten Fußball-Tipps aus allen Ligen." },
   nhl: { title: "Eishockey", text: "Die stärksten NHL-Tipps." },
   nfl: { title: "NFL", text: "Die stärksten NFL-Tipps." },
+  combined: { title: "Kombi – alle Sportarten", text: "Deine gemeinsame Kombi aus NBA, Fußball, Eishockey und NFL – hinzufügen mit „+“ bei den Top-Tipps." },
+  slips: { title: "Scheine – alle Sportarten", text: "Deine gespeicherten Scheine aus den Top-Tipps." },
 };
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
-const EMOJI: Record<Exclude<View, "all">, string> = { nba: "🏀", soccer: "⚽", nhl: "🏒", nfl: "🏈" };
+const EMOJI: Record<SportView, string> = { nba: "🏀", soccer: "⚽", nhl: "🏒", nfl: "🏈" };
 const HORIZON = 24 * 3600e3;
-const NBA_KOMBI_KEY = "courtvision-kombi-draft-v1";
 
-type Tip = { key: string; sport: Exclude<View, "all">; label: string; game: string; date: string; rate: number; hits?: number; games?: number; leg?: SlipLeg; nbaId?: string };
-
-function nbaSelected(): string[] {
-  try { const d = JSON.parse(localStorage.getItem(NBA_KOMBI_KEY) ?? "null"); return Array.isArray(d?.selectedIds) ? d.selectedIds : []; } catch { return []; }
-}
-function addNba(id: string) {
-  let d: Record<string, unknown> = {};
-  try { d = JSON.parse(localStorage.getItem(NBA_KOMBI_KEY) ?? "null") ?? {}; } catch { d = {}; }
-  const ids = Array.isArray(d.selectedIds) ? (d.selectedIds as string[]) : [];
-  if (!ids.includes(id)) ids.push(id);
-  localStorage.setItem(NBA_KOMBI_KEY, JSON.stringify({ manualSlipPicks: [], manualTeamSlipPicks: [], manualOdds: {}, snapshots: [], ...d, selectedIds: ids, savedAt: new Date().toISOString() }));
-}
+type Tip = { key: string; sport: SportView; label: string; game: string; date: string; rate: number; hits?: number; games?: number; leg?: SlipLeg };
 
 const when = (iso: string) => new Date(iso).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 
@@ -73,13 +69,20 @@ function otherTips<M extends { eventId: string; date: string }>(
       .map((c) => ({ key: c.leg.id, sport, label: c.leg.label, game: c.leg.matchLabel, date: c.leg.date, rate: c.p, hits: c.rate.hits, games: c.rate.games, leg: c.leg })));
 }
 
+/** NBA-Tipp als Eintrag für die gemeinsame Kombi (wird dort wie in der NBA-Kombi gezeigt) */
+function nbaLeg(tip: NbaPick, game: string, date: string, rate: number): SlipLeg {
+  return { id: `nba:${tip.id}`, sport: "NBA", eventId: tip.gameId, date, matchLabel: game, label: describePick(tip), rate, playerId: tip.playerId, nbaPick: tip };
+}
+
 export default function TopTipsDashboard() {
+  return <SlipScopeProvider scope="alle"><TopTips /></SlipScopeProvider>;
+}
+
+function TopTips() {
   const [view, setView] = useState<View>("all");
   useBackNavigation("top-view", view, setView, "all");
   const [min, setMin] = useState(75);
-  const slip = useSportSlip();
-  const [nbaIds, setNbaIds] = useState<string[]>([]);
-  useEffect(() => setNbaIds(nbaSelected()), []);
+  const slip = useSportSlip("alle");
 
   const nba = useJson<DashboardData>("/api/dashboard");
   const soccer = useJson<FootballSnapshot>("/api/football");
@@ -97,7 +100,9 @@ export default function TopTipsDashboard() {
         for (const tip of best) {
           const row = buildRow(tip);
           if (row.rate === undefined) continue;
-          all.push({ key: tip.id, sport: "nba", label: describePick(tip), game: `${g.awayTeam.abbreviation} @ ${g.homeTeam.abbreviation}`, date: g.date as string, rate: Math.round(row.rate * 100), hits: row.hits, games: row.values.length, nbaId: tip.id });
+          const game = `${g.awayTeam.abbreviation} @ ${g.homeTeam.abbreviation}`;
+          const rate = Math.round(row.rate * 100);
+          all.push({ key: tip.id, sport: "nba", label: describePick(tip), game, date: g.date as string, rate, hits: row.hits, games: row.values.length, leg: nbaLeg(tip, game, g.date as string, rate) });
         }
       }
     }
@@ -109,13 +114,11 @@ export default function TopTipsDashboard() {
 
   const loading = [nba, soccer, nhl, nfl].some((d) => d === null);
   const shown = tips.filter((t) => (view === "all" || t.sport === view) && t.rate >= min);
-  const count = (s: Exclude<View, "all">) => tips.filter((t) => t.sport === s && t.rate >= min).length;
+  const count = (s: SportView) => tips.filter((t) => t.sport === s && t.rate >= min).length;
 
-  const inSlip = (t: Tip) => (t.nbaId ? nbaIds.includes(t.nbaId) : slip.legs.some((l) => l.id === t.key));
-  const add = (t: Tip) => {
-    if (t.nbaId) { addNba(t.nbaId); setNbaIds(nbaSelected()); }
-    else if (t.leg) slip.add(t.leg);
-  };
+  const inSlip = (t: Tip) => !!t.leg && slip.legs.some((l) => l.id === t.leg!.id);
+  const add = (t: Tip) => { if (t.leg) slip.add(t.leg); };
+  const isList = view !== "combined" && view !== "slips";
 
   return (
     <SportShell sport="toptipps" sportName="Top-Tipps" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={`${tips.length} Tipps`}>
@@ -125,10 +128,13 @@ export default function TopTipsDashboard() {
             <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>ALLE SPORTARTEN</div>
             <h1 style={{ margin: "4px 0", fontSize: 44, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Top-Tipps</h1>
             <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 24 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
-            <a href="/tiktok" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 10, minHeight: 44, padding: "0 16px", borderRadius: 12, background: C.gold, color: C.bg, fontWeight: 800, textDecoration: "none" }}>🎬 TikTok-Video des Tages</a>
           </section>
         )}
 
+        {view === "combined" && <SportKombi onSaved={() => setView("slips")} introText="NBA, Fußball, Eishockey und NFL gemischt – hinzufügen mit „+“ in der Top-Tipps-Liste." />}
+        {view === "slips" && <SportSlips onRestored={() => setView("combined")} />}
+
+        {isList && <>
         <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {[75, 80, 85, 90].map((v) => (
@@ -164,7 +170,14 @@ export default function TopTipsDashboard() {
             })}
           </section>
         )}
-        <p style={{ margin: 0, fontSize: 12, color: C.muted }}>NBA-Tipps landen in der NBA-Kombi, alle anderen im Sport-Schein (Kombis bei Fußball/Eishockey/NFL).</p>
+        {slip.legs.length > 0 && (
+          <button type="button" onClick={() => setView("combined")}
+            style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${C.gold}`, background: C.gold, color: C.bg, fontWeight: 800, fontSize: 15, cursor: "pointer" }}>
+            Kombi ansehen ({slip.legs.length} {slip.legs.length === 1 ? "Tipp" : "Tipps"})
+          </button>
+        )}
+        <p style={{ margin: 0, fontSize: 12, color: C.muted }}>Mit „+“ landet ein Tipp in der gemeinsamen Kombi der Top-Tipps (alle Sportarten). Jede Sportart hat zusätzlich ihre eigene Kombi.</p>
+        </>}
       </div>
     </SportShell>
   );

@@ -1,13 +1,17 @@
 name: TikTok-Video
 
-# Baut das tägliche TikTok-Video (echte Tipps → Stimme → Video) und legt es im
-# Cloudflare-KV-Speicher ab. Die App zeigt es unter /tiktok zum Teilen und Herunterladen.
-# Angestoßen vom Cloudflare-Zeitplan (custom-worker.ts), vom Knopf „Neu erstellen“ in der App
-# oder von Hand (Actions → TikTok-Video → Run workflow).
+# Baut ein TikTok-Video aus einer Kombi (Knopf „Video mit Stimme“ in der App):
+# Auftrag aus dem Cloudflare-KV-Speicher → Szenen → Stimme → Video → zurück in den KV-Speicher.
+# Ohne Auftrag (von Hand gestartet) nimmt es die Tipps des Tages von der CourtEdge-Seite.
 # Braucht zusätzlich das Repository-Secret ELEVENLABS_API_KEY (Stimme „Anime baller“).
 
 on:
   workflow_dispatch:
+    inputs:
+      job:
+        description: "Auftrags-ID aus der App (leer = Tipps des Tages)"
+        required: false
+        default: ""
 
 concurrency:
   group: tiktok-video
@@ -21,6 +25,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      JOB: ${{ inputs.job }}
     steps:
       - name: Schlüssel prüfen
         run: |
@@ -40,8 +45,17 @@ jobs:
           npm install --prefix tiktok --no-save --no-audit --no-fund playwright@1
           npx --prefix tiktok playwright install --with-deps chromium
 
-      - name: Echte Tipps holen
-        run: npx -y tsx@4 scripts/tiktok-tips.ts
+      - name: Tipps holen (Auftrag aus der App oder Tipps des Tages)
+        run: |
+          if [ -n "$JOB" ]; then
+            [[ "$JOB" =~ ^[a-z0-9]{8,32}$ ]] || { echo "::error::Ungültige Auftrags-ID"; exit 1; }
+            ID=$(bash scripts/cf-kv-id.sh)
+            curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/tiktok-job-${JOB}" > tips.json
+            jq -e '.kombi | length > 0' tips.json
+          else
+            npx -y tsx@4 scripts/tiktok-tips.ts
+          fi
 
       - name: Szenen bauen
         run: node tiktok/make-scenes.mjs tips.json tiktok/scenes.json
@@ -52,13 +66,13 @@ jobs:
       - name: Video rendern
         run: |
           MASCOT=none CRF=24 node tiktok/render.mjs tiktok/scenes.json out/tiktok.mp4
-          SIZE=$(stat -c %s out/tiktok.mp4)
-          echo "Größe: $SIZE Bytes"
-          # KV nimmt höchstens 25 MB pro Eintrag
-          if [ "$SIZE" -gt 24000000 ]; then
-            ffmpeg -y -v error -i out/tiktok.mp4 -c:v libx264 -crf 29 -preset medium -c:a copy -movflags +faststart out/small.mp4
+          # KV nimmt höchstens 25 MB pro Eintrag – notfalls stärker komprimieren
+          for CRF in 28 32 36; do
+            SIZE=$(stat -c %s out/tiktok.mp4); echo "Größe: $SIZE Bytes"
+            [ "$SIZE" -le 24000000 ] && break
+            ffmpeg -y -v error -i out/tiktok.mp4 -c:v libx264 -crf $CRF -preset medium -c:a copy -movflags +faststart out/small.mp4
             mv out/small.mp4 out/tiktok.mp4
-          fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -72,8 +86,16 @@ jobs:
         run: |
           ID=$(bash scripts/cf-kv-id.sh)
           BASE="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values"
+          KEY="${JOB:-daily}"
           curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
-            --data-binary @out/tiktok.mp4 "$BASE/tiktok-video" | jq -e '.success'
+            --data-binary @out/tiktok.mp4 "$BASE/tiktok-video-${KEY}?expiration_ttl=259200" | jq -e '.success'
           jq --arg at "$(date -u +%FT%TZ)" --argjson size "$(stat -c %s out/tiktok.mp4)" '. + {createdAt: $at, size: $size}' out/info.json > out/info-full.json
           curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
-            --data-binary @out/info-full.json "$BASE/tiktok-video-info" | jq -e '.success'
+            --data-binary @out/info-full.json "$BASE/tiktok-info-${KEY}?expiration_ttl=259200" | jq -e '.success'
+
+      - name: Fehler an die App melden
+        if: failure() && env.JOB != ''
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          echo '{"error":true}' | curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" --data-binary @- \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/tiktok-info-${JOB}?expiration_ttl=259200"

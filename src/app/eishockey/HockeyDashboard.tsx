@@ -15,7 +15,7 @@ import SportMatchups, { type MatchupGame, type MatchupTeam } from "@/components/
 import SportSlips from "@/components/sport/SportSlips";
 import SportShell from "@/components/sport/SportShell";
 import SportLive from "@/components/sport/SportLive";
-import { useSportSlip } from "@/components/sport/useSportSlip";
+import { SlipScopeProvider, useSportSlip } from "@/components/sport/useSportSlip";
 import Overview from "@/components/courtvision/Overview";
 import type { LiveGame } from "@/components/courtvision/LiveCenter";
 import type { LiveEvent } from "@/app/api/sport-live/route";
@@ -627,7 +627,7 @@ export default function HockeyDashboard() {
   useBackNavigation("nhl-view", view, setView, "overview");
   const backToTeams = useBackNavigation("nhl-team", teamId, setTeamId, null);
   const [live, setLive] = useState<Record<string, LiveGame>>({});
-  const slip = useSportSlip();
+  const slip = useSportSlip("eishockey");
 
   useEffect(() => {
     fetch("/api/nhl", { cache: "no-store" })
@@ -694,6 +694,7 @@ export default function HockeyDashboard() {
     <SportNavContext.Provider value={{ openPlayer, openTeam }}>
     <ScorerContext.Provider value={scorers}>
     <ProjectionContext.Provider value={Object.fromEntries((data?.projections ?? []).map((p) => [p.eventId, p]))}>
+    <SlipScopeProvider scope="eishockey">
     <SportShell sport="eishockey" sportName="Eishockey" nav={NAV} active={view} onChange={go} titles={TITLES}
       dayInfo={data ? `${soon.length} Spiele in 24 Std.` : "Lädt …"}>
       {error && <p style={{ color: C.loss }}>{error}</p>}
@@ -738,6 +739,7 @@ export default function HockeyDashboard() {
       )}
       {view !== "slips" && view !== "combined" && <SportSlip onOpen={() => go("combined")} />}
     </SportShell>
+    </SlipScopeProvider>
     </ProjectionContext.Provider>
     </ScorerContext.Provider>
     </SportNavContext.Provider>

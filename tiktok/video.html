@@ -894,6 +894,7 @@ function tipTile(tip, x, y, w, h, t, appear) {
   rr(0, 0, w, h, 24); ctx.fillStyle = "rgba(20,8,10,.94)"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = color; ctx.stroke();
 
   const pad = Math.round(w * 0.07);
+  if (h < 330) { compactTile(tip, w, h, pad, color, t, appear); ctx.restore(); return; }
   const small = w < 260;
   // Kopf: Sport-Band
   ctx.save(); rr(0, 0, w, small ? 58 : 66, 24); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(0, 0, w, small ? 58 : 66); ctx.restore();
@@ -954,6 +955,45 @@ function tipTile(tip, x, y, w, h, t, appear) {
   ctx.restore();
 }
 
+/** Kleine Kachel für große Kombis (mehr als 8 Tipps): Kopf, Name, Tipp, Balken. */
+function compactTile(tip, w, h, pad, color, t, appear) {
+  const p = Math.round(tip.pct * clamp((appear - 0.6) / 0.8));
+  ctx.save(); rr(0, 0, w, 46, 24); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(0, 0, w, 46); ctx.restore();
+  ctx.textBaseline = "middle";
+  ctx.font = `26px ${EMOJI}`; ctx.fillStyle = C.ink; ctx.fillText(SPORT[tip.sport].icon, pad - 4, 25);
+  ctx.font = `34px ${D}`; ctx.textAlign = "right"; ctx.fillText(`${p}%`, w - pad, 25); ctx.textAlign = "left";
+  ctx.font = `500 18px ${B}`; ctx.fillText(fitText(tip.sport, w - pad * 2 - 90), pad + 30, 25);
+  ctx.textBaseline = "alphabetic";
+  const big = h > 260;
+  let cy = big ? 76 : 70;
+  // Spiel klein, dann Name (bis zwei Zeilen), dann grüner Tipp
+  ctx.font = `500 18px ${B}`; ctx.fillStyle = C.muted;
+  if (big && tip.match && tip.match !== tip.title) { ctx.fillText(fitText(tip.match, w - pad * 2), pad, cy); cy += 8; } else cy -= 18;
+  const nameSize = big ? 40 : 36;
+  ctx.font = `${nameSize}px ${D}`; ctx.fillStyle = C.text;
+  const team = tip.title.includes("–");
+  const names = team ? tip.title.toUpperCase().split(" – ").map((x, i, a) => (i < a.length - 1 ? `${x} –` : x)) : [tip.title.toUpperCase()];
+  for (const line of names.slice(0, 2)) {
+    cy += nameSize;
+    ctx.save(); fitFont(line, w - pad * 2, nameSize, 20, (sz) => `${sz}px ${D}`); ctx.fillText(fitText(line, w - pad * 2), pad, cy); ctx.restore();
+  }
+  cy += 12;
+  // Tipp nie abschneiden: notfalls kleinere Schrift, bis er in drei Zeilen passt
+  let bs = big ? 30 : 26, lines;
+  for (;;) {
+    ctx.font = `${bs}px ${D}`;
+    lines = wrap(tip.bet.toUpperCase(), w - pad * 2 - 12);
+    if (lines.length <= 3 || bs <= 18) break;
+    bs -= 2;
+  }
+  const bh = lines.length * bs + 12;
+  rr(pad - 4, cy, w - pad * 2 + 8, bh, 10); ctx.fillStyle = C.hit; ctx.fill();
+  ctx.fillStyle = C.ink; lines.forEach((line, i) => ctx.fillText(fitText(line, w - pad * 2 - 8), pad + 4, cy + bs * (i + 1) - 2));
+  const barY = h - 22, barW = w - pad * 2;
+  rr(pad, barY, barW, 10, 5); ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fill();
+  rr(pad, barY, Math.max(10, barW * p / 100), 10, 5); ctx.fillStyle = tip.pct >= 75 ? C.hit : tip.pct >= 60 ? C.line : "#ff9a5c"; ctx.fill();
+}
+
 function fitText(text, maxW) {
   if (ctx.measureText(text).width <= maxW) return text;
   let cut = text;
@@ -961,14 +1001,33 @@ function fitText(text, maxW) {
   return `${cut}…`;
 }
 
+/** Kombi: Tipp i ist dran, sobald sein Name fällt, bis der nächste Name fällt. */
+function cueActive(scene, tips, i, t) {
+  const norm = (w) => w.toUpperCase().replace(/[^A-ZÄÖÜß0-9]/g, "");
+  if (!scene._cues) {
+    let from = 0;
+    scene._cues = tips.map((tip) => {
+      const k = scene.words.findIndex((wd, j) => j >= from && norm(wd.w).startsWith(tip.cue));
+      if (k < 0) return null;
+      from = k + 1;
+      return scene.words[k].t;
+    });
+  }
+  const start = scene._cues[i];
+  if (start == null || t < start) return false;
+  const next = scene._cues.slice(i + 1).find((x) => x != null);
+  return t < (next ?? scene.end - 1.2);
+}
+
 function gridScene(t, level, scene) {
   const tips = DATA.tips;
   const local = t - scene.start;
   // Titel
   ctx.textAlign = "left";
-  ctx.font = `96px ${D}`; bold("ALLE TIPPS", 60, 320, C.text, C.ink, 12);
-  const w1 = ctx.measureText("ALLE TIPPS ").width;
-  bold("AUF EINEN BLICK", 60 + w1, 320, C.accent, C.ink, 12);
+  const [t1, t2] = scene.title ?? ["ALLE TIPPS", "AUF EINEN BLICK"];
+  ctx.font = `96px ${D}`; bold(t1, 60, 320, C.text, C.ink, 12);
+  const w1 = ctx.measureText(`${t1} `).width;
+  bold(t2, 60 + w1, 320, C.accent, C.ink, 12);
   ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`${DAY()} · ${tips.length} TIPPS`, 62, 370);
 
   const { cols, rows } = gridShape(tips.length);
@@ -978,7 +1037,11 @@ function gridScene(t, level, scene) {
     const col = i % cols, row = Math.floor(i / cols);
     const appear = (local - 0.2 - i * 0.22) / 0.35;
     // kurzes Aufleuchten, wenn die Sportart gerade gesagt wird
-    const said = scene.words.find((wd) => t >= wd.t && t <= wd.e + 0.2 && wd.w.toUpperCase().replace(/[^A-ZÄÖÜß]/g, "").startsWith(tip.sport.slice(0, 4)));
+    // (Kombi: wenn der Name des Tipps fällt – dann bis zum nächsten Tipp markiert)
+    const norm = (w) => w.toUpperCase().replace(/[^A-ZÄÖÜß0-9]/g, "");
+    const said = tip.cue
+      ? cueActive(scene, tips, i, t)
+      : scene.words.find((wd) => t >= wd.t && t <= wd.e + 0.2 && norm(wd.w).startsWith(tip.sport.slice(0, 4)));
     const x = gx + col * (w + gap), y = gy + row * (h + gap) - (said ? 10 : 0);
     tipTile(tip, x, y, w, h, t, appear);
     if (said) { ctx.save(); rr(x - 4, y - 4, w + 8, h + 8, 28); ctx.lineWidth = 6; ctx.strokeStyle = C.line; ctx.stroke(); ctx.restore(); }

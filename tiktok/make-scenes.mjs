@@ -7,11 +7,16 @@
  * Intro und Outro haben festen Text (ohne Datum und Anzahl), damit derselbe
  * Lip-Sync-Clip aus tiktok/avatar/ jeden Tag passt. Datum steht nur im Bild.
  * Die Sprechtexte der Tipps entstehen nur aus den Zahlen in tips.json.
+ *
+ * Kombi-Video (Knopf „Video mit Stimme“ in der App): statt tips.json eine Datei
+ * { date, kombi: [{ sport, title, bet, pct, match, time }] } – dann zeigt das Video
+ * genau diese Tipps und der Sprecher liest jeden einzeln vor.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 mkdirSync("out", { recursive: true });
 
 const src = JSON.parse(readFileSync(process.argv[2] ?? "tips.json", "utf8"));
+src.date ??= new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
 const target = process.argv[3] ?? "tiktok/scenes.json";
 const PER_SPORT = Number(process.env.PER_SPORT ?? 2); // höchstens 8 Kacheln im Raster
 
@@ -65,7 +70,18 @@ function fussball(t) {
 
 const build = { nba, nfl, nhl, fussball };
 const tips = [];
-for (const key of Object.keys(SPORT)) {
+const KOMBI = Array.isArray(src.kombi);
+const ICON = { NBA: "🏀", NFL: "🏈", EISHOCKEY: "🏒", FUSSBALL: "⚽" };
+const SPOKEN = { NBA: "NBA", NFL: "NFL", EISHOCKEY: "Eishockey", FUSSBALL: "Fußball" };
+// erstes Wort des Namens – daran erkennt das Video, welcher Tipp gerade vorgelesen wird
+const cueOf = (text) => (text.split(/[\s–-]+/).find((w) => w.length > 1) ?? text).toUpperCase().replace(/[^A-ZÄÖÜß0-9]/g, "");
+if (KOMBI) for (const [i, k] of src.kombi.slice(0, 16).entries()) {
+  const sport = ICON[k.sport] ? k.sport : "NBA";
+  const title = String(k.title ?? "").slice(0, 60), bet = String(k.bet ?? "").slice(0, 70);
+  tips.push({ id: `tipp${i + 1}`, sport, icon: ICON[sport], spoken: SPOKEN[sport], match: String(k.match ?? "").slice(0, 60), time: String(k.time ?? ""), title, bet,
+    pct: Math.round(Number(k.pct) || 0), facts: [], cue: cueOf(title), say: `${title}. ${bet}.`, hype: `${title}… ${bet}!` });
+}
+if (!KOMBI) for (const key of Object.keys(SPORT)) {
   for (const [i, t] of (src.tips[key] ?? []).slice(0, PER_SPORT).entries()) {
     const [sport, icon, spoken] = SPORT[key];
     const b = build[key](t);
@@ -83,7 +99,13 @@ if (!tips.length) throw new Error("Keine Tipps in tips.json – heute keine Spie
 
 const sports = [...new Set(tips.map((t) => t.spoken))];
 const list = sports.length > 1 ? `${sports.slice(0, -1).join(", ")} und ${sports.at(-1)}` : sports[0];
-const scenes = [
+const read = tips.map((t, i) => `${i === tips.length - 1 && tips.length > 1 ? "Und zum Schluss: " : ""}${t.title}… ${t.bet}!`).join(" ");
+const scenes = KOMBI ? [
+  { id: "intro", say: "Hier kommt meine Kombi.", hype: "Yo, Leute! Hier kommt meine Kombi… Statistik pur. LOS GEHT'S!!!", banner: `MEINE KOMBI · ${wd} ${dm}`, day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
+  { id: "tipps", grid: true, title: ["MEINE", "KOMBI"], say: "Hier sind alle Tipps.", hype: `${tips.length} Tipps! ${read} Screenshot machen!!!` },
+  ...tips.map(({ spoken, ...t }) => t),
+  { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },
+] : [
   { id: "intro", say: "Die Tipps des Tages sind da.", hype: "Yo, Leute! Die Tipps des Tages sind da… Statistik pur. LOS GEHT'S!!!", banner: `TIPPS DES TAGES · ${wd} ${dm}`, day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
   { id: "tipps", grid: true, say: "Hier sind alle Tipps auf einen Blick.", hype: `Hier sind ALLE Tipps auf einen Blick! ${list}… Screenshot machen – und LOS GEHT'S!!!` },
   ...tips.map(({ spoken, ...t }) => t),
