@@ -19,4 +19,8 @@ jobs:
             {id:"nfl-td", sport:"nfl", eventId:$f, spec:{all:[{e:"P:3117251:rushingTouchdowns+P:3117251:receivingTouchdowns",op:">",v:0.5}]}}
           ]}')
           curl -s -X POST "$W" -H "Content-Type: application/json" -d "$BODY" | jq -c '.results'
+          IDS=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261217" | jq -c '[.events[].id][:8]')
+          MANY=$(jq -nc --argjson ids "$IDS" '{legs: [$ids[] | {id: ., sport:"nhl", eventId: ., spec:{all:[{e:"T",op:">",v:5.5}]}}]}')
+          echo "Viele Spiele ($IDS):"
+          curl -s -o many.out -w "HTTP %{http_code}\n" -X POST "$W" -H "Content-Type: application/json" -d "$MANY"; head -c 400 many.out; echo
           curl -s "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=$NFL" | jq -c '{state: .header.competitions[0].status.type.state, comp: [.header.competitions[0].competitors[] | {homeAway, score, ls: [.linescores[]?.displayValue]}]}'
