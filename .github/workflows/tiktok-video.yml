@@ -93,9 +93,24 @@ jobs:
           curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
             --data-binary @out/info-full.json "$BASE/tiktok-info-${KEY}?expiration_ttl=259200" | jq -e '.success'
 
+      - name: Benachrichtigung aufs Handy
+        if: env.JOB != ''
+        run: |
+          TOKEN=$(jq -r '.token // empty' tips.json)
+          [ -z "$TOKEN" ] && { echo "Kein Push-Schlüssel – keine Benachrichtigung."; exit 0; }
+          N=$(jq '.kombi | length' tips.json)
+          jq -n --arg to "$TOKEN" --arg n "$N" --arg url "/kombi-video/$JOB" \
+            '{to: $to, title: "🎬 Dein Kombi-Video ist fertig", body: "\($n) Tipps mit Stimme – antippen und direkt auf TikTok teilen.", data: {url: $url}, sound: "default", channelId: "default", priority: "high"}' \
+            | curl -sS -X POST -H "Content-Type: application/json" -H "Accept: application/json" --data-binary @- https://exp.host/--/api/v2/push/send || true
+
       - name: Fehler an die App melden
         if: failure() && env.JOB != ''
         run: |
           ID=$(bash scripts/cf-kv-id.sh)
+          TOKEN=$(jq -r '.token // empty' tips.json 2>/dev/null || true)
+          if [ -n "$TOKEN" ]; then
+            jq -n --arg to "$TOKEN" '{to: $to, title: "Kombi-Video hat nicht geklappt", body: "Bitte nochmal auf „Video mit Stimme“ tippen.", sound: "default", channelId: "default"}' \
+              | curl -sS -X POST -H "Content-Type: application/json" --data-binary @- https://exp.host/--/api/v2/push/send || true
+          fi
           echo '{"error":true}' | curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" --data-binary @- \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/tiktok-info-${JOB}?expiration_ttl=259200"

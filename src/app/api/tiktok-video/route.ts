@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
  *        legt den Auftrag im KV-Speicher ab und startet .github/workflows/tiktok-video.yml
  *   GET  /api/tiktok-video?id=…&info=1 → { status: "building" | "ready" | "error", … }
  *   GET  /api/tiktok-video?id=…        → das fertige Video (MP4)
+ * Mit Push-Schlüssel (token) schickt der GitHub-Job eine Benachrichtigung, die /kombi-video/<id> öffnet.
  * Jedes Video kostet ElevenLabs-Guthaben – daher höchstens MAX_PER_DAY Videos am Tag.
  */
 export const dynamic = "force-dynamic";
@@ -54,7 +55,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const e = await env();
   if (!e?.DATA || !e.GH_DISPATCH_TOKEN) return NextResponse.json({ error: "Nicht eingerichtet" }, { status: 503 });
-  const body = (await request.json().catch(() => null)) as { tips?: unknown[] } | null;
+  const body = (await request.json().catch(() => null)) as { tips?: unknown[]; token?: unknown } | null;
+  // Push-Schlüssel der App: Benachrichtigung, sobald das Video fertig ist
+  const token = typeof body?.token === "string" && /^Expo(nent)?PushToken\[[\w-]{10,80}\]$/.test(body.token) ? body.token : undefined;
   const tips = (Array.isArray(body?.tips) ? body!.tips : []).slice(0, MAX_TIPS).map((raw) => {
     const t = (raw ?? {}) as Record<string, unknown>;
     return {
@@ -71,7 +74,7 @@ export async function POST(request: Request) {
   if (count >= MAX_PER_DAY) return NextResponse.json({ error: `Heute schon ${MAX_PER_DAY} Videos gebaut – morgen wieder.` }, { status: 429 });
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-  await e.DATA.put(`tiktok-job-${id}`, JSON.stringify({ at: Date.now(), date: day, kombi: tips }), { expirationTtl: 3 * 86400 });
+  await e.DATA.put(`tiktok-job-${id}`, JSON.stringify({ at: Date.now(), date: day, kombi: tips, token }), { expirationTtl: 3 * 86400 });
   await e.DATA.put(countKey, JSON.stringify(count + 1), { expirationTtl: 2 * 86400 });
   const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/tiktok-video.yml/dispatches`, {
     method: "POST",

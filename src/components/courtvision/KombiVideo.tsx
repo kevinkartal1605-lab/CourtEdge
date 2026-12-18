@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Row } from "./AnalysisBoard";
-import { nativeShareFiles } from "./nativeShare";
+import { nativeShareFiles, inNativeApp } from "./nativeShare";
+import { pushToken } from "@/components/sport/useFavorites";
 
 /**
  * „🎙️ Video mit Stimme“: macht aus der Kombi ein TikTok-Video (Sprecher liest jeden Tipp vor).
@@ -30,6 +31,23 @@ async function toTips(rows: Row[]) {
       pct: Math.round((rate ?? pick.hitRate ?? 0) * 100),
     };
   });
+}
+
+/** Fertiges Video teilen (App → Teilen-Menü, Handy → Teilen-Menü, PC → Download). Gibt den Hinweistext zurück. */
+export async function shareKombiVideo(id: string, caption: string): Promise<string> {
+  if (caption) await navigator.clipboard?.writeText(caption).catch(() => {});
+  const blob = await (await fetch(`/api/tiktok-video?id=${id}`)).blob();
+  const file = new File([blob], `courtedge-kombi-${id}.mp4`, { type: "video/mp4" });
+  if (await nativeShareFiles([file], caption)) return "Beschreibung ist kopiert – in TikTok einfügen.";
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return "Beschreibung ist kopiert – in TikTok einfügen."; }
+    catch (e) { if (e instanceof DOMException && e.name === "AbortError") return ""; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return "Video gespeichert, Beschreibung kopiert.";
 }
 
 export default function KombiVideo({ rows, onStatus }: { rows: Row[]; onStatus?: (text: string) => void }) {
@@ -66,7 +84,7 @@ export default function KombiVideo({ rows, onStatus }: { rows: Row[]; onStatus?:
     if (!rows.length) return;
     setStatus("starting");
     try {
-      const r = await fetch("/api/tiktok-video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tips: await toTips(rows) }) });
+      const r = await fetch("/api/tiktok-video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tips: await toTips(rows), token: pushToken() }) });
       const d = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!r.ok || !d.id) { setStatus("idle"); onStatus?.(d.error ?? "Video konnte nicht gestartet werden."); return; }
       const j = { id: d.id, at: Date.now(), count: rows.length };
@@ -81,19 +99,8 @@ export default function KombiVideo({ rows, onStatus }: { rows: Row[]; onStatus?:
     if (!job) return;
     setBusy(true);
     try {
-      if (caption) await navigator.clipboard?.writeText(caption).catch(() => {});
-      const blob = await (await fetch(`/api/tiktok-video?id=${job.id}`)).blob();
-      const file = new File([blob], `courtedge-kombi-${job.id}.mp4`, { type: "video/mp4" });
-      if (await nativeShareFiles([file], caption)) { onStatus?.("Beschreibung ist kopiert – in TikTok einfügen."); return; }
-      if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); onStatus?.("Beschreibung ist kopiert – in TikTok einfügen."); return; }
-        catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; }
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      onStatus?.("Video gespeichert, Beschreibung kopiert.");
+      const text = await shareKombiVideo(job.id, caption);
+      if (text) onStatus?.(text);
     } catch {
       onStatus?.("Video konnte nicht geladen werden.");
     } finally { setBusy(false); }
@@ -117,7 +124,12 @@ export default function KombiVideo({ rows, onStatus }: { rows: Row[]; onStatus?:
     );
   }
   if (status === "building" || status === "starting") {
-    return <span style={{ fontSize: 12, color: C.gold, fontWeight: 700 }}>⏳ Video wird gebaut{status === "building" ? ` … (${mins} Min., dauert ca. 3–5 Min.)` : " …"}</span>;
+    return (
+      <span style={{ fontSize: 12, color: C.gold, fontWeight: 700 }}>
+        ⏳ Video wird gebaut{status === "building" ? ` … (${mins} Min., dauert ca. 3–5 Min.)` : " …"}
+        {inNativeApp() && pushToken() ? " Du bekommst eine Benachrichtigung, du kannst die App verlassen." : ""}
+      </span>
+    );
   }
   if (status === "error") {
     return (
