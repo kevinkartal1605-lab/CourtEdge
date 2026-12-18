@@ -10,7 +10,25 @@ import { useSportSlip, type SlipLeg } from "./useSportSlip";
  * Die Tipps kommen aus dem Sport-Schein („+“ in Begegnungen, Teams und Spielern).
  */
 
-export type TeamLogo = { name: string; abbr?: string; logo?: string };
+export type TeamLogo = { name: string; abbr?: string; logo?: string; sport?: string };
+
+/* Logos aller Sportarten merken: Scheine gelten für alle Sportarten,
+   jeder Bereich kennt aber nur seine eigenen Teams. */
+const LOGO_KEY = "courtedge-team-logos-v1";
+export function rememberTeamLogos(teams: TeamLogo[]): TeamLogo[] {
+  if (typeof window === "undefined") return teams;
+  let stored: TeamLogo[] = [];
+  try { stored = JSON.parse(window.localStorage.getItem(LOGO_KEY) ?? "[]"); } catch { stored = []; }
+  const map = new Map<string, TeamLogo>(stored.filter((t) => t?.name).map((t) => [t.name, t]));
+  let changed = false;
+  for (const t of teams) {
+    const old = map.get(t.name);
+    if (!old || old.logo !== t.logo || old.abbr !== t.abbr) { map.set(t.name, t); changed = true; }
+  }
+  const all = [...map.values()];
+  if (changed) { try { window.localStorage.setItem(LOGO_KEY, JSON.stringify(all.slice(-3000))); } catch { /* optional */ } }
+  return all;
+}
 
 const HEADSHOT: Record<string, string> = { Eishockey: "nhl", NFL: "nfl", "Fußball": "soccer" };
 
@@ -21,7 +39,7 @@ function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
   const soccer = leg.sport === "Fußball";
   const [a, b] = soccer ? leg.matchLabel.split(" – ") : leg.matchLabel.split(" @ ");
   const home = soccer ? a : b, away = soccer ? b : a;
-  const find = (name?: string) => (name ? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined);
+  const find = (name?: string) => (name ? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase() && t.sport === leg.sport) ?? teams.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined);
   const H = find(home), A = find(away);
   const text = `${leg.market ?? ""} ${leg.pick ?? ""} ${leg.label}`;
   const abbrHit = (t?: TeamLogo) => !!t?.abbr && new RegExp(`(^|[^A-Za-z])${t.abbr}([^A-Za-z]|$)`).test(leg.pick ?? leg.label.split(": ").pop() ?? "");
@@ -66,7 +84,8 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
 
 export default function SportKombi({ onSaved, onOpenPlayer, teams = [] }: { onSaved: () => void; onOpenPlayer?: (id: string) => void; teams?: TeamLogo[] }) {
   const slip = useSportSlip();
-  const picks = useMemo(() => slip.legs.map((leg) => legToPick(leg, teams)), [slip.legs, teams]);
+  const allTeams = useMemo(() => rememberTeamLogos(teams), [teams]);
+  const picks = useMemo(() => slip.legs.map((leg) => legToPick(leg, allTeams)), [slip.legs, allTeams]);
   const odds = useMemo(() => Object.fromEntries(slip.legs.filter((l) => l.odds).map((l) => [l.id, l.odds as number])), [slip.legs]);
 
   return (

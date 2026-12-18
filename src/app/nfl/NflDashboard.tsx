@@ -10,7 +10,7 @@ import AthleteBioCard from "@/components/sport/AthleteBioCard";
 import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import ThresholdChart, { type ChartMetric } from "@/components/sport/ThresholdChart";
 import SportSlip, { AddToSlip } from "@/components/sport/SportSlip";
-import SportKombi from "@/components/sport/SportKombi";
+import SportKombi, { rememberTeamLogos } from "@/components/sport/SportKombi";
 import SportMatchups, { type MatchupGame, type MatchupTeam } from "@/components/sport/SportMatchups";
 import SportSlips from "@/components/sport/SportSlips";
 import SportShell from "@/components/sport/SportShell";
@@ -725,8 +725,8 @@ export default function NflDashboard() {
   const scorers = useMemo(() => (data ? nflScorers(data) : {}), [data]);
   const teamLogos = useMemo(() => {
     const map = new Map<string, { name: string; abbr?: string; logo?: string }>();
-    for (const m of data?.games ?? []) for (const t of [m.home.team, m.away.team]) map.set(t.name, { name: t.name, abbr: t.abbreviation, logo: t.logo || `https://a.espncdn.com/i/teamlogos/nfl/500/${t.abbreviation.toLowerCase()}.png` });
-    return [...map.values()];
+    for (const m of data?.games ?? []) for (const t of [m.home.team, m.away.team]) map.set(t.name, { sport: "NFL", name: t.name, abbr: t.abbreviation, logo: t.logo || `https://a.espncdn.com/i/teamlogos/nfl/500/${t.abbreviation.toLowerCase()}.png` });
+    return rememberTeamLogos([...map.values()]);
   }, [data]);
   const matchupGames = useMemo((): MatchupGame[] => {
     if (!data) return [];

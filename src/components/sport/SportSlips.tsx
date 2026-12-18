@@ -5,7 +5,7 @@ import SlipsView from "@/components/courtvision/SlipsView";
 import type { SavedSlip, PickResult } from "@/components/courtvision/useSavedSlips";
 import { useSportSlip, type SavedSportSlip } from "./useSportSlip";
 import { useSportSettle } from "./useSportSettle";
-import { legToPick, type TeamLogo } from "./SportKombi";
+import { legToPick, rememberTeamLogos, type TeamLogo } from "./SportKombi";
 
 /**
  * Scheine für Fußball, Eishockey und NFL – dieselbe Ansicht wie bei der NBA
@@ -39,7 +39,8 @@ const noSync = { token: "", setToken: () => {}, enabled: false, status: "", busy
 export default function SportSlips({ onRestored, teams = [] }: { onRestored?: () => void; teams?: TeamLogo[] }) {
   useSportSettle();
   const slip = useSportSlip();
-  const slips = useMemo(() => slip.saved.map((s) => toSavedSlip(s, teams)), [slip.saved, teams]);
+  const allTeams = useMemo(() => rememberTeamLogos(teams), [teams]);
+  const slips = useMemo(() => slip.saved.map((s) => toSavedSlip(s, allTeams)), [slip.saved, allTeams]);
 
   return (
     <SlipsView
