@@ -27,12 +27,14 @@ function nba(t) {
   const [, name, line] = t.title.match(/^(.*) über ([\d,]+) Punkte$/) ?? [, t.title, ""];
   const proj = t.detail.match(/Prognose ([\d,]+)/)?.[1];
   const avg = t.detail.match(/Ø ([\d,]+)/)?.[1];
-  const facts = [avg && ["Saison Ø", avg], proj && ["Prognose", proj]].filter(Boolean);
+  const facts = [avg && ["Saison Ø", de(num(avg))], proj && ["Prognose", de(num(proj))]].filter(Boolean);
   const room = proj && line ? num(proj) - num(line) : 0;
   const hype = `NBA! ${name}… über ${line} Punkte!` +
     (avg ? ` Im Schnitt macht er ${de(num(avg))}` + (proj ? ` – unsere Prognose: ${de(num(proj))}!` : "!") : "") +
     (room >= 2 ? ` Das sind ${de(room)} Punkte Luft.` : "");
-  return { title: name, bet: `Über ${line} Punkte`, facts, hype, match: t.match?.replace(" vs ", " – ") };
+  // „NY vs New York Knicks @ Washington Wizards“ → „New York Knicks @ Washington Wizards“
+  const match = t.match?.includes(" @ ") ? t.match.replace(/^\S+ vs /, "") : t.match?.replace(" vs ", " – ");
+  return { title: name, bet: `Über ${line} Punkte`, facts, hype, match };
 }
 
 function nfl(t) {
@@ -81,7 +83,7 @@ if (!tips.length) throw new Error("Keine Tipps in tips.json – heute keine Spie
 const sports = [...new Set(tips.map((t) => t.spoken))];
 const list = sports.length > 1 ? `${sports.slice(0, -1).join(", ")} und ${sports.at(-1)}` : sports[0];
 const scenes = [
-  { id: "intro", say: "Die Tipps des Tages sind da.", hype: "Yo, Leute! Die Tipps des Tages sind da… Statistik pur. LOS GEHT'S!!!", banner: `TIPPS DES TAGES · ${wd} ${dm}` },
+  { id: "intro", say: "Die Tipps des Tages sind da.", hype: "Yo, Leute! Die Tipps des Tages sind da… Statistik pur. LOS GEHT'S!!!", banner: `TIPPS DES TAGES · ${wd} ${dm}`, day: `${day.toLocaleDateString("de-DE", { weekday: "long", timeZone: "UTC" }).toUpperCase()} · ${dm}` },
   { id: "tipps", grid: true, say: "Hier sind alle Tipps auf einen Blick.", hype: `Hier sind ALLE Tipps auf einen Blick! ${list}… Screenshot machen – und LOS GEHT'S!!!` },
   ...tips.map(({ spoken, ...t }) => t),
   { id: "outro", say: "Alle Prognosen findest du in CourtEdge. Folgen für die Tipps von morgen.", hype: "Alle Prognosen findest du in CourtEdge! Nur Statistik, keine Garantie, ab achtzehn. Folgen – für die Tipps von morgen!!!", banner: "FOLGEN ➜ MORGEN NEUE TIPPS" },

@@ -34,6 +34,8 @@ const EMOJI = "'Noto Color Emoji'";
 
 const ctx = document.getElementById("c").getContext("2d");
 let DATA;
+// Datum fürs Bild, z. B. „FREITAG · 18.12.“ (kommt aus der Intro-Szene)
+const DAY = () => DATA.scenes.find((s) => s.day)?.day ?? "";
 
 let HERO = null;
 window.setup = async (data) => {
@@ -164,7 +166,7 @@ function introCard(t, scene) {
   ctx.font = `150px ${D}`; bold("TIPPS", CARD.w / 2, 210, C.text, C.ink, 14);
   ctx.font = `150px ${D}`; bold("DES TAGES", CARD.w / 2, 350, C.accent, C.ink, 14);
   ctx.font = `700 46px ${B}`; ctx.fillStyle = C.line;
-  ctx.fillText("SONNTAG · 13.12.", CARD.w / 2, 440);
+  ctx.fillText(DAY(), CARD.w / 2, 440);
   const sports = DATA.scenes.filter((s) => s.sport);
   const size = 150, gap = 30, x0 = (CARD.w - (sports.length * size + (sports.length - 1) * gap)) / 2;
   sports.forEach((s, i) => {
@@ -914,7 +916,7 @@ function tipTile(tip, x, y, w, h, t, appear) {
 
   // Spiel + Zeit
   ctx.font = `500 ${small ? 20 : 24}px ${B}`; ctx.fillStyle = C.muted;
-  ctx.fillText(fitText(`${tip.match} · ${tip.time ?? ""}`, w - pad * 2), pad, cy);
+  ctx.fillText(fitText([tip.match, tip.time].filter(Boolean).join(" · "), w - pad * 2), pad, cy);
   cy += small ? 40 : 52;
 
   // Name: Vorname klein, Nachname groß
@@ -925,7 +927,9 @@ function tipTile(tip, x, y, w, h, t, appear) {
   if (first) { ctx.font = `500 ${small ? 22 : 26}px ${B}`; ctx.fillStyle = C.muted; ctx.fillText(fitText(first, w - pad * 2), pad, cy - (small ? 4 : 6)); cy += small ? 40 : 50; }
   ctx.font = `${small ? 44 : 56}px ${D}`;
   // lange Doppelnamen am Bindestrich umbrechen, notfalls Schrift verkleinern
-  wrap(last.replace(/-/g, "- "), w - pad * 2).slice(0, 2).forEach((line) => {
+  // Spiele („Bayern – Bremen“): Heim- und Gastteam je eine Zeile
+  const nameLines = team ? last.split(" – ").map((x, i, a) => (i < a.length - 1 ? `${x} –` : x)) : wrap(last.replace(/-/g, "- "), w - pad * 2);
+  nameLines.slice(0, 2).forEach((line) => {
     line = line.replace(/- /g, "-");
     ctx.save(); fitFont(line, w - pad * 2, small ? 44 : 56, 24, (sz) => `${sz}px ${D}`);
     ctx.fillStyle = C.text; ctx.fillText(line, pad, cy); ctx.restore();
@@ -965,7 +969,7 @@ function gridScene(t, level, scene) {
   ctx.font = `96px ${D}`; bold("ALLE TIPPS", 60, 320, C.text, C.ink, 12);
   const w1 = ctx.measureText("ALLE TIPPS ").width;
   bold("AUF EINEN BLICK", 60 + w1, 320, C.accent, C.ink, 12);
-  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`SONNTAG · 13.12. · ${tips.length} TIPPS`, 62, 370);
+  ctx.font = `500 32px ${B}`; ctx.fillStyle = C.line; ctx.fillText(`${DAY()} · ${tips.length} TIPPS`, 62, 370);
 
   const { cols, rows } = gridShape(tips.length);
   const gx = 40, gy = 400, gw = 860, gh = 1310 - gy, gap = 18;
