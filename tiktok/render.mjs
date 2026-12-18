@@ -5,10 +5,13 @@
  *   node tiktok/voice-elevenlabs.mjs   # erst die Stimme
  *   node tiktok/render.mjs [scenes.json] [out/tiktok.mp4]
  *
+ * Sprechender Avatar statt gezeichneter Figur: Video als out/avatar-<szene>.mp4 ablegen
+ * (z. B. out/avatar-intro.mp4) – es wird in dieser Szene groß eingeblendet.
+ * Figur wählen: MASCOT=held|cool|wolf|ball|robot|coach|kapitaen|abenteurer|krieger (Standard: held).
  * Braucht ffmpeg und Playwright (Chromium). Gezeichnet wird in tiktok/video.html.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -22,7 +25,9 @@ const FPS = 30;
 const GAP = 0.35; // Pause zwischen den Szenen (s)
 const TAIL = 1.2; // Nachlauf am Ende (s)
 
-const scenes = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8"));
+// ONLY="intro,nba" rendert nur diese Szenen (zum Testen)
+const only = process.env.ONLY?.split(",");
+const scenes = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8")).filter((s) => !only || only.includes(s.id));
 const target = process.argv[3] ?? `${OUT}/tiktok.mp4`;
 const timing = JSON.parse(readFileSync(`${OUT}/timing.json`, "utf8"));
 
@@ -34,7 +39,17 @@ const plan = scenes.map((scene, i) => {
   const audio = duration(`${OUT}/${scene.id}.mp3`);
   const len = audio + (i === scenes.length - 1 ? TAIL : GAP);
   const words = (timing[scene.id] ?? []).map((w) => ({ w: w.w, t: t + w.t, e: t + w.e }));
-  const item = { ...scene, start: t, end: t + len, audio, words };
+  // Sprechender Avatar (z. B. aus Dreamina): out/avatar-<id>.mp4 → Einzelbilder
+  let avatar;
+  const clip = `${OUT}/avatar-${scene.id}.mp4`;
+  if (existsSync(clip)) {
+    const dir = `${OUT}/avatar-${scene.id}`;
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    execFileSync("ffmpeg", ["-v", "error", "-i", clip, "-vf", `fps=${FPS},scale=900:-2`, "-q:v", "3", `${dir}/%05d.jpg`]);
+    avatar = { count: readdirSync(dir).length };
+  }
+  const item = { ...scene, start: t, end: t + len, audio, words, avatar };
   t += len;
   return item;
 });
@@ -65,16 +80,26 @@ const env = raw.map((v) => {
   return Number(level.toFixed(3));
 });
 
+
+// Avatar-Bild zu Bild n als data-URL (Dateien direkt laden würde die Leinwand sperren)
+function avatarData(n) {
+  const t = n / FPS;
+  const scene = plan.find((s) => t >= s.start && t < s.end);
+  if (!scene?.avatar) return null;
+  const i = Math.min(scene.avatar.count, Math.max(1, Math.floor((t - scene.start) * FPS) + 1));
+  return `data:image/jpeg;base64,${readFileSync(`${OUT}/avatar-${scene.id}/${String(i).padStart(5, "0")}.jpg`).toString("base64")}`;
+}
+
 // Zeichnen im Browser, Bilder direkt an ffmpeg
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
 await page.goto(pathToFileURL(resolve(HERE, "video.html")).href);
-await page.evaluate(async (data) => window.setup(data), { scenes: plan, env, fps: FPS, total });
+await page.evaluate(async (data) => window.setup(data), { scenes: plan, env, fps: FPS, total, mascot: process.env.MASCOT ?? "held" });
 
 // Vorschau: STILLS="2.5,10,20" speichert nur Einzelbilder zu diesen Sekunden
 if (process.env.STILLS) {
   for (const sec of process.env.STILLS.split(",").map(Number)) {
-    const url = await page.evaluate((frame) => window.frame(frame), Math.round(sec * FPS));
+    const url = await page.evaluate(async ([frame, img]) => window.frame(frame, img), [Math.round(sec * FPS), avatarData(Math.round(sec * FPS))]);
     writeFileSync(`${OUT}/still-${sec}.jpg`, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
   }
   await browser.close();
@@ -93,7 +118,7 @@ const ff = spawn("ffmpeg", [
 
 const started = Date.now();
 for (let f = 0; f < frames; f++) {
-  const url = await page.evaluate((frame) => window.frame(frame), f);
+  const url = await page.evaluate(async ([frame, img]) => window.frame(frame, img), [f, avatarData(f)]);
   const buf = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
   if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
   if (f % 150 === 0) console.log(`Bild ${f}/${frames}`);
