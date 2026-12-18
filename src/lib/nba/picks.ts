@@ -566,16 +566,26 @@ export function buildAutoCandidates(
           // Punkte, Rebounds und Assists werden wieder aus den vorhandenen
           // Spielhistorien und Modellprognosen berechnet. Bet365-Props bleiben
           // zusätzlich verfügbar, falls der Anbieter sie tatsächlich liefert.
-          const playerMarkets = [
-            { market: "PTS" as const, forecastValue: projectedValue(player, "PTS"), getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.points },
-            { market: "REB" as const, forecastValue: projectedValue(player, "REB"), getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.rebounds },
-            { market: "AST" as const, forecastValue: projectedValue(player, "AST"), getValue: (gameStat: PlayerProjection["recentGames"][number]) => gameStat.assists },
+          type GameStat = PlayerProjection["recentGames"][number];
+          const threesOf = (gameStat: GameStat) => Number((gameStat as { threePointersMadePerGame?: number }).threePointersMadePerGame ?? Number.NaN);
+          // Dreier: Prognose aus den letzten 10 Spielen (mit etwas Gewicht auf den letzten 15)
+          const threes = (player.recentGames ?? []).map(threesOf).filter((v) => Number.isFinite(v) && v >= 0);
+          const avg = (list: number[]) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : Number.NaN);
+          const threesForecast = 0.7 * avg(threes.slice(0, 10)) + 0.3 * avg(threes.slice(0, 15));
+          const playerMarkets: { market: "PTS" | "REB" | "AST" | "3PM"; forecastValue: number; usual?: number; getValue: (gameStat: GameStat) => number }[] = [
+            { market: "PTS", forecastValue: projectedValue(player, "PTS"), usual: usualValue(player, "PTS"), getValue: (gameStat) => gameStat.points },
+            { market: "REB", forecastValue: projectedValue(player, "REB"), usual: usualValue(player, "REB"), getValue: (gameStat) => gameStat.rebounds },
+            { market: "AST", forecastValue: projectedValue(player, "AST"), usual: usualValue(player, "AST"), getValue: (gameStat) => gameStat.assists },
+            // Nur echte Dreierschützen (ab ca. 1,2 Dreiern im Schnitt) – sonst wären es nur „Über 0,5“-Tipps
+            ...(threes.length >= 5 && threesForecast >= 1.2
+              ? [{ market: "3PM" as const, forecastValue: threesForecast, usual: avg(threes.slice(0, 15)), getValue: threesOf }]
+              : []),
           ];
           // Punkte mit Marktlinie: nur die echte Buchmacher-Linie, keine erfundene.
           const marketPick = calculateMarketPick(player, forecast.gameId, gameLabel);
           if (marketPick) result.push(marketPick);
 
-          playerMarkets.forEach(({ market, forecastValue, getValue }) => {
+          playerMarkets.forEach(({ market, forecastValue, usual, getValue }) => {
             if (market === "PTS" && marketPick) return;
             const history = (player.recentGames ?? [])
               .map(getValue)
@@ -583,7 +593,7 @@ export function buildAutoCandidates(
               .slice(0, 15);
             if (history.length < 5 || !Number.isFinite(forecastValue)) return;
             // Linie, die ein Buchmacher ungefähr ansetzt – Tipps nur in ihrer Nähe
-            const usualLine = typicalLine(usualValue(player, market) ?? forecastValue);
+            const usualLine = typicalLine(usual !== undefined && Number.isFinite(usual) ? usual : forecastValue);
             const historicalPick = calculateHistoricalPick(
               history,
               forecastValue,
@@ -591,7 +601,7 @@ export function buildAutoCandidates(
               true,
               undefined,
               usualLine + 1,
-              typicalLine(usualLine - Math.max(2, usualLine * 0.3))
+              typicalLine(usualLine - (market === "3PM" ? 1 : Math.max(2, usualLine * 0.3)))
             );
             if (historicalPick.direction === "KEIN TIPP") return;
             result.push({
@@ -860,7 +870,7 @@ export function selectSmartPicks(picks: Pick[], options: SmartSelectionOptions):
 }
 
 export const MARKET_LABELS: Record<string, string> = {
-  PTS: "Punkte", REB: "Rebounds", AST: "Assists", DD: "Double-Double",
+  PTS: "Punkte", REB: "Rebounds", AST: "Assists", "3PM": "Dreier", DD: "Double-Double",
   TD: "Triple-Double", TEAM: "Team-Punkte", TOTAL: "Gesamtpunkte", WINNER: "Sieg", HANDICAP: "Handicap",
 };
 

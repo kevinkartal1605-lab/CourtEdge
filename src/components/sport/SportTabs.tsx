@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { pushToken, syncFavorites } from "./useFavorites";
 import styles from "../courtvision/CourtVisionDashboard.module.css";
 
-export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten";
+export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten" | "toptipps";
 
 const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] = [
   {
@@ -27,6 +27,10 @@ const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] 
     key: "favoriten", href: "/favoriten", label: "Favoriten",
     icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" /></svg>,
   },
+  {
+    key: "toptipps", href: "/top-tipps", label: "Top-Tipps",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-2.9 7-6.6 0-3.9-3-6.3-4.2-9.4-.4 2.2-1.6 3.6-2.8 4.2C12.4 7 10.6 4.4 8 2c.3 3.4-3 6.8-3 11.4C5 18.9 7.6 22 12 22z" /></svg>,
+  },
 ];
 
 /** Die vier Sportarten als oberste Reiter (über Dashboard, Live, Begegnungen …) */
@@ -39,13 +43,13 @@ export default function SportTabs({ active }: { active: SportKey }) {
     return () => window.removeEventListener("courtedge-push-token", sync);
   }, []);
   return (
-    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 5, width: "100%", marginBottom: 10 }}>
+    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 5, width: "100%", marginBottom: 10 }}>
       {SPORTS.map((s) => (
         <a key={s.key} href={s.href} aria-current={s.key === active ? "page" : undefined}
           className={`${styles.navButton} ${s.key === active ? styles.navButtonActive : ""}`}
           style={{ textDecoration: "none", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 3, padding: "8px 2px", textAlign: "center", width: "auto", minHeight: 52 }}>
           {s.icon}
-          <span style={{ fontSize: 10, letterSpacing: 0.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
+          <span style={{ fontSize: 9, letterSpacing: 0.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
         </a>
       ))}
     </nav>

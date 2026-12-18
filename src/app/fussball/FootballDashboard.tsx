@@ -123,7 +123,7 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
 
 type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg };
 
-function candidatesFor(match: UpcomingMatch): Candidate[] {
+export function candidatesFor(match: UpcomingMatch): Candidate[] {
   return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
     match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
   }));

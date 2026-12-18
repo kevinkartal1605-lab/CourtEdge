@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Flame, Trophy, Circle, Shield, Target } from "lucide-react";
+import SportShell from "@/components/sport/SportShell";
+import { useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
+import { buildRow } from "@/components/courtvision/AnalysisBoard";
+import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "@/lib/nba/picks";
+import type { DashboardData } from "@/lib/nba/types";
+import type { FootballSnapshot } from "@/lib/football/types";
+import type { NhlSnapshot } from "@/lib/nhl/types";
+import type { NflSnapshot } from "@/lib/nfl/types";
+import { candidatesFor as soccerCandidates } from "../fussball/FootballDashboard";
+import { candidatesFor as nhlCandidates } from "../eishockey/HockeyDashboard";
+import { candidatesFor as nflCandidates } from "../nfl/NflDashboard";
+
+/** Top-Tipps: die stärksten Tipps aller Sportarten an einem Ort */
+
+type View = "all" | "nba" | "soccer" | "nhl" | "nfl";
+const NAV = [
+  { id: "all" as const, label: "Alle", icon: Flame },
+  { id: "nba" as const, label: "NBA", icon: Trophy },
+  { id: "soccer" as const, label: "Fußball", icon: Circle },
+  { id: "nhl" as const, label: "Eishockey", icon: Target },
+  { id: "nfl" as const, label: "NFL", icon: Shield },
+];
+const TITLES = {
+  nba: { title: "NBA", text: "Die stärksten NBA-Tipps der nächsten Spiele – Punkte, Dreier, Rebounds, Assists, Teams." },
+  soccer: { title: "Fußball", text: "Die stärksten Fußball-Tipps aus allen Ligen." },
+  nhl: { title: "Eishockey", text: "Die stärksten NHL-Tipps." },
+  nfl: { title: "NFL", text: "Die stärksten NFL-Tipps." },
+};
+const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
+const EMOJI: Record<Exclude<View, "all">, string> = { nba: "🏀", soccer: "⚽", nhl: "🏒", nfl: "🏈" };
+const HORIZON = 36 * 3600e3;
+const NBA_KOMBI_KEY = "courtvision-kombi-draft-v1";
+
+type Tip = { key: string; sport: Exclude<View, "all">; label: string; game: string; date: string; rate: number; hits?: number; games?: number; leg?: SlipLeg; nbaId?: string };
+
+function nbaSelected(): string[] {
+  try { const d = JSON.parse(localStorage.getItem(NBA_KOMBI_KEY) ?? "null"); return Array.isArray(d?.selectedIds) ? d.selectedIds : []; } catch { return []; }
+}
+function addNba(id: string) {
+  let d: Record<string, unknown> = {};
+  try { d = JSON.parse(localStorage.getItem(NBA_KOMBI_KEY) ?? "null") ?? {}; } catch { d = {}; }
+  const ids = Array.isArray(d.selectedIds) ? (d.selectedIds as string[]) : [];
+  if (!ids.includes(id)) ids.push(id);
+  localStorage.setItem(NBA_KOMBI_KEY, JSON.stringify({ manualSlipPicks: [], manualTeamSlipPicks: [], manualOdds: {}, snapshots: [], ...d, selectedIds: ids, savedAt: new Date().toISOString() }));
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+
+function useJson<T>(url: string) {
+  const [data, setData] = useState<T | null | "error">(null);
+  useEffect(() => {
+    fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((d) => setData(d as T)).catch(() => setData("error"));
+  }, [url]);
+  return data;
+}
+
+/** Sportarten außer NBA: pro Spiel die besten Tipps (wie „Beste Tipps aller Spiele“) */
+function otherTips<M extends { eventId: string; date: string }>(
+  sport: "soccer" | "nhl" | "nfl", games: M[], fn: (m: M) => { leg: SlipLeg; p: number; rate: { hits: number; games: number } }[],
+): Tip[] {
+  const now = Date.now();
+  return games
+    .filter((m) => { const t = Date.parse(m.date); return t > now && t < now + HORIZON; })
+    .flatMap((m) => fn(m)
+      .filter((c) => c.rate.games >= 8 && c.p >= 75)
+      .sort((a, b) => b.p - a.p || b.rate.games - a.rate.games)
+      .slice(0, 3)
+      .map((c) => ({ key: c.leg.id, sport, label: c.leg.label, game: c.leg.matchLabel, date: c.leg.date, rate: c.p, hits: c.rate.hits, games: c.rate.games, leg: c.leg })));
+}
+
+export default function TopTipsDashboard() {
+  const [view, setView] = useState<View>("all");
+  useBackNavigation("top-view", view, setView, "all");
+  const [min, setMin] = useState(75);
+  const slip = useSportSlip();
+  const [nbaIds, setNbaIds] = useState<string[]>([]);
+  useEffect(() => setNbaIds(nbaSelected()), []);
+
+  const nba = useJson<DashboardData>("/api/dashboard");
+  const soccer = useJson<FootballSnapshot>("/api/football");
+  const nhl = useJson<NhlSnapshot>("/api/nhl");
+  const nfl = useJson<NflSnapshot>("/api/nfl");
+
+  const tips = useMemo(() => {
+    const all: Tip[] = [];
+    if (nba && nba !== "error") {
+      const now = Date.now();
+      for (const g of nba.games ?? []) {
+        const t = g.date ? Date.parse(g.date) : NaN;
+        if (g.status === "completed" || !(t > now && t < now + HORIZON) || !isTodayOrTomorrow(g.date)) continue;
+        const best = selectSmartPicks(buildAutoCandidates([g], nba.forecasts ?? [], nba.teamStats ?? []), { size: 6, maxPerGame: 6, minScore: 55 });
+        for (const tip of best) {
+          const row = buildRow(tip);
+          if (row.rate === undefined) continue;
+          all.push({ key: tip.id, sport: "nba", label: describePick(tip), game: `${g.awayTeam.abbreviation} @ ${g.homeTeam.abbreviation}`, date: g.date as string, rate: Math.round(row.rate * 100), hits: row.hits, games: row.values.length, nbaId: tip.id });
+        }
+      }
+    }
+    if (soccer && soccer !== "error") all.push(...otherTips("soccer", soccer.matches ?? [], soccerCandidates));
+    if (nhl && nhl !== "error") all.push(...otherTips("nhl", nhl.games ?? [], nhlCandidates));
+    if (nfl && nfl !== "error") all.push(...otherTips("nfl", nfl.games ?? [], nflCandidates));
+    return all.sort((a, b) => b.rate - a.rate || (b.games ?? 0) - (a.games ?? 0));
+  }, [nba, soccer, nhl, nfl]);
+
+  const loading = [nba, soccer, nhl, nfl].some((d) => d === null);
+  const shown = tips.filter((t) => (view === "all" || t.sport === view) && t.rate >= min);
+  const count = (s: Exclude<View, "all">) => tips.filter((t) => t.sport === s && t.rate >= min).length;
+
+  const inSlip = (t: Tip) => (t.nbaId ? nbaIds.includes(t.nbaId) : slip.legs.some((l) => l.id === t.key));
+  const add = (t: Tip) => {
+    if (t.nbaId) { addNba(t.nbaId); setNbaIds(nbaSelected()); }
+    else if (t.leg) slip.add(t.leg);
+  };
+
+  return (
+    <SportShell sport="toptipps" sportName="Top-Tipps" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={`${tips.length} Tipps`}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 90 }}>
+        {view === "all" && (
+          <section style={{ padding: "6px 2px" }}>
+            <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>ALLE SPORTARTEN</div>
+            <h1 style={{ margin: "4px 0", fontSize: 44, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Top-Tipps</h1>
+            <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 36 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
+          </section>
+        )}
+
+        <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {[75, 80, 85, 90].map((v) => (
+              <button type="button" key={v} onClick={() => setMin(v)} aria-pressed={min === v}
+                style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${min === v ? C.gold : C.border}`, background: min === v ? C.gold : "transparent", color: min === v ? C.bg : C.text, fontWeight: 800, cursor: "pointer" }}>ab {v} %</button>
+            ))}
+          </div>
+          {view === "all" && (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13, color: C.muted }}>
+              {(["nba", "soccer", "nhl", "nfl"] as const).map((s) => <span key={s}>{EMOJI[s]} {count(s)}</span>)}
+            </div>
+          )}
+        </section>
+
+        {loading && <p style={{ color: C.muted, margin: 0 }}>Lade Tipps aus allen Sportarten …</p>}
+        {!loading && shown.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Gerade keine Tipps ab {min} % in den nächsten 36 Stunden.</p>}
+
+        {shown.length > 0 && (
+          <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "4px 14px" }}>
+            {shown.map((t) => {
+              const on = inSlip(t);
+              return (
+                <div key={t.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
+                  <span style={{ minWidth: 44, textAlign: "center", fontSize: 24, fontWeight: 900, color: t.rate >= 85 ? C.green : t.rate >= 75 ? C.gold : C.orange }}>{t.rate}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 15 }}>{EMOJI[t.sport]} {t.label}</div>
+                    <div style={{ fontSize: 12, color: C.muted }}>{t.game} · {when(t.date)}{t.games ? ` · ${t.hits ?? Math.round((t.rate / 100) * t.games)}/${t.games} Spiele` : ""}</div>
+                  </div>
+                  <button type="button" onClick={() => add(t)} disabled={on} aria-label={on ? "Im Schein" : "Zum Schein"}
+                    style={{ width: 46, height: 46, borderRadius: 12, border: `1px solid ${on ? C.green : C.border}`, background: on ? "rgba(79,202,131,.15)" : "transparent", color: on ? C.green : C.gold, fontSize: 22, fontWeight: 900, cursor: on ? "default" : "pointer" }}>{on ? "✓" : "+"}</button>
+                </div>
+              );
+            })}
+          </section>
+        )}
+        <p style={{ margin: 0, fontSize: 12, color: C.muted }}>NBA-Tipps landen in der NBA-Kombi, alle anderen im Sport-Schein (Kombis bei Fußball/Eishockey/NFL).</p>
+      </div>
+    </SportShell>
+  );
+}
