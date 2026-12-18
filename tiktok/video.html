@@ -158,7 +158,7 @@ function card(t, scene) {
 
   // weißer Blitz beim Szenenwechsel
   const flash = 1 - (t - scene.start) / 0.18;
-  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+  if (flash > 0 && scene.start > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
 }
 
 function introCard(t, scene) {
@@ -863,7 +863,7 @@ function avatarScene(t, level, scene, img) {
   ctx.restore();
 
   const flash = 1 - (t - scene.start) / 0.18;
-  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+  if (flash > 0 && scene.start > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
 }
 
 /* ---------- Alle Tipps auf einem Bild (Raster) ---------- */
@@ -1053,7 +1053,7 @@ function gridScene(t, level, scene) {
   ctx.fillText("% = Chance laut Modell · Statistik · keine Garantie · 18+", 900, 1350); ctx.textAlign = "left";
 
   const flash = 1 - local / 0.18;
-  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
+  if (flash > 0 && scene.start > 0) { ctx.fillStyle = `rgba(255,255,255,${0.55 * flash})`; ctx.fillRect(0, 0, W, H); }
 }
 
 /** Held als Standbild klein in der Ecke (wippt zur Stimme). */
