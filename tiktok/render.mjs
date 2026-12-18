@@ -7,6 +7,7 @@
  *
  * Sprechender Avatar statt gezeichneter Figur: Video als out/avatar-<szene>.mp4 ablegen
  * (z. B. out/avatar-intro.mp4) – es wird in dieser Szene groß eingeblendet.
+ * LONG=1: nach dem Raster zusätzlich jeden Tipp einzeln (lange Version, über 60 s).
  * Figur wählen: MASCOT=held|cool|wolf|ball|robot|coach|kapitaen|abenteurer|krieger (Standard: held).
  * Braucht ffmpeg und Playwright (Chromium). Gezeichnet wird in tiktok/video.html.
  */
@@ -31,7 +32,7 @@ const all = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "ut
 // Alle Tipps (Szenen mit „sport“). Gibt es eine Raster-Szene („grid“), zeigt sie alle auf einmal
 // und die einzelnen Tipp-Szenen entfallen – das Video wird deutlich kürzer.
 const tips = all.filter((s) => s.sport);
-const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport)).filter((s) => !only || only.includes(s.id));
+const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport && process.env.LONG !== "1")).filter((s) => !only || only.includes(s.id));
 const target = process.argv[3] ?? `${OUT}/tiktok.mp4`;
 const timing = JSON.parse(readFileSync(`${OUT}/timing.json`, "utf8"));
 

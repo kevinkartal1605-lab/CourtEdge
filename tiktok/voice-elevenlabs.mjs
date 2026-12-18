@@ -24,7 +24,7 @@ if (!KEY) {
 const all = JSON.parse(readFileSync(process.argv[2] ?? "tiktok/scenes.json", "utf8"));
 // Mit Raster-Szene („grid“) werden die einzelnen Tipps nicht gesprochen. ONLY="tipps" spricht nur diese Szenen.
 const only = process.env.ONLY?.split(",");
-const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport)).filter((s) => !only || only.includes(s.id));
+const scenes = all.filter((s) => !(all.some((x) => x.grid) && s.sport && process.env.LONG !== "1")).filter((s) => !only || only.includes(s.id));
 mkdirSync(OUT, { recursive: true });
 
 /** Zeichen-Zeiten von ElevenLabs → Wörter mit Start und Ende. */
