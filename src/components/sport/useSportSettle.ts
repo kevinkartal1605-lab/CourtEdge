@@ -36,9 +36,16 @@ export function useSportSettle() {
       if (!legs.length) return;
       running = true;
       try {
-        const res = await fetch("/api/sport-settle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ legs: legs.slice(0, 60) }) });
-        if (!res.ok) return;
-        const { results } = (await res.json()) as { results: Record<string, LegResult> };
+        // Ein Spiel pro Abfrage: mehrere ESPN-Spiele auf einmal sprengen das Cloudflare-Rechenlimit
+        const byGame = new Map<string, SettleLeg[]>();
+        for (const l of legs) byGame.set(`${l.sport}:${l.eventId}`, [...(byGame.get(`${l.sport}:${l.eventId}`) ?? []), l]);
+        const results: Record<string, LegResult> = {};
+        for (const group of [...byGame.values()].slice(0, 25)) {
+          try {
+            const res = await fetch("/api/sport-settle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ legs: group }) });
+            if (res.ok) Object.assign(results, ((await res.json()) as { results: Record<string, LegResult> }).results);
+          } catch { /* nächstes Spiel */ }
+        }
         for (const s of todo) {
           const mine = Object.fromEntries(s.legs.filter((l) => results[l.id]).map((l) => [l.id, results[l.id]]));
           if (!Object.keys(mine).length) continue;

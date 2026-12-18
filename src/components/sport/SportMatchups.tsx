@@ -56,7 +56,7 @@ function useGameResults(game: MatchupGame | undefined, sport: SettleSport) {
     let alive = true;
     const legs = [
       { id: "__game", sport, league: game.league, eventId: game.eventId },
-      ...game.tips.slice(0, 12).map((t) => ({ id: t.leg.id, sport, league: game.league, eventId: game.eventId, spec: t.leg.spec })),
+      ...game.tips.slice(0, 8).map((t) => ({ id: t.leg.id, sport, league: game.league, eventId: game.eventId, spec: t.leg.spec })),
     ];
     fetch("/api/sport-settle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ legs }) })
       .then((r) => (r.ok ? r.json() : null))

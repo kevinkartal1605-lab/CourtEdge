@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     if (!leg?.eventId || !/^\d{1,14}$/.test(String(leg.eventId)) || !["soccer", "nhl", "nfl"].includes(leg.sport)) continue;
     const key = `${leg.sport}:${leg.eventId}`;
     if (!games.has(key)) {
-      if (games.size >= 20) break; // Cloudflare-Limit: höchstens 20 Spiele pro Abfrage
+      if (games.size >= 3) break; // Cloudflare-Rechenlimit: wenige Spiele pro Abfrage
       games.set(key, loadGame(leg.sport, leg.league, String(leg.eventId)).catch(() => ({ state: "unknown" as const, vars: {} })));
     }
   }
