@@ -118,7 +118,7 @@ const scenes = KOMBI ? [
 // Infos für die App: Datum, Tipps und fertiger TikTok-Text zum Kopieren
 const tags = ["#prognose", "#sportstatistik", "#prognosendestages", ...sports.map((s) => `#${s.toLowerCase().replace("ß", "ss")}`), "#courtedge"];
 const caption = `🔥 ${KOMBI ? "Meine Prognosen" : "Prognosen des Tages"} · ${wd} ${dm}\n` + tips.map((t) => `${t.icon} ${t.title}: ${t.bet} (${t.pct} %)`).join("\n") +
-  `\n\nNur Statistik, keine Garantie. 18+ · Glücksspiel kann süchtig machen.\n${tags.join(" ")}`;
+  `\n\n🤖 KI-generiert (Figur & Stimme). Nur Statistik, keine Garantie. 18+ · Glücksspiel kann süchtig machen.\n${tags.join(" ")}`;
 writeFileSync(process.env.INFO ?? "out/info.json", JSON.stringify({ date: src.date, label: `${wd} ${dm}`, tips: tips.map(({ id, sport, icon, title, bet, pct, match, time }) => ({ id, sport, icon, title, bet, pct, match, time })), caption }));
 writeFileSync(target, "[\n" + scenes.map((s) => " " + JSON.stringify(s)).join(",\n") + "\n]\n");
 console.log(`${target}: ${tips.length} Tipps (${list}) für ${wd} ${dm}`);

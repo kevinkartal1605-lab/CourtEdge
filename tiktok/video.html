@@ -848,6 +848,7 @@ function avatarScene(t, level, scene, img) {
   ctx.drawImage(img, (size - img.width * s) / 2, (size - img.height * s) / 2, img.width * s, img.height * s);
   ctx.restore();
   rr(0, 0, size, size, 36); ctx.lineWidth = 8; ctx.strokeStyle = color; ctx.stroke();
+  aiBadge(28, 28, 1);
   ctx.restore();
 
   // Banner unter dem Avatar
@@ -1057,6 +1058,27 @@ function gridScene(t, level, scene) {
 }
 
 /** Held als Standbild klein in der Ecke (wippt zur Stimme). */
+/** Kennzeichnung „KI-generiert“ (TikTok verlangt sie für KI-Figur und KI-Stimme) */
+function aiBadge(x, y, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(scale, scale);
+  ctx.font = `700 34px ${B}`;
+  const label = "KI-GENERIERT";
+  const w = ctx.measureText(label).width + 44;
+  rr(0, 0, w, 58, 29); ctx.fillStyle = "rgba(10,6,6,0.82)"; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke();
+  ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText(label, 22, 31);
+  ctx.restore();
+  ctx.textBaseline = "alphabetic";
+}
+function aiNote() {
+  ctx.save();
+  ctx.font = `500 26px ${B}`; ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.textAlign = "right";
+  ctx.fillText("KI-generiert: Figur & Stimme", 880, 228);
+  ctx.restore();
+}
+
 function heroBadge(t, level, img) {
   const r = 120, cx = 160, cy = 1420 - Math.abs(Math.sin(t * 8)) * 14 * level;
   if (level > 0.3) {
@@ -1075,6 +1097,7 @@ function draw(t, level, scene, avatar) {
   ctx.textBaseline = "alphabetic";
   background(t, level, scene);
   header();
+  if (!avatar) aiNote();
   if (avatar) {
     avatarScene(t, level, scene, avatar);
     subtitles(t, scene, 1330);
