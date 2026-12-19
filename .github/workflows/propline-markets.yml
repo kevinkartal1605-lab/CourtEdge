@@ -1,0 +1,23 @@
+name: PropLine Märkte prüfen
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KEY: ${{ secrets.PROPLINE_API_KEY }}
+    steps:
+      - run: |
+          set +e
+          M="h2h,totals,spreads,btts,double_chance,draw_no_bet,team_totals,alternate_totals,alternate_spreads,alternate_team_totals,h2h_h1,totals_h1,spreads_h1,h2h_h2,totals_h2,btts_h1,team_totals_h1,corners,totals_corners,alternate_totals_corners,cards,totals_cards,player_goal_scorer_anytime,player_shots_on_target"
+          for S in soccer_epl soccer_germany_bundesliga; do
+            curl -sS -D h.txt "https://api.prop-line.com/v1/sports/$S/odds?markets=$M&apiKey=$KEY" -o o.json
+            echo "=== $S · übrig: $(grep -i x-daily-remaining h.txt | tr -d '\r')"
+            jq -r 'if type=="array" then "Spiele: \(length)" else . end' o.json | head -3
+            echo "Märkte (Anzahl Buchmacher):"
+            jq -r '[.[]?.bookmakers[]? | .key as $b | .markets[] | {m: .key, b: $b}] | group_by(.m) | map("\(.[0].m): \([.[].b] | unique | length) – \([.[].b] | unique | join(","))") | .[]' o.json | cut -c1-300
+            echo "Tipico-Märkte:"
+            jq -r '[.[]?.bookmakers[]? | select(.key=="tipico") | .markets[].key] | unique | join(", ")' o.json
+            echo "Beispiel Tipico (1. Spiel):"
+            jq -c '[.[]?.bookmakers[]? | select(.key=="tipico")][0].markets[]? | {k: .key, o: [.outcomes[] | "\(.name) \(.description // "") \(.point // "") @\(.price)"]}' o.json | head -20 | cut -c1-300
+          done
