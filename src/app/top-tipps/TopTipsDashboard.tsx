@@ -63,7 +63,7 @@ function otherTips<M extends { eventId: string; date: string }>(
   return games
     .filter((m) => { const t = Date.parse(m.date); return t > now && t < now + HORIZON; })
     .flatMap((m) => fn(m)
-      .filter((c) => c.rate.games >= 8 && c.p >= 75)
+      .filter((c) => c.rate.games >= 8 && c.p >= 70)
       .sort((a, b) => b.p - a.p || b.rate.games - a.rate.games)
       .slice(0, 3)
       .map((c) => ({ key: c.leg.id, sport, label: c.leg.label, game: c.leg.matchLabel, date: c.leg.date, rate: c.p, hits: c.rate.hits, games: c.rate.games, leg: c.leg })));
@@ -81,7 +81,14 @@ export default function TopTipsDashboard() {
 function TopTips() {
   const [view, setView] = useState<View>("all");
   useBackNavigation("top-view", view, setView, "all");
-  const [min, setMin] = useState(75);
+  const min = 70;
+  // Aufteilung nach Trefferquote
+  const BANDS = [
+    { from: 91, to: 100, title: "91–100 %", color: C.green },
+    { from: 81, to: 90, title: "81–90 %", color: C.gold },
+    { from: 70, to: 80, title: "70–80 %", color: C.orange },
+  ];
+  const [openBand, setOpenBand] = useState<number | null>(null);
   const slip = useSportSlip("alle");
 
   const nba = useJson<DashboardData>("/api/dashboard");
@@ -127,7 +134,7 @@ function TopTips() {
           <section style={{ padding: "6px 2px" }}>
             <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>ALLE SPORTARTEN</div>
             <h1 style={{ margin: "4px 0", fontSize: 44, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Top-Tipps</h1>
-            <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 24 Stunden aus NBA, Fußball, Eishockey und NFL – sortiert nach Trefferquote.</p>
+            <p style={{ margin: 0, color: C.muted }}>Die stärksten Tipps der nächsten 24 Stunden aus NBA, Fußball, Eishockey und NFL – aufgeteilt nach Trefferquote: 91–100 %, 81–90 % und 70–80 %.</p>
           </section>
         )}
 
@@ -137,10 +144,17 @@ function TopTips() {
         {isList && <>
         <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {[75, 80, 85, 90].map((v) => (
-              <button type="button" key={v} onClick={() => setMin(v)} aria-pressed={min === v}
-                style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${min === v ? C.gold : C.border}`, background: min === v ? C.gold : "transparent", color: min === v ? C.bg : C.text, fontWeight: 800, cursor: "pointer" }}>ab {v} %</button>
-            ))}
+            <button type="button" onClick={() => setOpenBand(null)} aria-pressed={openBand === null}
+              style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${openBand === null ? C.gold : C.border}`, background: openBand === null ? C.gold : "transparent", color: openBand === null ? C.bg : C.text, fontWeight: 800, cursor: "pointer" }}>Alle · {shown.length}</button>
+            {BANDS.map((b) => {
+              const on = openBand === b.from;
+              return (
+                <button type="button" key={b.from} onClick={() => setOpenBand(on ? null : b.from)} aria-pressed={on}
+                  style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${on ? b.color : C.border}`, background: on ? b.color : "transparent", color: on ? C.bg : C.text, fontWeight: 800, cursor: "pointer" }}>
+                  {b.title} · {shown.filter((t) => t.rate >= b.from && t.rate <= b.to).length}
+                </button>
+              );
+            })}
           </div>
           {view === "all" && (
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13, color: C.muted }}>
@@ -152,24 +166,32 @@ function TopTips() {
         {loading && <p style={{ color: C.muted, margin: 0 }}>Lade Tipps aus allen Sportarten …</p>}
         {!loading && shown.length === 0 && <p style={{ color: C.muted, margin: 0 }}>Gerade keine Tipps ab {min} % in den nächsten 24 Stunden.</p>}
 
-        {shown.length > 0 && (
-          <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: "4px 14px" }}>
-            {shown.map((t) => {
-              const on = inSlip(t);
-              return (
-                <div key={t.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
-                  <span style={{ minWidth: 44, textAlign: "center", fontSize: 24, fontWeight: 900, color: t.rate >= 85 ? C.green : t.rate >= 75 ? C.gold : C.orange }}>{t.rate}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>{EMOJI[t.sport]} {t.label}</div>
-                    <div style={{ fontSize: 12, color: C.muted }}>{t.game} · {when(t.date)}{t.games ? ` · ${t.hits ?? Math.round((t.rate / 100) * t.games)}/${t.games} Spiele` : ""}</div>
+        {!loading && BANDS.filter((b) => openBand === null || openBand === b.from).map((b) => {
+          const list = shown.filter((t) => t.rate >= b.from && t.rate <= b.to);
+          return (
+            <section key={b.from} style={{ background: C.card, border: `1px solid ${C.border}`, borderLeft: `4px solid ${b.color}`, borderRadius: 16, padding: "10px 14px 4px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 6 }}>
+                <b style={{ fontSize: 22, color: b.color }}>{b.title}</b>
+                <span style={{ color: C.muted, fontSize: 13 }}>{list.length} Tipps</span>
+              </div>
+              {list.length === 0 && <p style={{ color: C.muted, margin: "4px 0 10px" }}>Keine Tipps in diesem Bereich.</p>}
+              {list.map((t) => {
+                const on = inSlip(t);
+                return (
+                  <div key={t.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
+                    <span style={{ minWidth: 44, textAlign: "center", fontSize: 24, fontWeight: 900, color: b.color }}>{t.rate}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 15 }}>{EMOJI[t.sport]} {t.label}</div>
+                      <div style={{ fontSize: 12, color: C.muted }}>{t.game} · {when(t.date)}{t.games ? ` · ${t.hits ?? Math.round((t.rate / 100) * t.games)}/${t.games} Spiele` : ""}</div>
+                    </div>
+                    <button type="button" onClick={() => add(t)} disabled={on} aria-label={on ? "Im Schein" : "Zum Schein"}
+                      style={{ width: 46, height: 46, borderRadius: 12, border: `1px solid ${on ? C.green : C.border}`, background: on ? "rgba(79,202,131,.15)" : "transparent", color: on ? C.green : C.gold, fontSize: 22, fontWeight: 900, cursor: on ? "default" : "pointer" }}>{on ? "✓" : "+"}</button>
                   </div>
-                  <button type="button" onClick={() => add(t)} disabled={on} aria-label={on ? "Im Schein" : "Zum Schein"}
-                    style={{ width: 46, height: 46, borderRadius: 12, border: `1px solid ${on ? C.green : C.border}`, background: on ? "rgba(79,202,131,.15)" : "transparent", color: on ? C.green : C.gold, fontSize: 22, fontWeight: 900, cursor: on ? "default" : "pointer" }}>{on ? "✓" : "+"}</button>
-                </div>
-              );
-            })}
-          </section>
-        )}
+                );
+              })}
+            </section>
+          );
+        })}
         {slip.legs.length > 0 && (
           <button type="button" onClick={() => setView("combined")}
             style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${C.gold}`, background: C.gold, color: C.bg, fontWeight: 800, fontSize: 15, cursor: "pointer" }}>
