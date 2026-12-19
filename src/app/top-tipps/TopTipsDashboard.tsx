@@ -174,6 +174,16 @@ function TopTips() {
                 <b style={{ fontSize: 22, color: b.color }}>{b.title}</b>
                 <span style={{ color: C.muted, fontSize: 13 }}>{list.length} Tipps</span>
               </div>
+              {(() => {
+                const open = list.filter((t) => t.leg && !inSlip(t));
+                if (!list.length) return null;
+                return (
+                  <button type="button" disabled={!open.length} onClick={() => slip.addMany(open.map((t) => t.leg!))}
+                    style={{ width: "100%", minHeight: 44, margin: "0 0 8px", borderRadius: 12, border: `1px solid ${open.length ? b.color : C.border}`, background: open.length ? b.color : "transparent", color: open.length ? C.bg : C.muted, fontWeight: 900, fontSize: 15, cursor: open.length ? "pointer" : "default" }}>
+                    {open.length ? `Alle hinzufügen (${open.length})` : "✓ Alle im Schein"}
+                  </button>
+                );
+              })()}
               {list.length === 0 && <p style={{ color: C.muted, margin: "4px 0 10px" }}>Keine Tipps in diesem Bereich.</p>}
               {list.map((t) => {
                 const on = inSlip(t);
