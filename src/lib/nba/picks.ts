@@ -7,6 +7,10 @@ import type {
 } from "./types";
 
 /** Prognosewert eines Spielers für einen Markt (inkl. Ruhetage, Ausfälle, Heim/Auswärts). */
+
+/** Dreier-Tipps (3PM) an/aus */
+const DREIER_TIPPS = false;
+
 export function projectedValue(
   player: PlayerProjection,
   market: "PTS" | "REB" | "AST"
@@ -556,6 +560,7 @@ export function buildAutoCandidates(
           }).bookmakerProps ?? [];
           bookmakerProps.forEach((prop: BookmakerPlayerProp) => {
             if (!Number.isFinite(prop.line) || prop.line < 0) return;
+            if (String(prop.market) === "3PM") return; // Dreier-Tipps auf Wunsch raus
             if (typeof prop.overOdds === "number" && Number.isFinite(prop.overOdds)) {
               result.push(calculateBookmakerPlayerPick(player, forecast.gameId, gameLabel, prop.market, prop.line, "OVER", prop.overOdds));
             }
@@ -577,7 +582,8 @@ export function buildAutoCandidates(
             { market: "REB", forecastValue: projectedValue(player, "REB"), usual: usualValue(player, "REB"), getValue: (gameStat) => gameStat.rebounds },
             { market: "AST", forecastValue: projectedValue(player, "AST"), usual: usualValue(player, "AST"), getValue: (gameStat) => gameStat.assists },
             // Nur echte Dreierschützen (ab ca. 1,2 Dreiern im Schnitt) – sonst wären es nur „Über 0,5“-Tipps
-            ...(threes.length >= 5 && threesForecast >= 1.2
+            // Dreier-Tipps auf Wunsch wieder raus (DREIER_TIPPS = true schaltet sie ein)
+            ...(DREIER_TIPPS && threes.length >= 5 && threesForecast >= 1.2
               ? [{ market: "3PM" as const, forecastValue: threesForecast, usual: avg(threes.slice(0, 15)), getValue: threesOf }]
               : []),
           ];
