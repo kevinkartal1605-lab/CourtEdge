@@ -61,7 +61,8 @@ function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
 
 export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
   // NBA-Tipp aus den Top-Tipps: unverändert wie in der NBA-Kombi zeigen
-  if (leg.nbaPick) return { ...leg.nbaPick, odds: leg.odds ?? leg.nbaPick.odds };
+  // id muss die des Schein-Eintrags sein, sonst greifen Löschen und Quote nicht
+  if (leg.nbaPick) return { ...leg.nbaPick, id: leg.id, odds: leg.odds ?? leg.nbaPick.odds };
   const values = leg.values ?? [];
   const n = values.length;
   const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) ? "Spieler" : "Team";
