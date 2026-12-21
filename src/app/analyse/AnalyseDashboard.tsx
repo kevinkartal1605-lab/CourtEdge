@@ -139,6 +139,23 @@ function saveStored(s: Stored | null) {
   try { if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE); } catch { /* kein Speicher */ }
 }
 
+/** Spiel mit Logos und Anstoßzeit, z. B. „SAC @ ORL · Di 01:00“ */
+const logo = (abbr: string) => `https://a.espncdn.com/i/teamlogos/nba/500/${abbr.toLowerCase()}.png`;
+function GameLine({ game, team }: { game: NbaGame; team?: string }) {
+  const t = game.date ? new Date(game.date) : null;
+  const when = t ? t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const side = (abbr: string) => (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: abbr === team ? 800 : 500, color: abbr === team ? C.text : C.muted }}>
+      <img src={logo(abbr)} alt="" width={16} height={16} style={{ objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />{abbr}
+    </span>
+  );
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap", color: C.muted, fontSize: 13 }}>
+      {side(game.awayTeam.abbreviation)}<span>@</span>{side(game.homeTeam.abbreviation)}{when ? <span>· {when}</span> : null}
+    </span>
+  );
+}
+
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 
@@ -350,6 +367,7 @@ function Analyse() {
                   <div style={{ width: 54, textAlign: "center", fontSize: 24, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 18, color: colorOf(r.chance) }}>{r.label}</div>
+                    <GameLine game={r.game} team={r.player.teamAbbreviation} />
                     <div style={{ color: C.muted, fontSize: 13 }}>
                       Quote {r.odds.toFixed(2).replace(".", ",")} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"} · Prognose {projectedValue(r.player, mkt!).toFixed(1).replace(".", ",")}
                       {" · "}<span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `Wert +${Math.round(r.value * 100)} %` : "Quote zu niedrig"}</span>
@@ -369,7 +387,7 @@ function Analyse() {
               <section key={name} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
                   <strong style={{ fontSize: 20 }}>{name}</strong>
-                  <span style={{ color: C.muted, fontSize: 13 }}>{p.teamAbbreviation} · {list[0].game.awayTeam.abbreviation} @ {list[0].game.homeTeam.abbreviation}</span>
+                  <GameLine game={list[0].game} team={p.teamAbbreviation} />
                 </div>
                 <div style={{ color: C.muted, fontSize: 13 }}>
                   Prognose {projectedValue(p, mkt!).toFixed(1).replace(".", ",")} · Letzte Spiele: {(list[0].pick.recentValues ?? []).slice(0, 10).join(" · ") || "–"}
