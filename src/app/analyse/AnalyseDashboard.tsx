@@ -41,6 +41,9 @@ type Row = {
   chance: number; hit?: number; model: number; hits: number; games: number; value: number; pick: NbaPick;
 };
 
+/** Höchstens so viele Screenshots auf einmal (Gratis-Kontingent: ca. 100 Bildteile am Tag) */
+const MAX_FILES = 12;
+
 /* ---------- Bild vorbereiten: verkleinern und lange Screenshots teilen ---------- */
 async function toChunks(file: File): Promise<string[]> {
   const url = URL.createObjectURL(file);
@@ -167,7 +170,7 @@ function Analyse() {
   async function analyse(files: FileList | null) {
     if (!files?.length || busy) return;
     setBusy(true); setRaw([]); setStatus("");
-    setPreview([...files].slice(0, 4).map((f) => URL.createObjectURL(f)));
+    setPreview([...files].slice(0, MAX_FILES).map((f) => URL.createObjectURL(f)));
     const found = new Map<string, RawPlayer>();
     let mk = "points";
     const problems: string[] = [];
@@ -203,7 +206,7 @@ function Analyse() {
     };
     try {
       const chunks: { image: string; label: string }[] = [];
-      const list = [...files].slice(0, 4);
+      const list = [...files].slice(0, MAX_FILES);
       for (let f = 0; f < list.length; f++) {
         setStatus(`Bereite Bild ${f + 1} von ${list.length} vor …`);
         try {
@@ -213,7 +216,7 @@ function Analyse() {
           problems.push(`Bild ${f + 1} ließ sich nicht öffnen (${why(e)})`);
         }
       }
-      // Zwei Stücke gleichzeitig auslesen
+      // Drei Stücke gleichzeitig auslesen
       let done = 0, stop = false;
       const queue = [...chunks];
       const worker = async () => {
@@ -225,9 +228,10 @@ function Analyse() {
           done++;
         }
       };
-      await Promise.all([worker(), worker()]);
+      await Promise.all([worker(), worker(), worker()]);
       setMarket(mk);
       setRaw([...found.values()]);
+      if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
       if (found.size) { const at = Date.now(); saveStored({ raw: [...found.values()], market: mk, at }); setSavedAt(at); }
       const head = found.size ? `${found.size} Spieler erkannt.` : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
       setStatus(problems.length ? `${head} Probleme: ${problems.slice(0, 3).join(" · ")}` : head);
@@ -308,7 +312,7 @@ function Analyse() {
               style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
               <Upload size={20} /> {busy ? "Wird ausgelesen …" : "Screenshot auswählen"}
             </button>
-            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu 4 Bilder auf einmal · NBA Punkte, Rebounds oder Assists</span>
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · NBA Punkte, Rebounds oder Assists</span>
             {savedAt && !busy && raw.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
                 <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {raw.length} Spieler</span>
