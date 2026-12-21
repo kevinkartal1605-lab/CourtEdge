@@ -33,7 +33,10 @@ jobs:
         env:
           URL: ${{ steps.up.outputs.url }}
         run: |
-          sleep 8
+          for i in $(seq 1 20); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$URL"); echo "Warte auf Worker: $CODE"
+            [ "$CODE" = "400" ] && break; sleep 6
+          done
           python3 - <<'PY'
           import base64, json, os, time, urllib.request
           img = "data:image/jpeg;base64," + base64.b64encode(open("tests/fixtures/betano-punkte.jpg", "rb").read()).decode()
