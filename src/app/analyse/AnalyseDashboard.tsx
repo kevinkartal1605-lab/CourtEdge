@@ -147,7 +147,7 @@ function Analyse() {
         if (data.market && data.market !== "other") mk = data.market;
         for (const t of data.teams ?? []) for (const p of t.players ?? []) {
           const k = norm(p.name);
-          const cur = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
+          const cur: RawPlayer = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
           for (const l of p.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
           found.set(k, cur);
         }
