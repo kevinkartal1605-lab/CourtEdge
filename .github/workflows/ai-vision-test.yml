@@ -20,17 +20,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: Modelle testen
         run: |
-          IMG="data:image/jpeg;base64,$(base64 -w0 tests/fixtures/betano-punkte.jpg)"
-          PROMPT='Read this sportsbook screenshot (player points ladder). Return ONLY JSON: {"teams":[{"team":"...","players":[{"name":"...","lines":[{"min":19,"odds":1.55}]}]}]}. Each button "19+ / 1.55" means at least 19 points at decimal odds 1.55. Include every player and every visible button. No text outside JSON.'
-          for MODEL in "@cf/meta/llama-4-scout-17b-16e-instruct" "@cf/mistralai/mistral-small-3.1-24b-instruct" "@cf/google/gemma-3-12b-it"; do
-            echo "================ $MODEL"
-            jq -n --arg p "$PROMPT" --arg img "$IMG" '{max_tokens: 3000, temperature: 0, messages: [{role: "user", content: [{type: "text", text: $p}, {type: "image_url", image_url: {url: $img}}]}]}' > body.json
-            START=$(date +%s)
-            curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/run/${MODEL}" \
-              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json" \
-              --data @body.json > out.json || true
-            echo "Dauer: $(( $(date +%s) - START )) s"
-            jq -c '{success, errors}' out.json || head -c 500 out.json
-            jq -r '.result.response // empty | if type=="string" then . else tojson end' out.json | head -c 6000
-            echo
-          done
+          python3 - <<'PY'
+          import base64, json, os, time, urllib.request
+          img = "data:image/jpeg;base64," + base64.b64encode(open("tests/fixtures/betano-punkte.jpg", "rb").read()).decode()
+          prompt = ('Read this sportsbook screenshot (player points ladder). Return ONLY JSON: '
+            '{"teams":[{"team":"...","players":[{"name":"...","lines":[{"min":19,"odds":1.55}]}]}]}. '
+            'Each button "19+ / 1.55" means at least 19 points at decimal odds 1.55. '
+            'Include every player and every visible button. No text outside JSON.')
+          acc, tok = os.environ["CLOUDFLARE_ACCOUNT_ID"], os.environ["CLOUDFLARE_API_TOKEN"]
+          for model in ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/google/gemma-3-12b-it"]:
+              print("================", model, flush=True)
+              body = {"max_tokens": 3000, "temperature": 0, "messages": [{"role": "user", "content": [
+                  {"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": img}}]}]}
+              req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/{model}",
+                  data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+              t = time.time()
+              try:
+                  out = json.loads(urllib.request.urlopen(req, timeout=120).read())
+              except urllib.error.HTTPError as e:
+                  out = {"http": e.code, "body": e.read().decode()[:800]}
+              except Exception as e:
+                  out = {"error": str(e)}
+              print("Dauer:", round(time.time() - t, 1), "s")
+              r = (out.get("result") or {}).get("response") if isinstance(out, dict) else None
+              print(json.dumps({k: v for k, v in out.items() if k != "result"})[:800])
+              if r is not None: print((r if isinstance(r, str) else json.dumps(r))[:6000])
+              if isinstance(out.get("result"), dict) and "usage" in out["result"]: print("usage", out["result"]["usage"])
+          PY
