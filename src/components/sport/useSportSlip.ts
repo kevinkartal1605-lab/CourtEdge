@@ -47,7 +47,7 @@ export type SavedSportSlip = {
   totalOdds: number | null;
   status: SlipStatus;
   /** Ergebnis je Tipp (automatisch ausgewertet) */
-  results?: Record<string, { hit?: boolean; text?: string; score?: string; state?: string }>;
+  results?: Record<string, { hit?: boolean; void?: boolean; text?: string; score?: string; state?: string; reason?: string }>;
   /** Status von Hand gesetzt (dann nicht mehr automatisch überschreiben) */
   manual?: boolean;
 };

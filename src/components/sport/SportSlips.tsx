@@ -21,7 +21,7 @@ function toSavedSlip(s: SavedSportSlip, teams: TeamLogo[]): SavedSlip {
     status: s.status,
     picks: s.legs.map((leg) => {
       const r = s.results?.[leg.id];
-      const result: PickResult = r?.hit === true ? "gewonnen" : r?.hit === false ? "verloren" : "offen";
+      const result: PickResult = r?.hit === true ? "gewonnen" : r?.hit === false ? "verloren" : r?.void ? "void" : "offen";
       let first = r?.text ? Number(r.text.split(" / ")[0].replace(/\./g, "").replace(",", ".")) : Number.NaN;
       // Handicap: Differenz aus Sicht des getippten Teams (Gast = umgedrehtes Vorzeichen)
       const away = leg.sport === "Fußball" ? leg.matchLabel.split(" – ")[1] : leg.matchLabel.split(" @ ")[0];
@@ -31,7 +31,7 @@ function toSavedSlip(s: SavedSportSlip, teams: TeamLogo[]): SavedSlip {
         ...pick,
         result,
         actualValue: Number.isFinite(first) ? (pick.binary ? (r?.hit ? 1 : 0) : first) : undefined,
-        resultReason: r?.score ? `Endstand ${r.score}` : !leg.spec && result === "offen" ? "Bitte von Hand werten" : undefined,
+        resultReason: r?.reason ?? (r?.score ? `Endstand ${r.score}` : !leg.spec && !leg.nbaPick && result === "offen" ? "Bitte von Hand werten" : undefined),
       };
     }),
   };

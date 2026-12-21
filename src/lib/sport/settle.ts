@@ -18,7 +18,7 @@ export type Spec = { all: Cond[]; not?: boolean };
 export type SettleSport = "soccer" | "nhl" | "nfl";
 
 export type SettleLeg = { id: string; sport: SettleSport; league?: string; eventId: string; spec?: Spec };
-export type LegResult = { state: "pre" | "in" | "post" | "unknown"; hit?: boolean; text?: string; score?: string };
+export type LegResult = { state: "pre" | "in" | "post" | "unknown"; hit?: boolean; void?: boolean; text?: string; score?: string; reason?: string };
 
 export const sportKeyOf = (sport: string): SettleSport | undefined =>
   sport === "Fußball" ? "soccer" : sport === "Eishockey" ? "nhl" : sport === "NFL" ? "nfl" : undefined;
