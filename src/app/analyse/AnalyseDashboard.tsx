@@ -1,0 +1,317 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ScanLine, Layers3, Ticket, Plus, Check, Upload } from "lucide-react";
+import SportShell from "@/components/sport/SportShell";
+import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
+import SportKombi from "@/components/sport/SportKombi";
+import SportSlips from "@/components/sport/SportSlips";
+import { calculateBookmakerPlayerPick, normalCdf, projectedValue, type Pick as NbaPick } from "@/lib/nba/picks";
+import type { DashboardData, NbaGame, PlayerProjection } from "@/lib/nba/types";
+
+/**
+ * Analyse: Screenshot vom Buchmacher (z. B. Betano „Punkte 19+ / 20+ …“) hochladen,
+ * die App liest Spieler, Linien und Quoten aus und rechnet für jede Stufe die Chance
+ * (Trefferquote letzte 15 Spiele + Modellprognose) und den Wert (Chance × Quote).
+ */
+
+type View = "analyse" | "combined" | "slips";
+const NAV = [
+  { id: "analyse" as const, label: "Analyse", icon: ScanLine },
+  { id: "combined" as const, label: "Kombis", icon: Layers3 },
+  { id: "slips" as const, label: "Scheine", icon: Ticket },
+];
+const TITLES = {
+  analyse: { title: "Screenshot-Analyse", text: "Betano-Screenshot rein – Prozente für jede Linie raus." },
+  combined: { title: "Kombi", text: "Deine gemeinsame Kombi (dieselbe wie bei den Top-Tipps)." },
+  slips: { title: "Scheine", text: "Deine gespeicherten Scheine aus Top-Tipps und Analyse." },
+};
+const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
+
+type Kind = "plus" | "over" | "under";
+type RawLine = { kind: Kind; value: number; odds: number };
+type RawPlayer = { name: string; team: string; lines: RawLine[] };
+type Market = "PTS" | "REB" | "AST";
+const MARKET_OF: Record<string, Market | undefined> = { points: "PTS", rebounds: "REB", assists: "AST" };
+const MARKET_TEXT: Record<Market, string> = { PTS: "Punkte", REB: "Rebounds", AST: "Assists" };
+
+type Row = {
+  key: string; player: PlayerProjection; game: NbaGame; label: string; short: string;
+  line: number; dir: "OVER" | "UNDER"; odds: number;
+  chance: number; hit?: number; model: number; hits: number; games: number; value: number; pick: NbaPick;
+};
+
+/* ---------- Bild vorbereiten: verkleinern und lange Screenshots teilen ---------- */
+async function toChunks(file: File): Promise<string[]> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+    const scale = Math.min(1, 720 / img.naturalWidth);
+    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    const MAX = 2400, OVERLAP = 140;
+    const chunks: string[] = [];
+    for (let y = 0; y < h; y += MAX - OVERLAP) {
+      const ch = Math.min(MAX, h - y);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = ch;
+      c.getContext("2d")!.drawImage(img, 0, y / scale, img.naturalWidth, ch / scale, 0, 0, w, ch);
+      chunks.push(c.toDataURL("image/jpeg", 0.85));
+      if (y + ch >= h) break;
+    }
+    return chunks;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* ---------- Namen abgleichen ---------- */
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[.'’`-]/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").replace(/\s+/g, " ").trim();
+
+function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame }[]) {
+  const n = norm(name);
+  const exact = pool.find((x) => norm(x.p.playerName) === n);
+  if (exact) return exact;
+  const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];
+  const byLast = pool.filter((x) => { const q = norm(x.p.playerName).split(" "); return q[q.length - 1] === last; });
+  return byLast.find((x) => norm(x.p.playerName)[0] === first) ?? (byLast.length === 1 ? byLast[0] : undefined);
+}
+
+function std(xs: number[]) {
+  if (xs.length < 2) return 0;
+  const m = xs.reduce((s, x) => s + x, 0) / xs.length;
+  return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
+}
+
+/** Chance für eine Stufe: halb Trefferquote (letzte 15), halb Modell (Prognose ± Streuung) */
+function rate(player: PlayerProjection, game: NbaGame, market: Market, l: RawLine): Row | null {
+  const dir = l.kind === "under" ? "UNDER" : "OVER";
+  const line = l.kind === "plus" ? Math.round(l.value) : l.kind === "over" ? Math.floor(l.value) + 1 : Math.ceil(l.value) - 1;
+  if (line < 0) return null;
+  const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
+  const pick = calculateBookmakerPlayerPick(player, game.id, label, market, line, dir, l.odds);
+  pick.id = `betano-${game.id}-${player.id}-${market}-${dir}-${line}`;
+  pick.bookmaker = "Betano";
+  const history = pick.recentValues ?? [];
+  const mean = projectedValue(player, market);
+  const base = market === "PTS" ? player.pointsSpread ?? std(history) : std(history);
+  const extra = Math.max(0, (player.uncertaintyRange ?? 2) - 2) * (market === "PTS" ? 1 : 0.4);
+  const sd = Math.max(market === "PTS" ? 2.5 : 1.2, Math.sqrt(base * base + extra * extra));
+  const model = dir === "OVER" ? 1 - normalCdf((line - 0.5 - mean) / sd) : normalCdf((line + 0.5 - mean) / sd);
+  const hit = history.length >= 5 ? pick.hitRate : undefined;
+  let chance = hit === undefined ? model : 0.5 * hit + 0.5 * model;
+  if (player.injury?.status === "OUT") chance = 0;
+  const hits = Math.round((pick.hitRate ?? 0) * history.length);
+  const short = l.kind === "plus" ? `${line}+` : `${dir === "OVER" ? "Über" : "Unter"} ${l.value.toLocaleString("de-DE")}`;
+  return {
+    key: pick.id, player, game, pick, line, dir, odds: l.odds, chance, hit, model, hits, games: history.length,
+    value: chance * l.odds - 1, short,
+    label: `${player.playerName} ${short} ${MARKET_TEXT[market]}`,
+  };
+}
+
+const pct = (x: number) => `${Math.round(x * 100)} %`;
+const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
+
+export default function AnalyseDashboard() {
+  return <SlipScopeProvider scope="alle"><Analyse /></SlipScopeProvider>;
+}
+
+function Analyse() {
+  const [view, setView] = useState<View>("analyse");
+  const slip = useSportSlip("alle");
+  const [nba, setNba] = useState<DashboardData | null | "error">(null);
+  const [status, setStatus] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [market, setMarket] = useState<string>("points");
+  const [raw, setRaw] = useState<RawPlayer[]>([]);
+  const [preview, setPreview] = useState<string[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch("/api/dashboard", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then(setNba).catch(() => setNba("error"));
+  }, []);
+
+  async function analyse(files: FileList | null) {
+    if (!files?.length || busy) return;
+    setBusy(true); setRaw([]); setStatus("");
+    setPreview([...files].slice(0, 4).map((f) => URL.createObjectURL(f)));
+    const found = new Map<string, RawPlayer>();
+    let mk = "points", errors = 0;
+    try {
+      const chunks: string[] = [];
+      for (const f of [...files].slice(0, 4)) chunks.push(...(await toChunks(f)));
+      for (let i = 0; i < chunks.length; i++) {
+        setStatus(`Lese Bild ${i + 1} von ${chunks.length} … (ca. 20 Sekunden)`);
+        const res = await fetch("/api/analyse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: chunks[i] }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { errors++; setStatus(data?.error ?? "Fehler beim Lesen."); if (res.status === 429) break; continue; }
+        if (data.market && data.market !== "other") mk = data.market;
+        for (const t of data.teams ?? []) for (const p of t.players ?? []) {
+          const k = norm(p.name);
+          const cur = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
+          for (const l of p.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
+          found.set(k, cur);
+        }
+      }
+      setMarket(mk);
+      setRaw([...found.values()]);
+      setStatus(found.size ? `${found.size} Spieler erkannt.` : errors ? "Nichts erkannt – bitte nochmal versuchen." : "Keine Spieler im Bild gefunden.");
+    } catch {
+      setStatus("Das Bild konnte nicht geöffnet werden.");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  const mkt = MARKET_OF[market];
+  const { rows, missing, byPlayer } = useMemo(() => {
+    const rows: Row[] = [], missing: string[] = [];
+    const byPlayer = new Map<string, Row[]>();
+    if (!nba || nba === "error" || !mkt) return { rows, missing: raw.map((r) => r.name), byPlayer };
+    const games = new Map((nba.games ?? []).filter((g) => g.status !== "completed").map((g) => [g.id, g]));
+    const pool = (nba.forecasts ?? []).flatMap((f) => { const game = games.get(f.gameId); return game ? f.playerProjections.map((p) => ({ p, game })) : []; })
+      .sort((a, b) => Date.parse(a.game.date ?? "") - Date.parse(b.game.date ?? ""));
+    for (const r of raw) {
+      const hit = findPlayer(r.name, pool);
+      if (!hit) { missing.push(r.name); continue; }
+      const list = r.lines.map((l) => rate(hit.p, hit.game, mkt, l)).filter((x): x is Row => !!x).sort((a, b) => a.line - b.line);
+      rows.push(...list);
+      byPlayer.set(hit.p.playerName, list);
+    }
+    return { rows, missing, byPlayer };
+  }, [nba, raw, mkt]);
+
+  // Top-Tipps: je Spieler die sicherste Stufe mit Wert, sonst die sicherste überhaupt
+  const top = useMemo(() => {
+    const best: Row[] = [];
+    for (const list of byPlayer.values()) {
+      const withValue = list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0];
+      best.push(withValue ?? [...list].sort((a, b) => b.chance - a.chance)[0]);
+    }
+    return best.filter(Boolean).sort((a, b) => b.chance - a.chance);
+  }, [byPlayer]);
+
+  const inSlip = (r: Row) => slip.legs.some((l) => l.id === `nba:${r.key}`);
+  const add = (r: Row) => {
+    const leg: SlipLeg = {
+      id: `nba:${r.key}`, sport: "NBA", eventId: r.game.id, date: r.game.date ?? new Date().toISOString(),
+      matchLabel: `${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation}`, label: r.label,
+      rate: Math.round(r.chance * 100), odds: r.odds, playerId: r.player.id, nbaPick: r.pick,
+    };
+    slip.add(leg);
+  };
+
+  const AddBtn = ({ r }: { r: Row }) => {
+    const on = inSlip(r);
+    return (
+      <button type="button" onClick={() => !on && add(r)} aria-label={on ? "Im Schein" : "Zur Kombi hinzufügen"}
+        style={{ width: 40, height: 40, flex: "0 0 auto", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? "rgba(79,202,131,.12)" : "transparent", color: on ? C.green : C.text, display: "grid", placeItems: "center", cursor: on ? "default" : "pointer" }}>
+        {on ? <Check size={18} /> : <Plus size={18} />}
+      </button>
+    );
+  };
+
+  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
+
+  return (
+    <SportShell sport="analyse" sportName="Analyse" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={raw.length ? `${raw.length} Spieler` : "Screenshot"}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 90 }}>
+        {view === "combined" && <SportKombi onSaved={() => setView("slips")} introText="Gemeinsame Kombi aus Top-Tipps und Analyse – hinzufügen mit „+“." />}
+        {view === "slips" && <SportSlips onRestored={() => setView("combined")} />}
+
+        {view === "analyse" && <>
+          <section style={{ padding: "6px 2px" }}>
+            <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>SCREENSHOT-ANALYSE</div>
+            <h1 style={{ margin: "4px 0", fontSize: 40, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Analyse</h1>
+            <p style={{ margin: 0, color: C.muted }}>Mach in der Betano-App einen Screenshot von den Spieler-Punkten (z. B. „19+ · 1.55“) und lade ihn hier hoch. Für jede Linie siehst du die Chance und ob sich die Quote lohnt.</p>
+          </section>
+
+          <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
+            <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => analyse(e.target.files)} />
+            <button type="button" disabled={busy} onClick={() => input.current?.click()}
+              style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
+              <Upload size={20} /> {busy ? "Wird ausgelesen …" : "Screenshot auswählen"}
+            </button>
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu 4 Bilder auf einmal · NBA Punkte, Rebounds oder Assists</span>
+            {status && <div style={{ color: busy ? C.gold : C.text, fontWeight: 700 }}>{status}</div>}
+            {preview.length > 0 && (
+              <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+                {preview.map((src) => <img key={src} src={src} alt="Screenshot" style={{ height: 90, borderRadius: 8, border: `1px solid ${C.border}` }} />)}
+              </div>
+            )}
+          </section>
+
+          {raw.length > 0 && !mkt && (
+            <section style={card}><strong style={{ color: C.orange }}>Dieser Markt wird noch nicht ausgewertet.</strong><p style={{ margin: "6px 0 0", color: C.muted }}>Bisher gehen Punkte, Rebounds und Assists.</p></section>
+          )}
+          {raw.length > 0 && nba === "error" && <section style={card}><strong style={{ color: C.red }}>NBA-Daten konnten nicht geladen werden.</strong></section>}
+
+          {top.length > 0 && (
+            <section style={{ ...card, display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 24 }}>Top-Tipps aus dem Screenshot</h2>
+                <span style={{ color: C.muted, fontSize: 13 }}>{mkt ? MARKET_TEXT[mkt] : ""}</span>
+              </div>
+              <p style={{ margin: "0 0 6px", color: C.muted, fontSize: 13 }}>Je Spieler die sicherste Linie, bei der sich die Quote lohnt (Chance × Quote über 1).</p>
+              {top.map((r, i) => (
+                <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
+                  <div style={{ width: 54, textAlign: "center", fontSize: 24, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 18, color: colorOf(r.chance) }}>{r.label}</div>
+                    <div style={{ color: C.muted, fontSize: 13 }}>
+                      Quote {r.odds.toFixed(2).replace(".", ",")} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"} · Prognose {projectedValue(r.player, mkt!).toFixed(1).replace(".", ",")}
+                      {" · "}<span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `Wert +${Math.round(r.value * 100)} %` : "Quote zu niedrig"}</span>
+                      {r.player.injury && r.player.injury.status !== "AVAILABLE" ? <span style={{ color: C.red }}> · {r.player.injury.status}</span> : null}
+                    </div>
+                  </div>
+                  <AddBtn r={r} />
+                </div>
+              ))}
+            </section>
+          )}
+
+          {[...byPlayer.entries()].map(([name, list]) => {
+            const p = list[0]?.player;
+            if (!p) return null;
+            return (
+              <section key={name} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+                  <strong style={{ fontSize: 20 }}>{name}</strong>
+                  <span style={{ color: C.muted, fontSize: 13 }}>{p.teamAbbreviation} · {list[0].game.awayTeam.abbreviation} @ {list[0].game.homeTeam.abbreviation}</span>
+                </div>
+                <div style={{ color: C.muted, fontSize: 13 }}>
+                  Prognose {projectedValue(p, mkt!).toFixed(1).replace(".", ",")} · Letzte Spiele: {(list[0].pick.recentValues ?? []).slice(0, 10).join(" · ") || "–"}
+                  {p.injury && p.injury.status !== "AVAILABLE" ? <span style={{ color: C.red }}> · {p.injury.status}{p.injury.reason ? ` (${p.injury.reason})` : ""}</span> : null}
+                </div>
+                {list.map((r) => (
+                  <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
+                    <div style={{ width: 70, fontWeight: 800, fontSize: 18 }}>{r.short}</div>
+                    <div style={{ width: 54, color: C.gold, fontWeight: 700 }}>{r.odds.toFixed(2).replace(".", ",")}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, color: colorOf(r.chance) }}>{pct(r.chance)}</div>
+                      <div style={{ color: C.muted, fontSize: 12 }}>
+                        {r.games ? `${r.hits}/${r.games} · ` : ""}Modell {pct(r.model)} · <span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `+${Math.round(r.value * 100)} %` : `${Math.round(r.value * 100)} %`}</span>
+                      </div>
+                    </div>
+                    <AddBtn r={r} />
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+
+          {missing.length > 0 && mkt && nba && nba !== "error" && (
+            <section style={card}>
+              <strong style={{ color: C.orange }}>Nicht zugeordnet ({missing.length})</strong>
+              <p style={{ margin: "6px 0 0", color: C.muted }}>{missing.join(", ")} – kein anstehendes Spiel in den NBA-Daten gefunden.</p>
+            </section>
+          )}
+
+          {rows.length > 0 && (
+            <p style={{ color: C.muted, fontSize: 12, margin: 0 }}>Chance = halb Trefferquote der letzten 15 Spiele, halb Modellprognose. Wert = Chance × Quote − 1 (positiv heißt: Quote ist höher als sie laut Modell sein müsste). Keine Garantie · 18+.</p>
+          )}
+        </>}
+      </div>
+    </SportShell>
+  );
+}

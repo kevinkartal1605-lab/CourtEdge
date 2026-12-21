@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { pushToken, syncFavorites } from "./useFavorites";
 import styles from "../courtvision/CourtVisionDashboard.module.css";
 
-export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten" | "toptipps";
+export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten" | "toptipps" | "analyse";
 
 const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] = [
   {
@@ -31,6 +31,10 @@ const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] 
     key: "toptipps", href: "/top-tipps", label: "Top-Tipps",
     icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-2.9 7-6.6 0-3.9-3-6.3-4.2-9.4-.4 2.2-1.6 3.6-2.8 4.2C12.4 7 10.6 4.4 8 2c.3 3.4-3 6.8-3 11.4C5 18.9 7.6 22 12 22z" /></svg>,
   },
+  {
+    key: "analyse", href: "/analyse", label: "Analyse",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>,
+  },
 ];
 
 /** Die vier Sportarten als oberste Reiter (über Dashboard, Live, Begegnungen …) */
@@ -43,7 +47,7 @@ export default function SportTabs({ active }: { active: SportKey }) {
     return () => window.removeEventListener("courtedge-push-token", sync);
   }, []);
   return (
-    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 5, width: "100%", marginBottom: 10 }}>
+    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4, width: "100%", marginBottom: 10 }}>
       {SPORTS.map((s) => (
         <a key={s.key} href={s.href} aria-current={s.key === active ? "page" : undefined}
           className={`${styles.navButton} ${s.key === active ? styles.navButtonActive : ""}`}
