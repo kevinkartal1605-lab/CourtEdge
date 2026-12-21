@@ -45,16 +45,27 @@ type Row = {
 async function toChunks(file: File): Promise<string[]> {
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement>((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
-    const scale = Math.min(1, 720 / img.naturalWidth);
-    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    // Erst als <img> laden, sonst über createImageBitmap (manche Android-WebViews)
+    let img: HTMLImageElement | ImageBitmap;
+    try {
+      img = await new Promise<HTMLImageElement>((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("Bildformat nicht lesbar")); i.src = url; });
+    } catch (e) {
+      if (typeof createImageBitmap !== "function") throw e;
+      img = await createImageBitmap(file);
+    }
+    const nw = "naturalWidth" in img ? img.naturalWidth : img.width, nh = "naturalHeight" in img ? img.naturalHeight : img.height;
+    if (!nw || !nh) throw new Error("Bild ist leer");
+    const scale = Math.min(1, 720 / nw);
+    const w = Math.round(nw * scale), h = Math.round(nh * scale);
     const MAX = 2400, OVERLAP = 140;
     const chunks: string[] = [];
     for (let y = 0; y < h; y += MAX - OVERLAP) {
       const ch = Math.min(MAX, h - y);
       const c = document.createElement("canvas");
       c.width = w; c.height = ch;
-      c.getContext("2d")!.drawImage(img, 0, y / scale, img.naturalWidth, ch / scale, 0, 0, w, ch);
+      const ctx = c.getContext("2d");
+      if (!ctx) throw new Error("Zeichenfläche nicht verfügbar");
+      ctx.drawImage(img, 0, y / scale, nw, ch / scale, 0, 0, w, ch);
       chunks.push(c.toDataURL("image/jpeg", 0.85));
       if (y + ch >= h) break;
     }
@@ -158,29 +169,70 @@ function Analyse() {
     setBusy(true); setRaw([]); setStatus("");
     setPreview([...files].slice(0, 4).map((f) => URL.createObjectURL(f)));
     const found = new Map<string, RawPlayer>();
-    let mk = "points", errors = 0;
-    try {
-      const chunks: string[] = [];
-      for (const f of [...files].slice(0, 4)) chunks.push(...(await toChunks(f)));
-      for (let i = 0; i < chunks.length; i++) {
-        setStatus(`Lese Bild ${i + 1} von ${chunks.length} … (ca. 20 Sekunden)`);
-        const res = await fetch("/api/analyse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: chunks[i] }) });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { errors++; setStatus(data?.error ?? "Fehler beim Lesen."); if (res.status === 429) break; continue; }
-        if (data.market && data.market !== "other") mk = data.market;
-        for (const t of data.teams ?? []) for (const p of t.players ?? []) {
-          const k = norm(p.name);
-          const cur: RawPlayer = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
-          for (const l of p.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
-          found.set(k, cur);
+    let mk = "points";
+    const problems: string[] = [];
+    const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 80);
+    const merge = (data: any) => {
+      if (data.market && data.market !== "other") mk = data.market;
+      for (const t of data.teams ?? []) for (const p of t.players ?? []) {
+        const k = norm(p.name);
+        const cur: RawPlayer = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
+        for (const l of p.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
+        found.set(k, cur);
+      }
+      // Zwischenstand gleich anzeigen
+      setMarket(mk); setRaw([...found.values()]);
+    };
+    /** Ein Bildstück an den Server schicken – bei Verbindungsfehler einmal neu versuchen */
+    const send = async (image: string, label: string): Promise<"ok" | "limit" | "fail"> => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const ctrl = new AbortController();
+          const timer = window.setTimeout(() => ctrl.abort(), 90_000);
+          const res = await fetch("/api/analyse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }), signal: ctrl.signal });
+          window.clearTimeout(timer);
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) { merge(data); return "ok"; }
+          if (res.status === 429) { problems.push(data?.error ?? "Tageslimit erreicht"); return "limit"; }
+          if (res.status < 500 || attempt) { problems.push(`${label}: ${data?.error ?? `Fehler ${res.status}`}`); return "fail"; }
+        } catch (e) {
+          if (attempt) { problems.push(`${label}: Verbindung abgebrochen (${why(e)})`); return "fail"; }
         }
       }
+      return "fail";
+    };
+    try {
+      const chunks: { image: string; label: string }[] = [];
+      const list = [...files].slice(0, 4);
+      for (let f = 0; f < list.length; f++) {
+        setStatus(`Bereite Bild ${f + 1} von ${list.length} vor …`);
+        try {
+          const parts = await toChunks(list[f]);
+          parts.forEach((image, j) => chunks.push({ image, label: `Bild ${f + 1}${parts.length > 1 ? ` Teil ${j + 1}` : ""}` }));
+        } catch (e) {
+          problems.push(`Bild ${f + 1} ließ sich nicht öffnen (${why(e)})`);
+        }
+      }
+      // Zwei Stücke gleichzeitig auslesen
+      let done = 0, stop = false;
+      const queue = [...chunks];
+      const worker = async () => {
+        while (queue.length && !stop) {
+          const c = queue.shift()!;
+          setStatus(`Lese ${chunks.length > 1 ? `${done + 1} von ${chunks.length}` : "Bild"} … (ca. 20 Sekunden pro Bild)`);
+          const r = await send(c.image, c.label);
+          if (r === "limit") stop = true;
+          done++;
+        }
+      };
+      await Promise.all([worker(), worker()]);
       setMarket(mk);
       setRaw([...found.values()]);
       if (found.size) { const at = Date.now(); saveStored({ raw: [...found.values()], market: mk, at }); setSavedAt(at); }
-      setStatus(found.size ? `${found.size} Spieler erkannt.` : errors ? "Nichts erkannt – bitte nochmal versuchen." : "Keine Spieler im Bild gefunden.");
-    } catch {
-      setStatus("Das Bild konnte nicht geöffnet werden.");
+      const head = found.size ? `${found.size} Spieler erkannt.` : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
+      setStatus(problems.length ? `${head} Probleme: ${problems.slice(0, 3).join(" · ")}` : head);
+    } catch (e) {
+      setStatus(`Unerwarteter Fehler: ${why(e)}`);
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
