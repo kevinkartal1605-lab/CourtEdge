@@ -1,0 +1,16 @@
+name: Analyse live testen
+on:
+  push:
+    branches: [nfl-tief]
+    paths: [".github/workflows/analyse-live-test.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -c "
+          import base64,json;open('body.json','w').write(json.dumps({'image':'data:image/jpeg;base64,'+base64.b64encode(open('tests/fixtures/betano-punkte.jpg','rb').read()).decode()}))"
+          echo "Seite: $(curl -s -o /dev/null -w '%{http_code}' https://courtedge.kevinkartal1605.workers.dev/analyse)"
+          time curl -sS -m 120 -X POST https://courtedge.kevinkartal1605.workers.dev/api/analyse -H "Content-Type: application/json" --data @body.json | head -c 4000
