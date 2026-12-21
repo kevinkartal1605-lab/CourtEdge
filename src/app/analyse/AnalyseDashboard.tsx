@@ -169,10 +169,12 @@ function Analyse() {
 
   async function analyse(files: FileList | null) {
     if (!files?.length || busy) return;
-    setBusy(true); setRaw([]); setStatus("");
-    setPreview([...files].slice(0, MAX_FILES).map((f) => URL.createObjectURL(f)));
-    const found = new Map<string, RawPlayer>();
-    let mk = "points";
+    setBusy(true); setStatus("");
+    setPreview((old) => [...old, ...[...files].slice(0, MAX_FILES).map((f) => URL.createObjectURL(f))].slice(-24));
+    // Neue Screenshots kommen zur bisherigen Analyse dazu (gleicher Spieler = Linien zusammengeführt)
+    const found = new Map<string, RawPlayer>(raw.map((r) => [norm(r.name), { ...r, lines: [...r.lines] }]));
+    const before = found.size;
+    let mk = raw.length ? market : "points";
     const problems: string[] = [];
     const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 80);
     const merge = (data: any) => {
@@ -233,7 +235,8 @@ function Analyse() {
       setRaw([...found.values()]);
       if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
       if (found.size) { const at = Date.now(); saveStored({ raw: [...found.values()], market: mk, at }); setSavedAt(at); }
-      const head = found.size ? `${found.size} Spieler erkannt.` : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
+      const added = found.size - before;
+      const head = found.size ? (before ? `${added} neue Spieler · insgesamt ${found.size}.` : `${found.size} Spieler erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
       setStatus(problems.length ? `${head} Probleme: ${problems.slice(0, 3).join(" · ")}` : head);
     } catch (e) {
       setStatus(`Unerwarteter Fehler: ${why(e)}`);
@@ -310,9 +313,9 @@ function Analyse() {
             <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => analyse(e.target.files)} />
             <button type="button" disabled={busy} onClick={() => input.current?.click()}
               style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
-              <Upload size={20} /> {busy ? "Wird ausgelesen …" : "Screenshot auswählen"}
+              <Upload size={20} /> {busy ? "Wird ausgelesen …" : raw.length ? "Weitere Screenshots hinzufügen" : "Screenshot auswählen"}
             </button>
-            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · NBA Punkte, Rebounds oder Assists</span>
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · NBA Punkte, Rebounds oder Assists</span>
             {savedAt && !busy && raw.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
                 <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {raw.length} Spieler</span>
