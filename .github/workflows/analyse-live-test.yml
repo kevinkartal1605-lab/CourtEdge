@@ -8,9 +8,24 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          python3 -c "
-          import base64,json;open('body.json','w').write(json.dumps({'image':'data:image/jpeg;base64,'+base64.b64encode(open('tests/fixtures/betano-punkte.jpg','rb').read()).decode()}))"
-          echo "Seite: $(curl -s -o /dev/null -w '%{http_code}' https://courtedge.kevinkartal1605.workers.dev/analyse)"
-          time curl -sS -m 120 -X POST https://courtedge.kevinkartal1605.workers.dev/api/analyse -H "Content-Type: application/json" --data @body.json | head -c 4000
+          curl -sS -m 60 https://courtedge.kevinkartal1605.workers.dev/api/dashboard -o d.json
+          python3 - <<'PY'
+          import json, unicodedata, re
+          d = json.load(open("d.json"))
+          games = {g["id"]: g for g in d.get("games", []) if g.get("status") != "completed"}
+          def norm(s):
+              s = unicodedata.normalize("NFD", s); s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+              s = re.sub(r"[.'’`-]", " ", s); s = re.sub(r"\b(jr|sr|ii|iii|iv)\b", " ", s); return re.sub(r"\s+", " ", s).strip()
+          pool = [(p, games[f["gameId"]]) for f in d.get("forecasts", []) if f["gameId"] in games for p in f["playerProjections"]]
+          print("Anstehende Spiele:", [(g["awayTeam"]["abbreviation"] + "@" + g["homeTeam"]["abbreviation"], g.get("date")) for g in games.values()])
+          names = ["Coby White","Brandon Miller","Naz Reid","Grayson Allen","Moussa Diabate","Grant Williams","Ryan Kalkbrenner","Tyrese Maxey","Jaylen Brown","LeBron James","VJ Edgecombe","Anfernee Simons","Dominick Barlow","Jabari Walker","Adem Bona"]
+          for n in names:
+              m = [x for x in pool if norm(x[0]["playerName"]) == norm(n)]
+              if not m:
+                  last = norm(n).split()[-1]
+                  m = [x for x in pool if norm(x[0]["playerName"]).split()[-1] == last]
+              p = m[0][0] if m else None
+              g = m[0][1] if m else None
+              print(f"{n:20} -> " + (f"{p['playerName']} ({p['teamAbbreviation']}) {g['awayTeam']['abbreviation']}@{g['homeTeam']['abbreviation']} Prognose {p['pointsLine']:.1f} letzte: {[x['points'] for x in p.get('recentGames', [])[:8]]}" if p else "NICHT GEFUNDEN"))
+          PY
