@@ -108,6 +108,21 @@ function rate(player: PlayerProjection, game: NbaGame, market: Market, l: RawLin
   };
 }
 
+/* ---------- Letzte Analyse im Browser behalten (auch nach App-Schließen) ---------- */
+const STORE = "courtedge-analyse-v1";
+const KEEP = 48 * 3600e3; // nach 2 Tagen sind die Spiele vorbei
+type Stored = { raw: RawPlayer[]; market: string; at: number };
+function loadStored(): Stored | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) ?? "null") as Stored | null;
+    if (!s || !Array.isArray(s.raw) || Date.now() - s.at > KEEP) return null;
+    return s;
+  } catch { return null; }
+}
+function saveStored(s: Stored | null) {
+  try { if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE); } catch { /* kein Speicher */ }
+}
+
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 
@@ -125,6 +140,14 @@ function Analyse() {
   const [raw, setRaw] = useState<RawPlayer[]>([]);
   const [preview, setPreview] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  // Gespeicherte Analyse beim Öffnen wiederherstellen
+  useEffect(() => {
+    const s = loadStored();
+    if (s?.raw.length) { setRaw(s.raw); setMarket(s.market); setSavedAt(s.at); }
+  }, []);
+  const clear = () => { saveStored(null); setRaw([]); setPreview([]); setStatus(""); setSavedAt(null); };
 
   useEffect(() => {
     fetch("/api/dashboard", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then(setNba).catch(() => setNba("error"));
@@ -154,6 +177,7 @@ function Analyse() {
       }
       setMarket(mk);
       setRaw([...found.values()]);
+      if (found.size) { const at = Date.now(); saveStored({ raw: [...found.values()], market: mk, at }); setSavedAt(at); }
       setStatus(found.size ? `${found.size} Spieler erkannt.` : errors ? "Nichts erkannt – bitte nochmal versuchen." : "Keine Spieler im Bild gefunden.");
     } catch {
       setStatus("Das Bild konnte nicht geöffnet werden.");
@@ -233,6 +257,12 @@ function Analyse() {
               <Upload size={20} /> {busy ? "Wird ausgelesen …" : "Screenshot auswählen"}
             </button>
             <span style={{ color: C.muted, fontSize: 13 }}>Bis zu 4 Bilder auf einmal · NBA Punkte, Rebounds oder Assists</span>
+            {savedAt && !busy && raw.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
+                <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {raw.length} Spieler</span>
+                <button type="button" onClick={clear} style={{ minHeight: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.red, fontWeight: 700, cursor: "pointer" }}>Löschen</button>
+              </div>
+            )}
             {status && <div style={{ color: busy ? C.gold : C.text, fontWeight: 700 }}>{status}</div>}
             {preview.length > 0 && (
               <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
