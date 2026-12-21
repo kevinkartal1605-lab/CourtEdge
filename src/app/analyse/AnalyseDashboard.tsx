@@ -38,7 +38,7 @@ const MARKET_TEXT: Record<Market, string> = { PTS: "Punkte", REB: "Rebounds", AS
 type Row = {
   key: string; player: PlayerProjection; game: NbaGame; label: string; short: string;
   line: number; dir: "OVER" | "UNDER"; odds: number;
-  chance: number; hit?: number; model: number; hits: number; games: number; value: number; pick: NbaPick;
+  chance: number; hit?: number; model: number; hits: number; games: number; value: number; pick: NbaPick; suspect: boolean;
 };
 
 /** Höchstens so viele Screenshots auf einmal (Gratis-Kontingent: ca. 100 Bildteile am Tag) */
@@ -118,6 +118,8 @@ function rate(player: PlayerProjection, game: NbaGame, market: Market, l: RawLin
   return {
     key: pick.id, player, game, pick, line, dir, odds: l.odds, chance, hit, model, hits, games: history.length,
     value: chance * l.odds - 1, short,
+    // Buchmacher liegen nie 40 Prozentpunkte neben dem Modell – dann wurde die Linie falsch gelesen
+    suspect: Math.abs(model - 1 / l.odds) > 0.4,
     label: `${player.playerName} ${short} ${MARKET_TEXT[market]}`,
   };
 }
@@ -268,8 +270,9 @@ function Analyse() {
   const top = useMemo(() => {
     const best: Row[] = [];
     for (const list of byPlayer.values()) {
-      const withValue = list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0];
-      best.push(withValue ?? [...list].sort((a, b) => b.chance - a.chance)[0]);
+      const ok = list.filter((r) => !r.suspect);
+      const withValue = ok.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0];
+      best.push(withValue ?? [...ok].sort((a, b) => b.chance - a.chance)[0]);
     }
     return best.filter(Boolean).sort((a, b) => b.chance - a.chance);
   }, [byPlayer]);
@@ -377,7 +380,9 @@ function Analyse() {
                     <div style={{ width: 70, fontWeight: 800, fontSize: 18 }}>{r.short}</div>
                     <div style={{ width: 54, color: C.gold, fontWeight: 700 }}>{r.odds.toFixed(2).replace(".", ",")}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, color: colorOf(r.chance) }}>{pct(r.chance)}</div>
+                      {r.suspect
+                        ? <div style={{ fontWeight: 800, color: C.orange }}>⚠ evtl. falsch gelesen</div>
+                        : <div style={{ fontWeight: 800, color: colorOf(r.chance) }}>{pct(r.chance)}</div>}
                       <div style={{ color: C.muted, fontSize: 12 }}>
                         {r.games ? `${r.hits}/${r.games} · ` : ""}Modell {pct(r.model)} · <span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `+${Math.round(r.value * 100)} %` : `${Math.round(r.value * 100)} %`}</span>
                       </div>

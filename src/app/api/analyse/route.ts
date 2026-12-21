@@ -19,7 +19,10 @@ Rules:
 - "Über 14.5" / "Over 14.5" with odds -> kind "over"; "Unter 14.5" / "Under 14.5" -> kind "under".
 - market: read the section title (Punkte=points, Rebounds=rebounds, Assists=assists, Dreier/3-Punkte=threes, Punkte+Rebounds+Assists=pra).
 - Include every player and every fully visible button. Skip cut-off buttons whose numbers you cannot read.
-- Copy player names exactly as written.`;
+- Copy player names exactly as written.
+- NEVER invent values. Only output buttons that are actually visible next to that player's name in the same row.
+- If the section shows "19+"-style buttons, every line is kind "plus" – do not output "over"/"under" for it.
+- Ignore other sections (game totals, team points, handicaps, quarter bets) and anything that is not a player row.`;
 
 type AiEnv = { AI?: { run(model: string, input: unknown): Promise<any> } };
 
