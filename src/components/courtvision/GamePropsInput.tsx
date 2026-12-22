@@ -6,6 +6,7 @@ import type { NbaGame, GameForecast, PlayerProjection } from "../../lib/nba/type
 import type { Pick } from "./CombinedPicks";
 import { projectedValue } from "../../lib/nba/picks";
 import { useNbaOdds, findGameOdds, findPlayerLine, fmtOdds, normName } from "../../lib/nba/odds";
+import { useBetano, findBetanoGame, betanoPlayerPoints, betanoTotal, betanoWinner, betanoSpread, betanoTeamTotal } from "../../lib/nba/betano";
 import { useFinalBoxscore, resultColor, RESULT_GREEN } from "../../lib/nba/boxscore";
 
 type Market = "points" | "rebounds" | "assists" | "threes";
@@ -62,6 +63,8 @@ type Row = {
   actual?: number;
   /** Echte Linie vom Buchmacher */
   book?: { line: number; over?: number; under?: number; name: string };
+  /** Zweiter Buchmacher zum Vergleich (nur Anzeige) */
+  alt?: { line: number; over?: number; under?: number; name: string };
 };
 
 const fmtLine = (n: number) => String(n).replace(".", ",");
@@ -133,6 +136,11 @@ function InputRow({ row, canAdd, selectedIds, onSetOdds }: { row: Row; canAdd: b
           <BookLine book={row.book} direction={direction} active={onBook}
             rate={hits !== undefined && row.history.length ? hits / row.history.length : undefined}
             onUse={() => { setRaw(fmtLine(row.book!.line)); setTouched(false); setDir(null); }} />
+        )}
+        {row.alt && (
+          <div style={{ fontSize: 11, color: C.muted }}>
+            {row.alt.name} {fmtLine(row.alt.line)} · Ü {fmtOdds(row.alt.over)} / U {fmtOdds(row.alt.under)}
+          </div>
         )}
       </div>
       <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
@@ -293,6 +301,9 @@ export default function GamePropsInput({
   const box = useFinalBoxscore(String(game.id), game.date);
   const scoreOf = (abbr: string) => box?.teamScores[abbr.toUpperCase()] ?? box?.teamScores[abbr];
   const gameOdds = findGameOdds(oddsPkg, home.abbreviation, away.abbreviation, game.date);
+  // Betano (aus dem letzten Abruf im Analyse-Tab) hat Vorrang – dort wird gewettet
+  const betano = findBetanoGame(useBetano(), home, away);
+  const bTotal = betanoTotal(betano);
   const label = `${away.abbreviation} vs. ${home.abbreviation}`;
 
   const projHome = forecast?.teamPointsProjections?.find((t) => t.teamAbbreviation.toUpperCase() === home.abbreviation.toUpperCase());
@@ -306,7 +317,10 @@ export default function GamePropsInput({
       rows.push({
         key: "total", label: "Gesamtpunkte", sub: label, value: total, history,
         actual: box ? box.total ?? ((scoreOf(home.abbreviation) ?? NaN) + (scoreOf(away.abbreviation) ?? NaN)) : undefined,
-        book: gameOdds?.total ? { line: gameOdds.total.line, over: gameOdds.total.over, under: gameOdds.total.under, name: gameOdds.total.book } : undefined,
+        ...(() => {
+          const other = gameOdds?.total ? { line: gameOdds.total.line, over: gameOdds.total.over, under: gameOdds.total.under, name: gameOdds.total.book } : undefined;
+          return bTotal ? { book: { ...bTotal, name: "Betano" }, alt: other } : { book: other };
+        })(),
         idFor: (d, l) => `total-manual-${game.id}-${d}-${l}`,
         add: (direction, line) => {
           const hits = history.filter((v) => direction === "OVER" ? v >= line : v <= line).length;
@@ -325,12 +339,13 @@ export default function GamePropsInput({
       rows.push({
         key: `team-${team.abbreviation}`, label: `${team.name} Punkte`, sub: team.abbreviation, value: proj.projectedPoints, history,
         actual: box ? scoreOf(team.abbreviation) : undefined,
+        ...(() => { const b = betanoTeamTotal(betano, team); return b ? { book: { ...b, name: "Betano" } } : {}; })(),
         idFor: (d, l) => `manual-team-${game.id}-${team.abbreviation}-${d}-${l}`,
         add: (direction, line) => handlers.onAddTeamPick({ id: team.id, name: team.name, abbreviation: team.abbreviation }, direction, line, history),
       });
     });
     return rows;
-  }, [game.id, total, projHome, projAway, homeRecent, awayRecent, gameOdds, box]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game.id, total, projHome, projAway, homeRecent, awayRecent, gameOdds, box, betano]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sieger und Handicap: Siegchance aus der Spielprognose, Bilanz und Punktedifferenzen
   // aus den letzten 15 Spielen des jeweiligen Teams.
@@ -351,15 +366,15 @@ export default function GamePropsInput({
   };
   const winnerTeams = sides.map((side) => ({
     won: (() => { const m = marginOf(side.team.abbreviation, (side.team === home ? away : home).abbreviation); return m === undefined ? undefined : m > 0; })(),
-    odds: gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined,
-    book: gameOdds?.ml?.book,
+    odds: betanoWinner(betano, side.team) ?? (gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined),
+    book: betanoWinner(betano, side.team) ? "Betano" : gameOdds?.ml?.book,
     abbreviation: side.team.abbreviation,
     probability: side.probability,
     wins: side.wins,
     games: side.margins.length,
     id: `winner-${game.id}-${side.team.abbreviation}`,
     add: () => {
-      const odds = gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined;
+      const odds = betanoWinner(betano, side.team) ?? (gameOdds?.ml ? (side.team === home ? gameOdds.ml.home : gameOdds.ml.away) : undefined);
       if (odds) handlers.onSetOdds?.(`winner-${game.id}-${side.team.abbreviation}`, odds);
       handlers.onAddCustomPick({
       id: `winner-${game.id}-${side.team.abbreviation}`, gameId: game.id, gameLabel: label,
@@ -396,9 +411,11 @@ export default function GamePropsInput({
       const bp = box.players.find((x) => x.id === String(p.id)) ?? box.players.find((x) => x.name && normName(x.name) === normName(p.playerName));
       return bp ? bp[marketCode as "PTS" | "REB" | "AST" | "3PM"] : undefined;
     })(),
-    book: (() => {
+    ...(() => {
       const pl = findPlayerLine(gameOdds, p.playerName, p.teamAbbreviation, marketCode);
-      return pl ? { line: pl.l, over: pl.o, under: pl.u, name: pl.b } : undefined;
+      const other = pl ? { line: pl.l, over: pl.o, under: pl.u, name: pl.b } : undefined;
+      const bp = market === "points" ? betanoPlayerPoints(betano, p.playerName) : undefined;
+      return bp ? { book: { ...bp, name: "Betano" }, alt: other } : { book: other };
     })(),
   }));
 
@@ -431,7 +448,7 @@ export default function GamePropsInput({
           idFor={(line) => `handicap-${game.id}-${side.team.abbreviation}-${line}`}
           onSetOdds={handlers.onSetOdds}
           actualMargin={marginOf(side.team.abbreviation, (side.team === home ? away : home).abbreviation)}
-          book={gameOdds?.spread ? (side.team === home
+          book={betanoSpread(betano, side.team) ? { ...betanoSpread(betano, side.team)!, name: "Betano" } : gameOdds?.spread ? (side.team === home
             ? { line: gameOdds.spread.home, odds: gameOdds.spread.homeOdds, name: gameOdds.spread.book }
             : { line: gameOdds.spread.away, odds: gameOdds.spread.awayOdds, name: gameOdds.spread.book }) : undefined}
           add={(line) => {
