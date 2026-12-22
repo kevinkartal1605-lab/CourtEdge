@@ -6,13 +6,13 @@ import SportShell from "@/components/sport/SportShell";
 import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
 import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
-import { calculateBookmakerPlayerPick, normalCdf, projectedValue, type Pick as NbaPick } from "@/lib/nba/picks";
-import type { DashboardData, NbaGame, PlayerProjection } from "@/lib/nba/types";
+import type { DashboardData, NbaGame } from "@/lib/nba/types";
+import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
 
 /**
  * Analyse: Screenshot vom Buchmacher (z. B. Betano „Punkte 19+ / 20+ …“) hochladen,
- * die App liest Spieler, Linien und Quoten aus und rechnet für jede Stufe die Chance
- * (Trefferquote letzte 15 Spiele + Modellprognose) und den Wert (Chance × Quote).
+ * die App liest Spieler-/Spiel-Märkte, Linien und Quoten aus und rechnet für jede Linie
+ * die Chance (Trefferquote letzte 15 Spiele + Modellprognose) und den Wert (Chance × Quote).
  */
 
 type View = "analyse" | "combined" | "slips";
@@ -76,67 +76,41 @@ async function toChunks(file: File): Promise<string[]> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/* ---------- Namen abgleichen ---------- */
-const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-  .replace(/[.'’`-]/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").replace(/\s+/g, " ").trim();
-
-function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame }[]) {
-  const n = norm(name);
-  const exact = pool.find((x) => norm(x.p.playerName) === n);
-  if (exact) return exact;
-  const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];
-  const byLast = pool.filter((x) => { const q = norm(x.p.playerName).split(" "); return q[q.length - 1] === last; });
-  return byLast.find((x) => norm(x.p.playerName)[0] === first) ?? (byLast.length === 1 ? byLast[0] : undefined);
-}
-
-function std(xs: number[]) {
-  if (xs.length < 2) return 0;
-  const m = xs.reduce((s, x) => s + x, 0) / xs.length;
-  return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
-}
-
-/** Chance für eine Stufe: halb Trefferquote (letzte 15), halb Modell (Prognose ± Streuung) */
-function rate(player: PlayerProjection, game: NbaGame, market: Market, l: RawLine): Row | null {
-  const dir = l.kind === "under" ? "UNDER" : "OVER";
-  const line = l.kind === "plus" ? Math.round(l.value) : l.kind === "over" ? Math.floor(l.value) + 1 : Math.ceil(l.value) - 1;
-  if (line < 0) return null;
-  const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
-  const pick = calculateBookmakerPlayerPick(player, game.id, label, market, line, dir, l.odds);
-  pick.id = `betano-${game.id}-${player.id}-${market}-${dir}-${line}`;
-  pick.bookmaker = "Betano";
-  const history = pick.recentValues ?? [];
-  const mean = projectedValue(player, market);
-  const base = market === "PTS" ? player.pointsSpread ?? std(history) : std(history);
-  const extra = Math.max(0, (player.uncertaintyRange ?? 2) - 2) * (market === "PTS" ? 1 : 0.4);
-  const sd = Math.max(market === "PTS" ? 2.5 : 1.2, Math.sqrt(base * base + extra * extra));
-  const model = dir === "OVER" ? 1 - normalCdf((line - 0.5 - mean) / sd) : normalCdf((line + 0.5 - mean) / sd);
-  const hit = history.length >= 5 ? pick.hitRate : undefined;
-  let chance = hit === undefined ? model : 0.5 * hit + 0.5 * model;
-  if (player.injury?.status === "OUT") chance = 0;
-  const hits = Math.round((pick.hitRate ?? 0) * history.length);
-  const short = l.kind === "plus" ? `${line}+` : `${dir === "OVER" ? "Über" : "Unter"} ${l.value.toLocaleString("de-DE")}`;
-  return {
-    key: pick.id, player, game, pick, line, dir, odds: l.odds, chance, hit, model, hits, games: history.length,
-    value: chance * l.odds - 1, short,
-    // Buchmacher liegen nie 40 Prozentpunkte neben dem Modell – dann wurde die Linie falsch gelesen
-    suspect: Math.abs(model - 1 / l.odds) > 0.4,
-    label: `${player.playerName} ${short} ${MARKET_TEXT[market]}`,
-  };
-}
-
 /* ---------- Letzte Analyse im Browser behalten (auch nach App-Schließen) ---------- */
-const STORE = "courtedge-analyse-v1";
+const STORE = "courtedge-analyse-v2";
+const OLD_STORE = "courtedge-analyse-v1";
 const KEEP = 48 * 3600e3; // nach 2 Tagen sind die Spiele vorbei
-type Stored = { raw: RawPlayer[]; market: string; at: number };
+type Stored = { items: Item[]; at: number };
 function loadStored(): Stored | null {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) ?? "null") as Stored | null;
-    if (!s || !Array.isArray(s.raw) || Date.now() - s.at > KEEP) return null;
-    return s;
-  } catch { return null; }
+    if (s && Array.isArray(s.items) && Date.now() - s.at <= KEEP) return s;
+    // altes Format (nur Spieler + ein Markt) übernehmen
+    const o = JSON.parse(localStorage.getItem(OLD_STORE) ?? "null") as { raw: { name: string; team: string; lines: Item["lines"] }[]; market: string; at: number } | null;
+    if (o && Array.isArray(o.raw) && Date.now() - o.at <= KEEP) {
+      const market = ["points", "rebounds", "assists"].includes(o.market) ? o.market : "points";
+      return { at: o.at, items: o.raw.map((r) => ({ type: "player", market, name: r.name, team: r.team, lines: r.lines })) };
+    }
+  } catch { /* kaputt */ }
+  return null;
 }
 function saveStored(s: Stored | null) {
-  try { if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE); } catch { /* kein Speicher */ }
+  try {
+    localStorage.removeItem(OLD_STORE);
+    if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE);
+  } catch { /* kein Speicher */ }
+}
+
+/** Einträge zusammenführen: gleicher Spieler/Markt = Linien vereinen */
+function mergeItems(base: Item[], add: Item[]): Item[] {
+  const map = new Map(base.map((i) => [itemKey(i), { ...i, lines: [...i.lines] }]));
+  for (const i of add) {
+    const k = itemKey(i), cur = map.get(k);
+    if (!cur) { map.set(k, { ...i, lines: [...i.lines] }); continue; }
+    for (const l of i.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
+    if (!cur.match && i.match) cur.match = i.match;
+  }
+  return [...map.values()];
 }
 
 /** Spiel mit Logos und Anstoßzeit, z. B. „SAC @ ORL · Di 01:00“ */
@@ -158,6 +132,8 @@ function GameLine({ game, team }: { game: NbaGame; team?: string }) {
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
+const odd = (o: number) => o.toFixed(2).replace(".", ",");
+const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eishockey", american_football: "NFL", other: "diese Sportart" };
 
 export default function AnalyseDashboard() {
   return <SlipScopeProvider scope="alle"><Analyse /></SlipScopeProvider>;
@@ -169,51 +145,49 @@ function Analyse() {
   const [nba, setNba] = useState<DashboardData | null | "error">(null);
   const [status, setStatus] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  const [market, setMarket] = useState<string>("points");
-  const [raw, setRaw] = useState<RawPlayer[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
   const [preview, setPreview] = useState<string[]>([]);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const input = useRef<HTMLInputElement>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
 
   // Gespeicherte Analyse beim Öffnen wiederherstellen
   useEffect(() => {
     const s = loadStored();
-    if (s?.raw.length) { setRaw(s.raw); setMarket(MARKET_OF[s.market] ? s.market : "points"); setSavedAt(s.at); }
+    if (s?.items.length) { setItems(s.items); setSavedAt(s.at); }
   }, []);
-  const clear = () => { saveStored(null); setRaw([]); setPreview([]); setStatus(""); setSavedAt(null); };
+  const store = (list: Item[]) => { const at = Date.now(); saveStored({ items: list, at }); setSavedAt(at); };
+  const clear = () => { saveStored(null); setItems([]); setPreview([]); setStatus(""); setSavedAt(null); };
 
   useEffect(() => {
     fetch("/api/dashboard", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then(setNba).catch(() => setNba("error"));
   }, []);
 
+  /** Markt eines Spieler-Eintrags umstellen (falls die KI den Abschnitt falsch gelesen hat) */
+  const changeMarket = (key: string, market: string) => {
+    const it = items.find((i) => itemKey(i) === key);
+    if (!it) return;
+    const next = mergeItems(items.filter((i) => itemKey(i) !== key), [{ ...it, market }]);
+    setItems(next); store(next);
+  };
+
   async function analyse(files: FileList | null) {
     if (!files?.length || busy) return;
     setBusy(true); setStatus("");
     setPreview((old) => [...old, ...[...files].slice(0, MAX_FILES).map((f) => URL.createObjectURL(f))].slice(-24));
-    // Neue Screenshots kommen zur bisherigen Analyse dazu (gleicher Spieler = Linien zusammengeführt)
-    const found = new Map<string, RawPlayer>(raw.map((r) => [norm(r.name), { ...r, lines: [...r.lines] }]));
-    const before = found.size;
-    // Markt per Mehrheit (ein falsch gelesenes Bild kippt nichts); bisherige Analyse zählt mit
-    const votes: Record<string, number> = {};
-    if (raw.length && MARKET_OF[market]) votes[market] = 3;
-    let mk = raw.length && MARKET_OF[market] ? market : "points";
-    const vote = (m: string) => {
-      if (!MARKET_OF[m]) return;
-      votes[m] = (votes[m] ?? 0) + 1;
-      mk = Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
-    };
+    // Neue Screenshots kommen zur bisherigen Analyse dazu
+    let all = items;
+    const before = all.length;
     const problems: string[] = [];
+    const otherSports = new Set<string>();
     const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 80);
     const merge = (data: any) => {
-      if (data.market) vote(String(data.market));
-      for (const t of data.teams ?? []) for (const p of t.players ?? []) {
-        const k = norm(p.name);
-        const cur: RawPlayer = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
-        for (const l of p.lines) if (!cur.lines.some((x) => x.kind === l.kind && x.value === l.value)) cur.lines.push(l);
-        found.set(k, cur);
-      }
-      // Zwischenstand gleich anzeigen
-      setMarket(mk); setRaw([...found.values()]);
+      const sport = String(data?.sport ?? "basketball");
+      if (sport !== "basketball") { otherSports.add(sport); return; }
+      const match = String(data?.match ?? "");
+      const got: Item[] = (data?.items ?? []).map((i: Item) => ({ ...i, match: i.type === "game" ? match || undefined : undefined }));
+      all = mergeItems(all, got);
+      setItems(all); // Zwischenstand gleich anzeigen
     };
     /** Ein Bildstück an den Server schicken – bei Verbindungsfehler einmal neu versuchen */
     const send = async (image: string, label: string): Promise<"ok" | "limit" | "fail"> => {
@@ -258,13 +232,13 @@ function Analyse() {
         }
       };
       await Promise.all([worker(), worker(), worker()]);
-      setMarket(mk);
-      setRaw([...found.values()]);
+      setItems(all);
       if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
-      if (found.size) { const at = Date.now(); saveStored({ raw: [...found.values()], market: mk, at }); setSavedAt(at); }
-      const added = found.size - before;
-      const head = found.size ? (before ? `${added} neue Spieler · insgesamt ${found.size}.` : `${found.size} Spieler erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
-      setStatus(problems.length ? `${head} Probleme: ${problems.slice(0, 3).join(" · ")}` : head);
+      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht – bisher nur NBA`);
+      if (all.length) store(all);
+      const added = all.length - before;
+      const head = all.length ? (before ? `${added} neue Märkte · insgesamt ${all.length}.` : `${all.length} Märkte erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
+      setStatus(problems.length ? `${head} Hinweise: ${problems.slice(0, 3).join(" · ")}` : head);
     } catch (e) {
       setStatus(`Unerwarteter Fehler: ${why(e)}`);
     } finally {
@@ -273,41 +247,31 @@ function Analyse() {
     }
   }
 
-  const mkt = MARKET_OF[market];
-  const { rows, missing, byPlayer } = useMemo(() => {
-    const rows: Row[] = [], missing: string[] = [];
-    const byPlayer = new Map<string, Row[]>();
-    if (!nba || nba === "error" || !mkt) return { rows, missing: raw.map((r) => r.name), byPlayer };
-    const games = new Map((nba.games ?? []).filter((g) => g.status !== "completed").map((g) => [g.id, g]));
-    const pool = (nba.forecasts ?? []).flatMap((f) => { const game = games.get(f.gameId); return game ? f.playerProjections.map((p) => ({ p, game })) : []; })
-      .sort((a, b) => Date.parse(a.game.date ?? "") - Date.parse(b.game.date ?? ""));
-    for (const r of raw) {
-      const hit = findPlayer(r.name, pool);
-      if (!hit) { missing.push(r.name); continue; }
-      const list = r.lines.map((l) => rate(hit.p, hit.game, mkt, l)).filter((x): x is Row => !!x).sort((a, b) => a.line - b.line);
-      rows.push(...list);
-      byPlayer.set(hit.p.playerName, list);
-    }
-    return { rows, missing, byPlayer };
-  }, [nba, raw, mkt]);
+  const { rows, missing } = useMemo(
+    () => (nba && nba !== "error" ? rateItems(items, nba) : { rows: [] as Row[], missing: [] as string[] }),
+    [nba, items],
+  );
 
-  // Top-Tipps: je Spieler die sicherste Stufe mit Wert, sonst die sicherste überhaupt
-  const top = useMemo(() => {
-    const best: Row[] = [];
-    for (const list of byPlayer.values()) {
-      const ok = list.filter((r) => !r.suspect);
-      const withValue = ok.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0];
-      best.push(withValue ?? [...ok].sort((a, b) => b.chance - a.chance)[0]);
-    }
-    return best.filter(Boolean).sort((a, b) => b.chance - a.chance);
-  }, [byPlayer]);
+  // Pro Eintrag (Spieler+Markt bzw. Spiel-Markt) die Zeilen sammeln, nach Spielzeit sortiert
+  const groups = useMemo(() => {
+    const map = new Map<string, Row[]>();
+    for (const r of rows) map.set(r.itemKey, [...(map.get(r.itemKey) ?? []), r]);
+    return [...map.values()].map((list) => list.sort((a, b) => a.pick.line - b.pick.line || b.chance - a.chance))
+      .sort((a, b) => Date.parse(a[0].game.date ?? "") - Date.parse(b[0].game.date ?? "") || a[0].game.id.localeCompare(b[0].game.id) || a[0].subject.localeCompare(b[0].subject));
+  }, [rows]);
+
+  // Top-Tipps: je Eintrag die sicherste Linie mit Wert, sonst die sicherste überhaupt (ohne Lesefehler)
+  const top = useMemo(() => groups.map((list) => {
+    const ok = list.filter((r) => !r.suspect && r.chance > 0);
+    return ok.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...ok].sort((a, b) => b.chance - a.chance)[0];
+  }).filter((r): r is Row => !!r).sort((a, b) => b.chance - a.chance), [groups]);
 
   const inSlip = (r: Row) => slip.legs.some((l) => l.id === `nba:${r.key}`);
   const add = (r: Row) => {
     const leg: SlipLeg = {
       id: `nba:${r.key}`, sport: "NBA", eventId: r.game.id, date: r.game.date ?? new Date().toISOString(),
       matchLabel: `${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation}`, label: r.label,
-      rate: Math.round(r.chance * 100), odds: r.odds, playerId: r.player.id, nbaPick: r.pick,
+      rate: Math.round(r.chance * 100), odds: r.odds, playerId: r.pick.playerId, nbaPick: r.pick,
     };
     slip.add(leg);
   };
@@ -323,9 +287,11 @@ function Analyse() {
   };
 
   const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
+  const valueText = (r: Row) => <span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `Wert +${Math.round(r.value * 100)} %` : "Quote zu niedrig"}</span>;
+  const marketCount = new Set(items.map((i) => i.market)).size;
 
   return (
-    <SportShell sport="analyse" sportName="Analyse" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={raw.length ? `${raw.length} Spieler` : "Screenshot"}>
+    <SportShell sport="analyse" sportName="Analyse" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={items.length ? `${items.length} Märkte` : "Screenshot"}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 90 }}>
         {view === "combined" && <SportKombi onSaved={() => setView("slips")} introText="Gemeinsame Kombi aus Top-Tipps und Analyse – hinzufügen mit „+“." />}
         {view === "slips" && <SportSlips onRestored={() => setView("combined")} />}
@@ -334,19 +300,19 @@ function Analyse() {
           <section style={{ padding: "6px 2px" }}>
             <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>SCREENSHOT-ANALYSE</div>
             <h1 style={{ margin: "4px 0", fontSize: 40, lineHeight: 1, color: C.gold, textTransform: "uppercase" }}>Analyse</h1>
-            <p style={{ margin: 0, color: C.muted }}>Mach in der Betano-App einen Screenshot von den Spieler-Punkten (z. B. „19+ · 1.55“) und lade ihn hier hoch. Für jede Linie siehst du die Chance und ob sich die Quote lohnt.</p>
+            <p style={{ margin: 0, color: C.muted }}>Screenshot aus der Betano-App hochladen – Spieler-Märkte (Punkte, Rebounds, Assists, Dreier, Pkt+Reb+Ast, Double-Double) oder Spiel-Märkte (Sieg, Handicap, Gesamtpunkte, Teampunkte). Für jede Linie siehst du die Chance und ob sich die Quote lohnt.</p>
           </section>
 
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
             <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => analyse(e.target.files)} />
             <button type="button" disabled={busy} onClick={() => input.current?.click()}
               style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
-              <Upload size={20} /> {busy ? "Wird ausgelesen …" : raw.length ? "Weitere Screenshots hinzufügen" : "Screenshot auswählen"}
+              <Upload size={20} /> {busy ? "Wird ausgelesen …" : items.length ? "Weitere Screenshots hinzufügen" : "Screenshot auswählen"}
             </button>
-            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · NBA Punkte, Rebounds oder Assists</span>
-            {savedAt && !busy && raw.length > 0 && (
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · bisher nur NBA</span>
+            {savedAt && !busy && items.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
-                <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {raw.length} Spieler</span>
+                <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {items.length} Märkte{marketCount > 1 ? ` (${marketCount} Arten)` : ""}</span>
                 <button type="button" onClick={clear} style={{ minHeight: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.red, fontWeight: 700, cursor: "pointer" }}>Löschen</button>
               </div>
             )}
@@ -358,45 +324,23 @@ function Analyse() {
             )}
           </section>
 
-          {raw.length > 0 && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <span style={{ color: C.muted, fontSize: 13 }}>Markt:</span>
-              {(["points", "rebounds", "assists"] as const).map((m) => {
-                const on = market === m;
-                return (
-                  <button key={m} type="button" onClick={() => {
-                    setMarket(m);
-                    if (savedAt) saveStored({ raw, market: m, at: savedAt });
-                  }} style={{ minHeight: 36, padding: "0 14px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 700, cursor: "pointer" }}>
-                    {MARKET_TEXT[MARKET_OF[m]!]}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {raw.length > 0 && !mkt && (
-            <section style={card}><strong style={{ color: C.orange }}>Dieser Markt wird noch nicht ausgewertet.</strong><p style={{ margin: "6px 0 0", color: C.muted }}>Bisher gehen Punkte, Rebounds und Assists.</p></section>
-          )}
-          {raw.length > 0 && nba === "error" && <section style={card}><strong style={{ color: C.red }}>NBA-Daten konnten nicht geladen werden.</strong></section>}
+          {items.length > 0 && nba === "error" && <section style={card}><strong style={{ color: C.red }}>NBA-Daten konnten nicht geladen werden.</strong></section>}
 
           {top.length > 0 && (
             <section style={{ ...card, display: "flex", flexDirection: "column", gap: 4 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                <h2 style={{ margin: 0, fontSize: 24 }}>Top-Tipps aus dem Screenshot</h2>
-                <span style={{ color: C.muted, fontSize: 13 }}>{mkt ? MARKET_TEXT[mkt] : ""}</span>
-              </div>
-              <p style={{ margin: "0 0 6px", color: C.muted, fontSize: 13 }}>Je Spieler die sicherste Linie, bei der sich die Quote lohnt (Chance × Quote über 1).</p>
+              <h2 style={{ margin: 0, fontSize: 24 }}>Top-Tipps aus dem Screenshot</h2>
+              <p style={{ margin: "0 0 6px", color: C.muted, fontSize: 13 }}>Je Spieler und Markt die sicherste Linie, bei der sich die Quote lohnt (Chance × Quote über 1).</p>
               {top.map((r, i) => (
                 <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
                   <div style={{ width: 54, textAlign: "center", fontSize: 24, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 18, color: colorOf(r.chance) }}>{r.label}</div>
-                    <GameLine game={r.game} team={r.player.teamAbbreviation} />
+                    <GameLine game={r.game} team={r.teamAbbr} />
                     <div style={{ color: C.muted, fontSize: 13 }}>
-                      Quote {r.odds.toFixed(2).replace(".", ",")} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"} · Prognose {projectedValue(r.player, mkt!).toFixed(1).replace(".", ",")}
-                      {" · "}<span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `Wert +${Math.round(r.value * 100)} %` : "Quote zu niedrig"}</span>
-                      {r.player.injury && r.player.injury.status !== "AVAILABLE" ? <span style={{ color: C.red }}> · {r.player.injury.status}</span> : null}
+                      Quote {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""} · {valueText(r)}
+                      {r.injury ? <span style={{ color: C.red }}> · {r.injury}</span> : null}
                     </div>
+                    {r.factors.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Einflüsse: {r.factors.slice(0, 3).join(" · ")}</div>}
                   </div>
                   <AddBtn r={r} />
                 </div>
@@ -404,29 +348,43 @@ function Analyse() {
             </section>
           )}
 
-          {[...byPlayer.entries()].map(([name, list]) => {
-            const p = list[0]?.player;
-            if (!p) return null;
+          {groups.map((list) => {
+            const f = list[0];
+            const isPlayer = MARKETS[f.market]?.type === "player";
+            const showAll = open[f.itemKey];
             return (
-              <section key={name} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-                  <strong style={{ fontSize: 20 }}>{name}</strong>
-                  <GameLine game={list[0].game} team={p.teamAbbreviation} />
+              <section key={f.itemKey} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 20 }}>{f.subject}</strong>
+                  <GameLine game={f.game} team={f.teamAbbr} />
                 </div>
-                <div style={{ color: C.muted, fontSize: 13 }}>
-                  Prognose {projectedValue(p, mkt!).toFixed(1).replace(".", ",")} · Letzte Spiele: {(list[0].pick.recentValues ?? []).slice(0, 10).join(" · ") || "–"}
-                  {p.injury && p.injury.status !== "AVAILABLE" ? <span style={{ color: C.red }}> · {p.injury.status}{p.injury.reason ? ` (${p.injury.reason})` : ""}</span> : null}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: C.muted, fontSize: 13 }}>
+                  {isPlayer ? (
+                    <select value={f.market} onChange={(e) => changeMarket(f.itemKey, e.target.value)} aria-label="Markt"
+                      style={{ background: C.bg, color: C.gold, border: `1px solid ${C.border}`, borderRadius: 8, padding: "4px 6px", fontWeight: 700 }}>
+                      {PLAYER_MARKETS.map((m) => <option key={m} value={m}>{MARKETS[m].label}</option>)}
+                    </select>
+                  ) : <span style={{ color: C.gold, fontWeight: 700 }}>{MARKETS[f.market]?.label}</span>}
+                  {f.forecast !== undefined && <span>Prognose {f.forecast.toFixed(1).replace(".", ",")}</span>}
+                  {f.history.length > 0 && <span>· Letzte: {f.history.slice(0, 10).map((v) => (f.market === "dd" || f.market === "winner" ? (v ? "✓" : "✗") : v)).join(" · ")}</span>}
+                  {f.injury && <span style={{ color: C.red }}>· {f.injury}</span>}
                 </div>
+                {f.factors.length > 0 && (
+                  <button type="button" onClick={() => setOpen((o) => ({ ...o, [f.itemKey]: !showAll }))}
+                    style={{ textAlign: "left", background: "transparent", border: "none", padding: 0, color: C.muted, fontSize: 12, cursor: "pointer" }}>
+                    Einflüsse: {(showAll ? f.factors : f.factors.slice(0, 2)).join(" · ")}{!showAll && f.factors.length > 2 ? ` · +${f.factors.length - 2} mehr ▾` : ""}
+                  </button>
+                )}
                 {list.map((r) => (
                   <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
-                    <div style={{ width: 70, fontWeight: 800, fontSize: 18 }}>{r.short}</div>
-                    <div style={{ width: 54, color: C.gold, fontWeight: 700 }}>{r.odds.toFixed(2).replace(".", ",")}</div>
+                    <div style={{ width: 76, fontWeight: 800, fontSize: 17 }}>{r.short}</div>
+                    <div style={{ width: 50, color: C.gold, fontWeight: 700 }}>{odd(r.odds)}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {r.suspect
                         ? <div style={{ fontWeight: 800, color: C.orange }}>⚠ evtl. falsch gelesen</div>
                         : <div style={{ fontWeight: 800, color: colorOf(r.chance) }}>{pct(r.chance)}</div>}
                       <div style={{ color: C.muted, fontSize: 12 }}>
-                        {r.games ? `${r.hits}/${r.games} · ` : ""}Modell {pct(r.model)} · <span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? `+${Math.round(r.value * 100)} %` : `${Math.round(r.value * 100)} %`}</span>
+                        {r.games ? `${r.hits}/${r.games} · ` : ""}Modell {pct(r.model)} · <span style={{ color: r.value >= 0 ? C.green : C.red }}>{r.value >= 0 ? "+" : ""}{Math.round(r.value * 100)} %</span>
                       </div>
                     </div>
                     <AddBtn r={r} />
@@ -436,15 +394,15 @@ function Analyse() {
             );
           })}
 
-          {missing.length > 0 && mkt && nba && nba !== "error" && (
+          {missing.length > 0 && nba && nba !== "error" && (
             <section style={card}>
               <strong style={{ color: C.orange }}>Nicht zugeordnet ({missing.length})</strong>
-              <p style={{ margin: "6px 0 0", color: C.muted }}>{missing.join(", ")} – kein anstehendes Spiel in den NBA-Daten gefunden.</p>
+              <p style={{ margin: "6px 0 0", color: C.muted }}>{missing.join(", ")} – kein anstehendes Spiel in den NBA-Daten gefunden oder Markt noch nicht unterstützt.</p>
             </section>
           )}
 
           {rows.length > 0 && (
-            <p style={{ color: C.muted, fontSize: 12, margin: 0 }}>Chance = halb Trefferquote der letzten 15 Spiele, halb Modellprognose. Wert = Chance × Quote − 1 (positiv heißt: Quote ist höher als sie laut Modell sein müsste). Keine Garantie · 18+.</p>
+            <p style={{ color: C.muted, fontSize: 12, margin: 0 }}>Chance = halb Trefferquote der letzten 15 Spiele, halb Modellprognose (inkl. Ruhetage, Ausfälle, Gegner). Wert = Chance × Quote − 1. Keine Garantie · 18+.</p>
           )}
         </>}
       </div>

@@ -11,18 +11,27 @@ export const dynamic = "force-dynamic";
 const MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 const MAX_IMAGE = 3_000_000; // Zeichen der data-URL (~2,2 MB Bild)
 
-const PROMPT = `You read a screenshot from a sportsbook app (NBA player props, e.g. Betano).
+const PROMPT = `You read a screenshot from a sportsbook app (e.g. Betano, German UI).
 Return ONLY JSON, no other text:
-{"market":"points|rebounds|assists|threes|pra|other","teams":[{"team":"Team name or empty","players":[{"name":"Player name","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}]}
+{"sport":"basketball|football|hockey|american_football|other","match":"Home - Away if visible, else empty",
+ "items":[{"type":"player|game","market":"...","name":"player or team name","team":"team of the player if shown","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}
+
+Markets (use exactly these keys):
+- Player: points (Punkte), rebounds, assists, threes (Dreier / 3-Punkte-Würfe), pra (Punkte + Rebounds + Assists), dd (Double-Double)
+- Game: winner (Sieger / Gewinner / Moneyline, incl. Verlängerung), handicap (Handicap / Spread), total (Gesamtpunkte Über/Unter), team_total (Punkte eines Teams Über/Unter)
+- Anything else: use a short english key like "steals", "blocks", "quarter_total".
+
+Line kinds:
+- "19+" button with "1.55" below = at least 19 -> {"kind":"plus","value":19,"odds":1.55}
+- "Über 14.5" / "Over 14.5" -> kind "over"; "Unter 14.5" / "Under 14.5" -> kind "under" (value 14.5)
+- Double-Double "Ja" -> kind "yes", "Nein" -> kind "no" (value 0)
+- Winner: one item per team, line {"kind":"pick","value":0,"odds":...}; name = that team
+- Handicap: one item per team, line {"kind":"pick","value":-4.5,"odds":...} (value = the handicap shown for that team)
+
 Rules:
-- A button like "19+" with "1.55" below means at least 19 at decimal odds 1.55 -> {"kind":"plus","value":19,"odds":1.55}.
-- "Über 14.5" / "Over 14.5" with odds -> kind "over"; "Unter 14.5" / "Under 14.5" -> kind "under".
-- market: read the section title (Punkte=points, Rebounds=rebounds, Assists=assists, Dreier/3-Punkte=threes, Punkte+Rebounds+Assists=pra).
-- Include every player and every fully visible button. Skip cut-off buttons whose numbers you cannot read.
-- Copy player names exactly as written.
-- NEVER invent values. Only output buttons that are actually visible next to that player's name in the same row.
-- If the section shows "19+"-style buttons, every line is kind "plus" – do not output "over"/"under" for it.
-- Ignore other sections (game totals, team points, handicaps, quarter bets) and anything that is not a player row.`;
+- The market comes from the section title the row is under. One screenshot can contain several sections – give each row the market of its own section.
+- NEVER invent values. Only output buttons that are actually visible in that row. Skip cut-off buttons whose numbers you cannot read.
+- Copy player and team names exactly as written.`;
 
 type AiEnv = { AI?: { run(model: string, input: unknown): Promise<any> } };
 
@@ -35,25 +44,33 @@ async function env(): Promise<AiEnv | null> {
   }
 }
 
-const KINDS = new Set(["plus", "over", "under"]);
-const MARKETS = new Set(["points", "rebounds", "assists", "threes", "pra", "other"]);
+const KINDS = new Set(["plus", "over", "under", "yes", "no", "pick"]);
+const SPORTS = new Set(["basketball", "football", "hockey", "american_football", "other"]);
+const num = (v: unknown) => Number(String(v ?? "").replace(",", ".").replace(/[^0-9.+-]/g, ""));
 
-/** Antwort der KI säubern: nur gültige Spieler/Linien behalten */
+/** Antwort der KI säubern: nur gültige Einträge behalten. Älteres Format {teams:[{players}]} wird übernommen. */
 function cleanResult(raw: unknown) {
-  const r = raw as { market?: unknown; teams?: unknown };
-  const teams = (Array.isArray(r?.teams) ? r.teams : []).slice(0, 4).map((t: any) => ({
-    team: String(t?.team ?? "").slice(0, 60),
-    players: (Array.isArray(t?.players) ? t.players : []).slice(0, 30).map((p: any) => ({
-      name: String(p?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
-      lines: (Array.isArray(p?.lines) ? p.lines : []).slice(0, 12).map((l: any) => ({
-        kind: KINDS.has(l?.kind) ? l.kind : "plus",
-        value: Number(String(l?.value ?? l?.min ?? "").replace(",", ".")),
-        odds: Number(String(l?.odds ?? "").replace(",", ".")),
-      })).filter((l: any) => Number.isFinite(l.value) && l.value >= 0 && l.value < 100 && Number.isFinite(l.odds) && l.odds > 1 && l.odds < 100),
-    })).filter((p: any) => p.name.length > 2 && p.lines.length),
-  })).filter((t: any) => t.players.length);
-  const market = MARKETS.has(String(r?.market)) ? String(r.market) : "points";
-  return { market, teams };
+  const r = raw as { sport?: unknown; match?: unknown; market?: unknown; items?: unknown; teams?: unknown };
+  let items: any[] = Array.isArray(r?.items) ? r.items : [];
+  if (!items.length && Array.isArray(r?.teams)) {
+    items = r.teams.flatMap((t: any) => (Array.isArray(t?.players) ? t.players : []).map((p: any) => ({ type: "player", market: r.market ?? "points", name: p?.name, team: t?.team, lines: p?.lines })));
+  }
+  const clean = items.slice(0, 80).map((i: any) => ({
+    type: i?.type === "game" ? "game" : "player",
+    market: String(i?.market ?? "").toLowerCase().replace(/[^a-z_]/g, "").slice(0, 30) || "points",
+    name: String(i?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+    team: String(i?.team ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+    lines: (Array.isArray(i?.lines) ? i.lines : []).slice(0, 12).map((l: any) => ({
+      kind: KINDS.has(l?.kind) ? l.kind : "plus",
+      value: num(l?.value ?? l?.min ?? 0),
+      odds: num(l?.odds),
+    })).filter((l: any) => Number.isFinite(l.value) && Math.abs(l.value) < 400 && Number.isFinite(l.odds) && l.odds > 1 && l.odds < 100),
+  })).filter((i: any) => (i.type === "game" || i.name.length > 2) && i.lines.length);
+  return {
+    sport: SPORTS.has(String(r?.sport)) ? String(r.sport) : "basketball",
+    match: String(r?.match ?? "").slice(0, 80),
+    items: clean,
+  };
 }
 
 function parseJson(text: string): unknown {
@@ -73,7 +90,7 @@ export async function POST(request: Request) {
   if (!e?.AI) return NextResponse.json({ error: "Bilderkennung ist hier nicht verfügbar." }, { status: 503 });
   try {
     const out = await e.AI.run(MODEL, {
-      max_tokens: 4000, temperature: 0,
+      max_tokens: 5000, temperature: 0,
       messages: [{ role: "user", content: [{ type: "text", text: PROMPT }, { type: "image_url", image_url: { url: image } }] }],
     });
     const text = typeof out?.response === "string" ? out.response

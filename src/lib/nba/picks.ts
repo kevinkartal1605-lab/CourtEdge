@@ -38,7 +38,7 @@ export type Pick = {
   teamAbbreviation?: string;
   gameLabel: string;
   type: "Spieler" | "Team" | "Gesamtpunkte";
-  market?: "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
+  market?: "PTS" | "REB" | "AST" | "3PM" | "PRA" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
   name: string;
   value: number;
   line: number;
@@ -878,7 +878,7 @@ export function selectSmartPicks(picks: Pick[], options: SmartSelectionOptions):
 }
 
 export const MARKET_LABELS: Record<string, string> = {
-  PTS: "Punkte", REB: "Rebounds", AST: "Assists", "3PM": "Dreier", DD: "Double-Double",
+  PTS: "Punkte", REB: "Rebounds", AST: "Assists", "3PM": "Dreier", PRA: "Pkt+Reb+Ast", DD: "Double-Double",
   TD: "Triple-Double", TEAM: "Team-Punkte", TOTAL: "Gesamtpunkte", WINNER: "Sieg", HANDICAP: "Handicap",
 };
 

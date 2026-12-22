@@ -34,7 +34,7 @@ function evaluatePick(pick: SavedPick, game: GameResult) {
     if (adjustedMargin === 0) return { result: "push" as const, actualValue: adjustedMargin };
     return { result: adjustedMargin > 0 ? "gewonnen" as const : "verloren" as const, actualValue: adjustedMargin };
   }
-  if (pick.market === "PTS" || pick.market === "REB" || pick.market === "AST" || pick.market === "3PM" || pick.market === "DD" || pick.market === "TD") {
+  if (pick.market === "PTS" || pick.market === "REB" || pick.market === "AST" || pick.market === "3PM" || pick.market === "PRA" || pick.market === "DD" || pick.market === "TD") {
     // Zuerst über die ESPN-ID zuordnen. Falls die gespeicherte App-ID aus
     // einer anderen Datenquelle stammt, zusätzlich den Spielernamen verwenden.
     const wantedId = String(pick.playerId ?? "");
@@ -62,6 +62,9 @@ function evaluatePick(pick: SavedPick, game: GameResult) {
       const yes = actual === 1;
       const won = String(pick.direction).toUpperCase() === "UNDER" ? !yes : yes;
       return { result: won ? "gewonnen" as const : "verloren" as const, actualValue: actual };
+    } else if (pick.market === "PRA") {
+      // Punkte + Rebounds + Assists
+      actual = (player.stats.PTS ?? 0) + (player.stats.REB ?? 0) + (player.stats.AST ?? 0);
     } else actual = player.stats[pick.market];
   } else if (pick.market === "TEAM") actual = game.teamScores[String(pick.teamAbbreviation ?? (pick.type === "Team" ? (pick as any).name : "") ?? "").toUpperCase()];
   else if (pick.market === "TOTAL") actual = game.gameTotal;

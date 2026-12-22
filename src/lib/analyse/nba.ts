@@ -1,0 +1,274 @@
+/**
+ * Screenshot-Analyse NBA: rechnet aus ausgelesenen Buchmacher-Linien (Betano) Chancen,
+ * Wert und einen auswertbaren Tipp (Pick) für Kombi/Schein.
+ *
+ * Spieler-Märkte: Punkte, Rebounds, Assists, Dreier, Pkt+Reb+Ast, Double-Double
+ * Spiel-Märkte:   Sieg, Handicap, Gesamtpunkte, Teampunkte
+ */
+import { getPlayerImage, normalCdf, pickHit, projectedValue, type Pick } from "@/lib/nba/picks";
+import type { DashboardData, GameForecast, NbaGame, PlayerProjection, ProjectionAdjustment, TeamSeasonStat } from "@/lib/nba/types";
+
+export type LineKind = "plus" | "over" | "under" | "yes" | "no" | "pick";
+export type RawLine = { kind: LineKind; value: number; odds: number };
+export type Item = { type: "player" | "game"; market: string; name: string; team?: string; match?: string; lines: RawLine[] };
+
+export const MARKETS: Record<string, { label: string; type: "player" | "game" }> = {
+  points: { label: "Punkte", type: "player" },
+  rebounds: { label: "Rebounds", type: "player" },
+  assists: { label: "Assists", type: "player" },
+  threes: { label: "Dreier", type: "player" },
+  pra: { label: "Pkt+Reb+Ast", type: "player" },
+  dd: { label: "Double-Double", type: "player" },
+  winner: { label: "Sieg", type: "game" },
+  handicap: { label: "Handicap", type: "game" },
+  total: { label: "Gesamtpunkte", type: "game" },
+  team_total: { label: "Teampunkte", type: "game" },
+};
+export const PLAYER_MARKETS = Object.keys(MARKETS).filter((k) => MARKETS[k].type === "player");
+
+export type Row = {
+  key: string; itemKey: string; market: string; subject: string; teamAbbr?: string;
+  game: NbaGame; label: string; short: string; odds: number;
+  chance: number; model: number; hit?: number; hits: number; games: number; value: number; suspect: boolean;
+  pick: Pick; history: number[]; forecast?: number; factors: string[]; injury?: string; image?: string;
+};
+
+/* ---------- Hilfen ---------- */
+export const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[.'’`-]/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").replace(/\s+/g, " ").trim();
+
+export const itemKey = (i: Pick2<Item, "type" | "market" | "name">) => `${i.type}|${i.market}|${norm(i.name)}`;
+type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : NaN);
+function std(xs: number[]) {
+  if (xs.length < 2) return 0;
+  const m = avg(xs);
+  return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
+}
+function poissonAtLeast(lambda: number, k: number) {
+  if (k <= 0) return 1;
+  let term = Math.exp(-lambda), sum = term;
+  for (let i = 1; i < k; i++) { term *= lambda / i; sum += term; }
+  return Math.max(0, Math.min(1, 1 - sum));
+}
+const de = (n: number, d = 1) => n.toLocaleString("de-DE", { maximumFractionDigits: d });
+const signed = (n: number, d = 1) => `${n > 0 ? "+" : ""}${de(n, d)}`;
+
+export function factorText(a: ProjectionAdjustment): string {
+  const v = a.percent !== undefined && a.percent !== 0 ? ` ${signed(a.percent, 0)} %`
+    : a.points !== undefined && a.points !== 0 ? ` ${signed(a.points)} Pkt` : "";
+  return `${a.label}${v}`;
+}
+
+function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame; f: GameForecast }[]) {
+  const n = norm(name);
+  const exact = pool.find((x) => norm(x.p.playerName) === n);
+  if (exact) return exact;
+  const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];
+  const byLast = pool.filter((x) => { const q = norm(x.p.playerName).split(" "); return q[q.length - 1] === last; });
+  return byLast.find((x) => norm(x.p.playerName)[0] === first) ?? (byLast.length === 1 ? byLast[0] : undefined);
+}
+
+/** Team aus Name/Stadt/Kürzel in einem Spiel finden */
+function teamScore(text: string, t: NbaGame["homeTeam"]) {
+  const s = ` ${norm(text)} `;
+  if (!s.trim()) return 0;
+  if (s.trim() === t.abbreviation.toLowerCase()) return 5;
+  const name = norm(t.name), city = norm(t.city ?? "");
+  const nick = name.startsWith(city) && city ? name.slice(city.length).trim() : name;
+  if (nick && s.includes(` ${nick} `)) return 4;
+  if (name && s.includes(` ${name} `)) return 4;
+  if (city && s.includes(` ${city} `)) return 2;
+  return 0;
+}
+function findGame(item: Item, games: NbaGame[]): { game: NbaGame; team?: NbaGame["homeTeam"] } | undefined {
+  const texts = [item.name, item.team ?? "", item.match ?? ""].filter(Boolean);
+  let best: { game: NbaGame; team?: NbaGame["homeTeam"]; score: number } | undefined;
+  for (const g of games) {
+    const both = item.match ? teamScore(item.match, g.homeTeam) + teamScore(item.match, g.awayTeam) : 0;
+    for (const t of [g.homeTeam, g.awayTeam]) {
+      const own = Math.max(...texts.slice(0, 2).map((x) => teamScore(x, t)));
+      const score = own * 2 + both;
+      if (score > 0 && (!best || score > best.score)) best = { game: g, team: own ? t : undefined, score };
+    }
+  }
+  return best;
+}
+
+/** Linie → Richtung/Schwelle. „19+“ = mindestens 19, „Über 14,5“ = mindestens 15, „Unter 14,5“ = höchstens 14 */
+function lineOf(l: RawLine) {
+  const dir: "OVER" | "UNDER" = l.kind === "under" || l.kind === "no" ? "UNDER" : "OVER";
+  const short = l.kind === "plus" ? `${de(l.value)}+` : `${dir === "OVER" ? "Über" : "Unter"} ${de(l.value)}`;
+  return { dir, line: l.value, short };
+}
+function normalChance(dir: "OVER" | "UNDER", line: number, mean: number, sd: number) {
+  return dir === "OVER" ? 1 - normalCdf((Math.ceil(line) - 0.5 - mean) / sd) : normalCdf((Math.floor(line) + 0.5 - mean) / sd);
+}
+
+function finish(row: Omit<Row, "chance" | "value" | "suspect" | "hits" | "games" | "hit"> & { injuryOut?: boolean }): Row {
+  const h = row.history;
+  const hits = h.filter((v) => pickHit(row.pick, v)).length;
+  const hit = h.length >= 5 ? hits / h.length : undefined;
+  const { injuryOut, ...rest } = row;
+  let chance = hit === undefined ? row.model : 0.5 * hit + 0.5 * row.model;
+  if (injuryOut) chance = 0;
+  row.pick.hitRate = hit; row.pick.sampleSize = h.length; row.pick.recentValues = h;
+  row.pick.probability = Math.round(chance * 100); row.pick.modelProbability = Math.round(row.model * 100);
+  return {
+    ...rest, hit, hits, games: h.length, chance,
+    value: chance * row.odds - 1,
+    // Buchmacher liegen nie 40 Prozentpunkte neben dem Modell – dann wurde die Linie falsch gelesen
+    suspect: Math.abs(row.model - 1 / row.odds) > 0.4,
+  };
+}
+
+/* ---------- Spieler ---------- */
+const NBA_MARKET: Record<string, NonNullable<Pick["market"]>> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM", pra: "PRA", dd: "DD" };
+
+function playerHistory(p: PlayerProjection, market: string): number[] {
+  return (p.recentGames ?? []).slice(0, 15).map((g) => {
+    switch (market) {
+      case "points": return g.points;
+      case "rebounds": return g.rebounds;
+      case "assists": return g.assists;
+      case "threes": return g.threePointersMadePerGame ?? NaN;
+      case "pra": return g.points + g.rebounds + g.assists;
+      case "dd": return Number([g.points, g.rebounds, g.assists].filter((v) => v >= 10).length >= 2);
+      default: return NaN;
+    }
+  }).filter((v) => Number.isFinite(v));
+}
+
+function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForecast): Row[] {
+  const market = item.market, nm = NBA_MARKET[market];
+  if (!nm) return [];
+  const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
+  const history = playerHistory(p, market);
+  const pts = projectedValue(p, "PTS"), reb = projectedValue(p, "REB"), ast = projectedValue(p, "AST");
+  const ptsSd = Math.max(2.5, p.pointsSpread ?? std(playerHistory(p, "points")));
+  const rebSd = Math.max(1.2, std(playerHistory(p, "rebounds"))), astSd = Math.max(1.2, std(playerHistory(p, "assists")));
+  const threes = playerHistory(p, "threes");
+  const mean = market === "points" ? pts : market === "rebounds" ? reb : market === "assists" ? ast
+    : market === "pra" ? pts + reb + ast
+    : market === "threes" ? 0.7 * avg(threes.slice(0, 10)) + 0.3 * avg(threes) : NaN;
+  const sd = market === "points" ? ptsSd : market === "rebounds" ? rebSd : market === "assists" ? astSd
+    : market === "pra" ? Math.max(3.5, std(history)) : 1;
+  const factors = (p.adjustments ?? []).map(factorText);
+  const injury = p.injury && p.injury.status !== "AVAILABLE" ? `${p.injury.status}${p.injury.reason ? ` (${p.injury.reason})` : ""}` : undefined;
+
+  return item.lines.flatMap((l) => {
+    if (market === "dd" ? !["yes", "no", "plus", "over"].includes(l.kind) : !["plus", "over", "under"].includes(l.kind)) return [];
+    let dir: "OVER" | "UNDER", line: number, short: string, model: number;
+    if (market === "dd") {
+      dir = l.kind === "no" ? "UNDER" : "OVER"; line = 0.5; short = dir === "OVER" ? "Ja" : "Nein";
+      const a = normalChance("OVER", 10, pts, ptsSd), b = normalChance("OVER", 10, reb, rebSd), c = normalChance("OVER", 10, ast, astSd);
+      const yes = a * b + a * c + b * c - 2 * a * b * c;
+      model = dir === "OVER" ? yes : 1 - yes;
+    } else {
+      ({ dir, line, short } = lineOf(l));
+      if (!Number.isFinite(mean)) return [];
+      model = market === "threes"
+        ? (dir === "OVER" ? poissonAtLeast(mean, Math.ceil(line)) : 1 - poissonAtLeast(mean, Math.floor(line) + 1))
+        : normalChance(dir, line, mean, sd);
+    }
+    const key = `betano-${game.id}-${p.id}-${nm}-${dir}-${line}`;
+    const pick: Pick = {
+      id: key, gameId: game.id, gameLabel: label, playerId: String(p.id), teamAbbreviation: p.teamAbbreviation,
+      type: "Spieler", name: p.playerName, value: Number.isFinite(mean) ? mean : 0, line, direction: dir, market: nm,
+      quality: p.dataQuality ?? "unknown", uncertainty: p.uncertaintyRange, trend: p.trend, playerImage: getPlayerImage(p),
+      odds: l.odds, bookmaker: "Betano", injuryStatus: p.injury?.status, factors: p.adjustments,
+    };
+    return [finish({
+      key, itemKey: itemKey(item), market, subject: p.playerName, teamAbbr: p.teamAbbreviation, game,
+      label: market === "dd" ? `${p.playerName} Double-Double ${short}` : `${p.playerName} ${short} ${MARKETS[market].label}`,
+      short, odds: l.odds, model, pick, history, forecast: Number.isFinite(mean) ? mean : undefined,
+      factors, injury, image: getPlayerImage(p), injuryOut: p.injury?.status === "OUT",
+    })];
+  });
+}
+
+/* ---------- Spiel ---------- */
+function teamGames(stats: TeamSeasonStat[] | undefined, abbr: string) {
+  return (stats ?? []).find((s) => s.team.abbreviation === abbr)?.games.slice(0, 15) ?? [];
+}
+
+function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefined, f: GameForecast, nba: DashboardData): Row[] {
+  const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
+  const tp = (abbr: string) => f.teamPointsProjections?.find((t) => t.teamAbbreviation === abbr);
+  const home = tp(game.homeTeam.abbreviation), away = tp(game.awayTeam.abbreviation);
+  const market = item.market;
+  const needsTeam = market !== "total";
+  if (needsTeam && !team) return [];
+  const T = team?.abbreviation ?? "";
+  const opp = T === game.homeTeam.abbreviation ? game.awayTeam.abbreviation : game.homeTeam.abbreviation;
+  const own = tp(T), other = tp(opp);
+  const factors = [...(own?.adjustments ?? []), ...(market === "total" ? [...(home?.adjustments ?? []), ...(away?.adjustments ?? [])] : [])].map(factorText).slice(0, 6);
+  const winHome = f.homeWinProbability > 1 ? f.homeWinProbability / 100 : f.homeWinProbability;
+
+  return item.lines.flatMap((l) => {
+    let model: number, history: number[], pick: Pick, short: string, title: string, forecast: number | undefined;
+    const base = { gameId: game.id, gameLabel: label, quality: "medium" as const, odds: l.odds, bookmaker: "Betano" };
+    if (market === "winner") {
+      const p = T === game.homeTeam.abbreviation ? winHome : 1 - winHome;
+      if (!Number.isFinite(p)) return [];
+      model = p; short = "Sieg"; title = `${T} gewinnt`;
+      history = teamGames(nba.teamStats, T).map((g) => (g.result === "W" ? 1 : 0));
+      pick = { ...base, id: `betano-${game.id}-WINNER-${T}`, teamAbbreviation: T, type: "Team", name: T, value: p * 100, line: 0, direction: "SIEG", market: "WINNER" };
+    } else if (market === "handicap") {
+      if (!own || !other) return [];
+      const L = l.value, mu = own.projectedPoints - other.projectedPoints;
+      forecast = mu;
+      model = 1 - normalCdf((-L - mu) / 12.5);
+      short = `${L > 0 ? "+" : ""}${de(L)}`; title = `${T} ${short} Handicap`;
+      history = teamGames(nba.teamStats, T).map((g) => g.pointsScored - g.pointsAllowed);
+      pick = { ...base, id: `betano-${game.id}-HANDICAP-${T}-${L}`, teamAbbreviation: T, type: "Team", name: T, value: mu, line: L, direction: "HANDICAP", market: "HANDICAP" };
+    } else if (market === "total" || market === "team_total") {
+      if (!["over", "under", "plus"].includes(l.kind)) return [];
+      const { dir, line, short: s } = lineOf(l);
+      short = s;
+      if (market === "total") {
+        if (!home || !away) return [];
+        const mu = f.projectedTotalPoints ?? home.projectedPoints + away.projectedPoints;
+        forecast = mu; model = normalChance(dir, line, mu, 17);
+        history = [game.homeTeam.abbreviation, game.awayTeam.abbreviation].flatMap((a) => teamGames(nba.teamStats, a).map((g) => g.pointsScored + g.pointsAllowed));
+        title = `Gesamtpunkte ${short}`;
+        pick = { ...base, id: `betano-${game.id}-TOTAL-${dir}-${line}`, type: "Gesamtpunkte", name: "Spiel Gesamtpunkte", value: mu, line, direction: dir, market: "TOTAL" };
+      } else {
+        if (!own) return [];
+        forecast = own.projectedPoints; model = normalChance(dir, line, own.projectedPoints, 11);
+        history = teamGames(nba.teamStats, T).map((g) => g.pointsScored);
+        title = `${T} ${short} Punkte`;
+        pick = { ...base, id: `betano-${game.id}-TEAM-${T}-${dir}-${line}`, teamAbbreviation: T, type: "Team", name: T, value: own.projectedPoints, line, direction: dir, market: "TEAM" };
+      }
+    } else return [];
+    return [finish({
+      key: pick.id, itemKey: itemKey(item), market, subject: market === "total" ? label : T, teamAbbr: T || undefined, game,
+      label: title, short, odds: l.odds, model, pick, history, forecast, factors,
+    })];
+  });
+}
+
+/* ---------- Alles zusammen ---------- */
+export function rateItems(items: Item[], nba: DashboardData) {
+  const games = (nba.games ?? []).filter((g) => g.status !== "completed");
+  const byId = new Map(games.map((g) => [g.id, g]));
+  const forecasts = new Map((nba.forecasts ?? []).map((f) => [f.gameId, f]));
+  const pool = (nba.forecasts ?? []).flatMap((f) => { const game = byId.get(f.gameId); return game ? f.playerProjections.map((p) => ({ p, game, f })) : []; })
+    .sort((a, b) => Date.parse(a.game.date ?? "") - Date.parse(b.game.date ?? ""));
+  const rows: Row[] = [], missing: string[] = [];
+  for (const item of items) {
+    if (!MARKETS[item.market]) { missing.push(`${item.name || item.match || "?"} (${item.market})`); continue; }
+    if (item.type === "player") {
+      const hit = findPlayer(item.name, pool);
+      if (!hit) { missing.push(item.name); continue; }
+      rows.push(...playerRows(item, hit.p, hit.game, hit.f));
+    } else {
+      const g = findGame(item, games);
+      const f = g && forecasts.get(g.game.id);
+      if (!g || !f) { missing.push(`${MARKETS[item.market].label}: ${item.name || item.match || "?"}`); continue; }
+      rows.push(...gameRows(item, g.game, g.team, f, nba));
+    }
+  }
+  return { rows, missing };
+}
