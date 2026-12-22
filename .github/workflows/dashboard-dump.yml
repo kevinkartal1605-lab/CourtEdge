@@ -1,0 +1,12 @@
+name: Dashboard-Daten holen (Test)
+on:
+  push:
+    branches: [nfl-tief]
+    paths: [".github/workflows/dashboard-dump.yml"]
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -sS -m 60 https://courtedge.kevinkartal1605.workers.dev/api/dashboard -o dashboard.json && ls -la dashboard.json
+      - uses: actions/upload-artifact@v4
+        with: { name: dashboard, path: dashboard.json, retention-days: 1 }
