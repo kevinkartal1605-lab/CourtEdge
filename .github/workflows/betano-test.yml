@@ -44,21 +44,23 @@ jobs:
               for k in ("basketball", "basket"):
                   if k in s: key = k; break
 
-          leagues = get("/leagues", country="DE", sport=key)
+          # NBA-Liga bei Betano DE ist 441g (aus dem ersten Test) – spart die /leagues-Abfrage
+          leagues = [{"id": "441g", "name": "NBA"}]
           items = leagues if isinstance(leagues, list) else (leagues or {}).get("leagues") or (leagues or {}).get("items") or []
           nba = [l for l in items if "nba" in json.dumps(l).lower()]
           print("NBA-Ligen:", json.dumps(nba)[:600])
           if not nba: print(json.dumps(leagues)[:1500]); raise SystemExit(0)
           lid = nba[0].get("leagueId") or nba[0].get("id")
 
-          league = get(f"/league/{lid}", country="DE", daysAhead=1)
+          league = get(f"/league/{lid}", country="DE", sport=key, daysAhead=2)
           games = league if isinstance(league, list) else (league or {}).get("matches") or (league or {}).get("events") or (league or {}).get("items") or []
-          print("Spiele:", len(games))
+          print("Spiele:", len(games), "meta:", json.dumps((league or {}).get("meta") if isinstance(league, dict) else None))
           for g in games[:12]: print("  ", g.get("eventId") or g.get("id"), g.get("homeTeam"), "-", g.get("awayTeam"), g.get("startTime"), "Märkte:", g.get("marketCount") or len(g.get("markets", [])))
           if not games: print(json.dumps(league)[:1500]); raise SystemExit(0)
           eid = games[0].get("eventId") or games[0].get("id")
 
-          ev = get(f"/event/{eid}", country="DE", markets="all")
+          ev = get(f"/event/{eid}", country="DE", sport=key, markets="all")
+          if isinstance(ev, dict): print("meta:", json.dumps(ev.get("meta"))[:400])
           if not ev: raise SystemExit(0)
           print("Top-Level-Felder:", [k for k in ev.keys()] if isinstance(ev, dict) else type(ev))
           for k in ("groups", "marketGroups", "billing", "lookups", "cost", "meta"):
