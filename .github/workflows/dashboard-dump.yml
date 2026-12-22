@@ -16,3 +16,4 @@ jobs:
           cd /tmp/t
           sed -i -E 's#from "@/lib/nba/([a-zA-Z]+)"#from "./\1.ts"#; s#from "\./([a-zA-Z]+)"#from "./\1.ts"#' *.ts
           node --experimental-strip-types --no-warnings run.mjs /tmp/dashboard.json
+# lauf 2
