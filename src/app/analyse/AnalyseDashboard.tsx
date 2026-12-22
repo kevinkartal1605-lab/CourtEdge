@@ -161,6 +161,7 @@ function Analyse() {
   const [betanoMsg, setBetanoMsg] = useState("");
   const [betanoAll, setBetanoAll] = useState(false);
   const [betanoMarket, setBetanoMarket] = useState<string>("points");
+  const [betanoGame, setBetanoGame] = useState<string>("alle");
 
   // Letzten Betano-Stand anzeigen (kostenlos, keine neue Abfrage) – läuft gerade ein Abruf, weiter warten
   const pollBetano = async (since: number) => {
@@ -381,7 +382,7 @@ function Analyse() {
               <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
                 {["points", "dd", "td", "winner", "handicap", "total", "team_total"].map((m) => {
                   const on = betanoMarket === m;
-                  const n = betanoRows.best.filter((r) => r.market === m).length;
+                  const n = betanoRows.best.filter((r) => r.market === m && (betanoGame === "alle" || r.game.id === betanoGame)).length;
                   if (!n) return null;
                   return (
                     <button key={m} type="button" onClick={() => setBetanoMarket(m)}
@@ -395,11 +396,30 @@ function Analyse() {
                 {[false, true].map((all) => (
                   <button key={String(all)} type="button" onClick={() => setBetanoAll(all)}
                     style={{ minHeight: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${betanoAll === all ? C.gold : C.border}`, background: betanoAll === all ? C.gold : "transparent", color: betanoAll === all ? C.bg : C.text, fontWeight: 700, cursor: "pointer" }}>
-                    {all ? `Alle Linien (${betanoRows.all.filter((r) => r.market === betanoMarket).length})` : `Beste je Spieler (${betanoRows.best.filter((r) => r.market === betanoMarket).length})`}
+                    {all ? `Alle Linien (${betanoRows.all.filter((r) => r.market === betanoMarket && (betanoGame === "alle" || r.game.id === betanoGame)).length})` : `Beste je Spieler (${betanoRows.best.filter((r) => r.market === betanoMarket && (betanoGame === "alle" || r.game.id === betanoGame)).length})`}
                   </button>
                 ))}
               </div>
-              {(betanoAll ? betanoRows.all : betanoRows.best).filter((r) => r.market === betanoMarket).slice(0, betanoAll ? 150 : 60).map((r, i) => (
+              {(() => {
+                // Spiele aus den geladenen Linien, nach Anstoß sortiert
+                const games = [...new Map(betanoRows.all.map((r) => [r.game.id, r.game])).values()]
+                  .sort((a, b) => Date.parse(a.date ?? "") - Date.parse(b.date ?? ""));
+                if (games.length < 2) return null;
+                const chip = (on: boolean) => ({ flex: "0 0 auto", whiteSpace: "nowrap" as const, display: "inline-flex", alignItems: "center", gap: 5, minHeight: 36, padding: "0 12px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? "rgba(232,179,57,.15)" : "transparent", color: on ? C.gold : C.text, fontWeight: 700, cursor: "pointer" });
+                return (
+                  <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
+                    <button type="button" onClick={() => setBetanoGame("alle")} style={chip(betanoGame === "alle")}>Alle Spiele</button>
+                    {games.map((g) => (
+                      <button key={g.id} type="button" onClick={() => setBetanoGame(g.id)} style={chip(betanoGame === g.id)}>
+                        <img src={logo(g.awayTeam.abbreviation)} alt="" width={18} height={18} style={{ objectFit: "contain" }} />
+                        {g.awayTeam.abbreviation} @ {g.homeTeam.abbreviation}
+                        <img src={logo(g.homeTeam.abbreviation)} alt="" width={18} height={18} style={{ objectFit: "contain" }} />
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+              {(betanoAll ? betanoRows.all : betanoRows.best).filter((r) => r.market === betanoMarket && (betanoGame === "alle" || r.game.id === betanoGame)).slice(0, betanoAll ? 150 : 60).map((r, i) => (
                 <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
                   <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
