@@ -55,6 +55,7 @@ jobs:
           league = get(f"/league/{lid}", country="DE", sport=key, daysAhead=2)
           games = league if isinstance(league, list) else (league or {}).get("matches") or (league or {}).get("events") or (league or {}).get("items") or []
           print("Spiele:", len(games), "meta:", json.dumps((league or {}).get("meta") if isinstance(league, dict) else None))
+          if games: print("Spiel-Felder Liste:", list(games[0].keys()))
           for g in games[:12]: print("  ", g.get("eventId") or g.get("id"), g.get("homeTeam"), "-", g.get("awayTeam"), g.get("startTime"), "Märkte:", g.get("marketCount") or len(g.get("markets", [])))
           if not games: print(json.dumps(league)[:1500]); raise SystemExit(0)
           eid = games[0].get("eventId") or games[0].get("id")
@@ -62,20 +63,20 @@ jobs:
           ev = get(f"/event/{eid}", country="DE", sport=key, markets="all")
           if isinstance(ev, dict): print("meta:", json.dumps(ev.get("meta"))[:400])
           if not ev: raise SystemExit(0)
-          print("Top-Level-Felder:", [k for k in ev.keys()] if isinstance(ev, dict) else type(ev))
-          for k in ("groups", "marketGroups", "billing", "lookups", "cost", "meta"):
-              if isinstance(ev, dict) and k in ev: print(k, "=", json.dumps(ev[k])[:600])
-          mk = ev.get("markets", []) if isinstance(ev, dict) else []
+          evs = ev.get("events") or [ev]
+          e0 = evs[0]
+          print("Spiel-Felder:", list(e0.keys()))
+          mk = e0.get("markets", [])
           print("Märkte gesamt:", len(mk))
-          seen = {}
+          types = {}
           for m in mk:
-              grp = m.get("group") or m.get("groupName") or m.get("category") or "?"
-              seen.setdefault(grp, []).append(m.get("name"))
-          for g, names in seen.items(): print(f"Gruppe {g!r}: {len(names)} Märkte, z. B. {names[:8]}")
-          props = [m for m in mk if any(w in (m.get("name") or "").lower() for w in ("punkte", "rebound", "assist", "spieler", "player", "dreier", "3-punkte"))]
-          print("Spieler-Märkte (Name):", len(props))
-          for m in props[:6]:
-              print(json.dumps({k: m.get(k) for k in ("marketId", "name", "type", "typeId", "group", "handicap")}, ensure_ascii=False))
-              for s in m.get("selections", [])[:4]: print("     ", json.dumps(s, ensure_ascii=False)[:300])
+              t = f"{m.get('type')}|{m.get('typeId')}"
+              types.setdefault(t, []).append(m.get("name"))
+          for t, names in types.items(): print(f"Typ {t}: {len(names)}x, z. B. {names[:4]}")
+          props = [m for m in mk if any(w in json.dumps(m, ensure_ascii=False).lower() for w in ("player", "spieler"))]
+          print("Märkte mit Spielerbezug:", len(props))
+          for m in props[:5]:
+              print(json.dumps({k: m.get(k) for k in m if k != "selections"}, ensure_ascii=False)[:300])
+              for sel in m.get("selections", [])[:5]: print("     ", json.dumps(sel, ensure_ascii=False)[:300])
           print(f"\nAnfragen gesamt: {calls} (davon /sports kostenlos)")
           PY
