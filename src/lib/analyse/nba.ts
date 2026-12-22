@@ -157,7 +157,8 @@ function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForec
   const sd = market === "points" ? ptsSd : market === "rebounds" ? rebSd : market === "assists" ? astSd
     : market === "pra" ? Math.max(3.5, std(history)) : 1;
   const factors = (p.adjustments ?? []).map(factorText);
-  const injury = p.injury && p.injury.status !== "AVAILABLE" ? `${p.injury.status}${p.injury.reason ? ` (${p.injury.reason})` : ""}` : undefined;
+  const why = [p.injury?.injuryType, p.injury?.injuryDetail].filter(Boolean).join(" ") || (p.injury?.reason && p.injury.reason.length <= 30 ? p.injury.reason : "");
+  const injury = p.injury && p.injury.status !== "AVAILABLE" ? `${p.injury.status}${why ? ` (${why})` : ""}` : undefined;
 
   return item.lines.flatMap((l) => {
     if (market === "dd" ? !["yes", "no", "plus", "over"].includes(l.kind) : !["plus", "over", "under"].includes(l.kind)) return [];
