@@ -203,15 +203,20 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
   const T = team?.abbreviation ?? "";
   const opp = T === game.homeTeam.abbreviation ? game.awayTeam.abbreviation : game.homeTeam.abbreviation;
   const own = tp(T), other = tp(opp);
-  const factors = [...(own?.adjustments ?? []), ...(market === "total" ? [...(home?.adjustments ?? []), ...(away?.adjustments ?? [])] : [])].map(factorText).slice(0, 6);
+  const factors = [...new Set(market === "total"
+    ? [...(home?.adjustments ?? []).map((a) => `${game.homeTeam.abbreviation}: ${factorText(a)}`), ...(away?.adjustments ?? []).map((a) => `${game.awayTeam.abbreviation}: ${factorText(a)}`)]
+    : (own?.adjustments ?? []).map(factorText))].slice(0, 6);
   const winHome = f.homeWinProbability > 1 ? f.homeWinProbability / 100 : f.homeWinProbability;
 
   return item.lines.flatMap((l) => {
     let model: number, history: number[], pick: Pick, short: string, title: string, forecast: number | undefined;
     const base = { gameId: game.id, gameLabel: label, quality: "medium" as const, odds: l.odds, bookmaker: "Betano" };
     if (market === "winner") {
-      const p = T === game.homeTeam.abbreviation ? winHome : 1 - winHome;
+      // Siegchance aus der Punkteprognose (passt zu Handicap/Gesamtpunkten); sonst Vorhersage des Spiels
+      const fromMargin = own && other ? 1 - normalCdf(-(own.projectedPoints - other.projectedPoints) / 12.5) : NaN;
+      const p = Number.isFinite(fromMargin) ? fromMargin : T === game.homeTeam.abbreviation ? winHome : 1 - winHome;
       if (!Number.isFinite(p)) return [];
+      forecast = own && other ? own.projectedPoints - other.projectedPoints : undefined;
       model = p; short = "Sieg"; title = `${T} gewinnt`;
       history = teamGames(nba.teamStats, T).map((g) => (g.result === "W" ? 1 : 0));
       pick = { ...base, id: `betano-${game.id}-WINNER-${T}`, teamAbbreviation: T, type: "Team", name: T, value: p * 100, line: 0, direction: "SIEG", market: "WINNER" };
