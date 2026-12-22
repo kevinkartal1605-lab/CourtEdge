@@ -1,0 +1,17 @@
+name: Analyse live testen
+on:
+  push:
+    branches: [nfl-tief]
+    paths: [".github/workflows/analyse-live-test.yml"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -c "
+          import base64,json;open('body.json','w').write(json.dumps({'image':'data:image/jpeg;base64,'+base64.b64encode(open('tests/fixtures/betano-punkte.jpg','rb').read()).decode()}))"
+          curl -sS -m 120 -X POST https://courtedge.kevinkartal1605.workers.dev/api/analyse -H "Content-Type: application/json" --data @body.json > out.json
+          python3 -c "
+          import json; d=json.load(open('out.json')); print('sport', d.get('sport'), 'match', d.get('match'), 'error', d.get('error'))
+          for i in d.get('items', []): print(i['type'], i['market'], i['name'], '|', i.get('team'), '|', ' '.join(f\"{l['kind']}:{l['value']}@{l['odds']}\" for l in i['lines']))"
