@@ -178,7 +178,7 @@ function Analyse() {
   // Gespeicherte Analyse beim Öffnen wiederherstellen
   useEffect(() => {
     const s = loadStored();
-    if (s?.raw.length) { setRaw(s.raw); setMarket(s.market); setSavedAt(s.at); }
+    if (s?.raw.length) { setRaw(s.raw); setMarket(MARKET_OF[s.market] ? s.market : "points"); setSavedAt(s.at); }
   }, []);
   const clear = () => { saveStored(null); setRaw([]); setPreview([]); setStatus(""); setSavedAt(null); };
 
@@ -193,11 +193,19 @@ function Analyse() {
     // Neue Screenshots kommen zur bisherigen Analyse dazu (gleicher Spieler = Linien zusammengeführt)
     const found = new Map<string, RawPlayer>(raw.map((r) => [norm(r.name), { ...r, lines: [...r.lines] }]));
     const before = found.size;
-    let mk = raw.length ? market : "points";
+    // Markt per Mehrheit (ein falsch gelesenes Bild kippt nichts); bisherige Analyse zählt mit
+    const votes: Record<string, number> = {};
+    if (raw.length && MARKET_OF[market]) votes[market] = 3;
+    let mk = raw.length && MARKET_OF[market] ? market : "points";
+    const vote = (m: string) => {
+      if (!MARKET_OF[m]) return;
+      votes[m] = (votes[m] ?? 0) + 1;
+      mk = Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
+    };
     const problems: string[] = [];
     const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 80);
     const merge = (data: any) => {
-      if (data.market && data.market !== "other") mk = data.market;
+      if (data.market) vote(String(data.market));
       for (const t of data.teams ?? []) for (const p of t.players ?? []) {
         const k = norm(p.name);
         const cur: RawPlayer = found.get(k) ?? { name: p.name, team: t.team, lines: [] };
@@ -350,6 +358,22 @@ function Analyse() {
             )}
           </section>
 
+          {raw.length > 0 && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ color: C.muted, fontSize: 13 }}>Markt:</span>
+              {(["points", "rebounds", "assists"] as const).map((m) => {
+                const on = market === m;
+                return (
+                  <button key={m} type="button" onClick={() => {
+                    setMarket(m);
+                    if (savedAt) saveStored({ raw, market: m, at: savedAt });
+                  }} style={{ minHeight: 36, padding: "0 14px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 700, cursor: "pointer" }}>
+                    {MARKET_TEXT[MARKET_OF[m]!]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {raw.length > 0 && !mkt && (
             <section style={card}><strong style={{ color: C.orange }}>Dieser Markt wird noch nicht ausgewertet.</strong><p style={{ margin: "6px 0 0", color: C.muted }}>Bisher gehen Punkte, Rebounds und Assists.</p></section>
           )}
