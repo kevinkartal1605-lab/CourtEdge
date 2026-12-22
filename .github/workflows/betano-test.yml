@@ -1,0 +1,79 @@
+name: Betano-Spielerwetten testen (Apify)
+
+# Läuft NUR von Hand (Actions → „Run workflow“), nie automatisch.
+# Kosten: ca. 3 Abfragen + Marktgruppen eines einzigen Spiels (wenige Cent, vom Apify-Gratisguthaben).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+    steps:
+      - name: Abfragen
+        run: |
+          if [ -z "$APIFY_TOKEN" ]; then echo "Secret APIFY_TOKEN fehlt"; exit 1; fi
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          BASE = "https://blackfalcondata--betano-odds-api.apify.actor"
+          TOK = os.environ["APIFY_TOKEN"]
+          calls = 0
+          def get(path, **q):
+              global calls
+              calls += 1
+              url = f"{BASE}{path}?{urllib.parse.urlencode(q)}"
+              req = urllib.request.Request(url, headers={"Authorization": f"Bearer {TOK}", "User-Agent": "courtedge-test"})
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as r:
+                      hdr = {k: v for k, v in r.headers.items() if any(x in k.lower() for x in ("charge", "lookup", "cost", "usage", "billed"))}
+                      body = json.loads(r.read())
+                      print(f"--- {path} {q} -> OK {hdr}")
+                      return body
+              except urllib.error.HTTPError as e:
+                  print(f"--- {path} {q} -> HTTP {e.code}: {e.read().decode()[:600]}")
+                  return None
+
+          sports = get("/sports")  # kostenlos
+          print(json.dumps(sports)[:800])
+          key = "basketball"
+          if isinstance(sports, (list, dict)):
+              s = json.dumps(sports).lower()
+              for k in ("basketball", "basket"):
+                  if k in s: key = k; break
+
+          leagues = get("/leagues", country="DE", sport=key)
+          items = leagues if isinstance(leagues, list) else (leagues or {}).get("leagues") or (leagues or {}).get("items") or []
+          nba = [l for l in items if "nba" in json.dumps(l).lower()]
+          print("NBA-Ligen:", json.dumps(nba)[:600])
+          if not nba: print(json.dumps(leagues)[:1500]); raise SystemExit(0)
+          lid = nba[0].get("leagueId") or nba[0].get("id")
+
+          league = get(f"/league/{lid}", country="DE", daysAhead=1)
+          games = league if isinstance(league, list) else (league or {}).get("matches") or (league or {}).get("events") or (league or {}).get("items") or []
+          print("Spiele:", len(games))
+          for g in games[:12]: print("  ", g.get("eventId") or g.get("id"), g.get("homeTeam"), "-", g.get("awayTeam"), g.get("startTime"), "Märkte:", g.get("marketCount") or len(g.get("markets", [])))
+          if not games: print(json.dumps(league)[:1500]); raise SystemExit(0)
+          eid = games[0].get("eventId") or games[0].get("id")
+
+          ev = get(f"/event/{eid}", country="DE", markets="all")
+          if not ev: raise SystemExit(0)
+          print("Top-Level-Felder:", [k for k in ev.keys()] if isinstance(ev, dict) else type(ev))
+          for k in ("groups", "marketGroups", "billing", "lookups", "cost", "meta"):
+              if isinstance(ev, dict) and k in ev: print(k, "=", json.dumps(ev[k])[:600])
+          mk = ev.get("markets", []) if isinstance(ev, dict) else []
+          print("Märkte gesamt:", len(mk))
+          seen = {}
+          for m in mk:
+              grp = m.get("group") or m.get("groupName") or m.get("category") or "?"
+              seen.setdefault(grp, []).append(m.get("name"))
+          for g, names in seen.items(): print(f"Gruppe {g!r}: {len(names)} Märkte, z. B. {names[:8]}")
+          props = [m for m in mk if any(w in (m.get("name") or "").lower() for w in ("punkte", "rebound", "assist", "spieler", "player", "dreier", "3-punkte"))]
+          print("Spieler-Märkte (Name):", len(props))
+          for m in props[:6]:
+              print(json.dumps({k: m.get(k) for k in ("marketId", "name", "type", "typeId", "group", "handicap")}, ensure_ascii=False))
+              for s in m.get("selections", [])[:4]: print("     ", json.dumps(s, ensure_ascii=False)[:300])
+          print(f"\nAnfragen gesamt: {calls} (davon /sports kostenlos)")
+          PY
