@@ -1,0 +1,68 @@
+import { NextResponse } from "next/server";
+
+/**
+ * Betano-Spielerwetten (NBA) – nur auf Knopfdruck.
+ *   GET  /api/betano-props → letzter Stand aus dem KV-Speicher (kostenlos, keine Apify-Abfrage)
+ *   POST /api/betano-props → startet .github/workflows/betano-props.yml (eine Apify-Abfrage, ein paar Cent)
+ * Schutz vor unnötigen Kosten: höchstens MAX_PER_DAY Abrufe am Tag, und kein neuer Abruf,
+ * solange der letzte weniger als MIN_GAP alt ist oder noch läuft.
+ */
+export const dynamic = "force-dynamic";
+
+const REPO = "kevinkartal1605-lab/courtedge";
+const MAX_PER_DAY = 12;
+const MIN_GAP = 5 * 60e3;
+const RUNNING = 6 * 60e3;
+
+type KV = {
+  get(key: string, type: "json"): Promise<any>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+};
+
+async function env(): Promise<{ DATA?: KV; GH_DISPATCH_TOKEN?: string } | null> {
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    return (await getCloudflareContext({ async: true })).env as never;
+  } catch {
+    return null;
+  }
+}
+
+const isLoading = (data: any, job: any) => !!job && (!data || data.at < job.at) && Date.now() - job.at < RUNNING;
+
+export async function GET() {
+  const e = await env();
+  if (!e?.DATA) return NextResponse.json({ error: "Kein Speicher" }, { status: 503 });
+  const [data, job] = await Promise.all([e.DATA.get("betano-props", "json"), e.DATA.get("betano-props-job", "json")]);
+  return NextResponse.json({ data: data ?? null, loading: isLoading(data, job), requestedAt: job?.at ?? null }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST() {
+  const e = await env();
+  if (!e?.DATA || !e.GH_DISPATCH_TOKEN) return NextResponse.json({ error: "Nicht eingerichtet" }, { status: 503 });
+  const [data, job] = await Promise.all([e.DATA.get("betano-props", "json"), e.DATA.get("betano-props-job", "json")]);
+  if (isLoading(data, job)) return NextResponse.json({ status: "loading", requestedAt: job.at });
+  if (data && !data.error && Date.now() - data.at < MIN_GAP) return NextResponse.json({ status: "fresh", data });
+
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+  const countKey = `betano-props-count-${day}`;
+  const count = Number((await e.DATA.get(countKey, "json")) ?? 0);
+  if (count >= MAX_PER_DAY) return NextResponse.json({ error: `Heute schon ${MAX_PER_DAY}× geladen – morgen wieder.` }, { status: 429 });
+
+  const at = Date.now();
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  await e.DATA.put("betano-props-job", JSON.stringify({ at, id }), { expirationTtl: 86400 });
+  await e.DATA.put(countKey, JSON.stringify(count + 1), { expirationTtl: 2 * 86400 });
+  const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/betano-props.yml/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${e.GH_DISPATCH_TOKEN}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "courtedge-betano",
+    },
+    body: JSON.stringify({ ref: "main", inputs: { job: id } }),
+  });
+  if (!res.ok) return NextResponse.json({ error: `GitHub ${res.status}` }, { status: 502 });
+  return NextResponse.json({ status: "loading", requestedAt: at });
+}

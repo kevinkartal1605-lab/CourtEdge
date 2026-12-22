@@ -1,0 +1,77 @@
+name: Betano-Spielerwetten laden
+
+# Läuft NUR, wenn in der App auf „Betano-Spielerwetten laden“ gedrückt wird (oder hier von Hand).
+# Eine einzige Apify-Abfrage für alle NBA-Spiele der nächsten 24 h: 1 + 1 pro Spiel Lookups
+# (8 Spiele ≈ 9 Lookups ≈ 3–4 Cent). Gespeichert wird nur das Nötige im KV-Schlüssel „betano-props“:
+#   Punkte-Leiter (19+, 20+ …), Punkte Über/Unter, Double-Double Ja/Nein.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Auftrags-Nummer aus der App"
+        required: false
+        default: ""
+
+concurrency:
+  group: betano-props
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      JOB: ${{ inputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Betano abfragen
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse
+          out = {"at": int(time.time() * 1000), "job": os.environ.get("JOB", ""), "events": []}
+          try:
+              q = urllib.parse.urlencode({"country": "DE", "sport": "basketball", "daysAhead": 1, "markets": "all"})
+              req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/441g?{q}",
+                  headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
+              data = json.loads(urllib.request.urlopen(req, timeout=120).read())
+              out["lookups"] = (data.get("meta") or {}).get("lookups")
+              for e in data.get("events", []):
+                  if e.get("isLive"): continue
+                  teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
+                  props = []
+                  for m in e.get("markets", []):
+                      t = m.get("type")
+                      if t not in ("PLNP", "X025", "X035"): continue
+                      for s in m.get("selections", []):
+                          player, price = s.get("player"), s.get("price")
+                          if not player or not price: continue
+                          name = str(s.get("name") or "")
+                          if t == "PLNP":
+                              kind, value = "plus", float(str(s.get("line") or name).rstrip("+"))
+                          elif t == "X025":
+                              kind, value = ("over" if name.lower().startswith("over") else "under"), float(s.get("line"))
+                          else:
+                              kind, value = ("yes" if name.lower() in ("yes", "ja") else "no"), 0.0
+                          props.append({"player": player, "team": teams.get(str(s.get("teamId"))) or "",
+                                        "market": "dd" if t == "X035" else "points", "kind": kind, "value": value, "odds": float(price)})
+                  out["events"].append({"id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
+                                        "start": e.get("startTime"), "props": props})
+              print("Spiele:", len(out["events"]), "Linien:", sum(len(e["props"]) for e in out["events"]), "Lookups:", out.get("lookups"))
+          except Exception as err:
+              out["error"] = str(err)[:200]
+              print("Fehler:", out["error"])
+          json.dump(out, open("betano.json", "w"), separators=(",", ":"))
+          PY
+      - name: In Cloudflare-KV speichern
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @betano.json \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-props" \
+            | jq -e '.success'

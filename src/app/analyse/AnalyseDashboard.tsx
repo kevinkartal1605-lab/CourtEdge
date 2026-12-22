@@ -122,6 +122,22 @@ const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0
 const odd = (o: number) => o.toFixed(2).replace(".", ",");
 const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eishockey", american_football: "NFL", other: "diese Sportart" };
 
+/* ---------- Betano-Spielerwetten (Knopf → GitHub-Job → Apify → KV) ---------- */
+type BetanoProp = { player: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
+type BetanoData = { at: number; lookups?: number; error?: string; events: { id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
+
+function betanoItems(d: BetanoData | null): Item[] {
+  if (!d?.events) return [];
+  const map = new Map<string, Item>();
+  for (const e of d.events) for (const p of e.props) {
+    const k = `${p.market}|${p.player}`;
+    const it = map.get(k) ?? { type: "player" as const, market: p.market, name: p.player, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
+    if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind, value: p.value, odds: p.odds });
+    map.set(k, it);
+  }
+  return [...map.values()];
+}
+
 export default function AnalyseDashboard() {
   return <SlipScopeProvider scope="alle"><Analyse /></SlipScopeProvider>;
 }
@@ -137,6 +153,46 @@ function Analyse() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const input = useRef<HTMLInputElement>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [betano, setBetano] = useState<BetanoData | null>(null);
+  const [betanoBusy, setBetanoBusy] = useState(false);
+  const [betanoMsg, setBetanoMsg] = useState("");
+  const [betanoAll, setBetanoAll] = useState(false);
+
+  // Letzten Betano-Stand anzeigen (kostenlos, keine neue Abfrage) – läuft gerade ein Abruf, weiter warten
+  const pollBetano = async (since: number) => {
+    setBetanoBusy(true); setBetanoMsg("Lade Betano-Spielerwetten … (ca. 1 Minute)");
+    for (let i = 0; i < 45; i++) {
+      await new Promise((r) => setTimeout(r, i ? 6000 : 3000));
+      try {
+        const r = await fetch("/api/betano-props", { cache: "no-store" }).then((x) => x.json());
+        if (r?.data && r.data.at >= since) {
+          setBetano(r.data);
+          setBetanoMsg(r.data.error ? `Fehler bei Betano: ${r.data.error}` : "");
+          setBetanoBusy(false);
+          return;
+        }
+      } catch { /* weiter warten */ }
+    }
+    setBetanoBusy(false); setBetanoMsg("Hat zu lange gedauert – bitte später nochmal schauen.");
+  };
+  useEffect(() => {
+    fetch("/api/betano-props", { cache: "no-store" }).then((x) => x.json()).then((r) => {
+      if (r?.data && Date.now() - r.data.at < 24 * 3600e3) setBetano(r.data);
+      if (r?.loading && r.requestedAt) void pollBetano(r.requestedAt);
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const loadBetano = async () => {
+    if (betanoBusy) return;
+    setBetanoMsg("");
+    try {
+      const res = await fetch("/api/betano-props", { method: "POST" });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) { setBetanoMsg(r?.error ?? `Fehler ${res.status}`); return; }
+      if (r.status === "fresh" && r.data) { setBetano(r.data); setBetanoMsg("Gerade erst geladen – das ist der aktuelle Stand."); return; }
+      void pollBetano(r.requestedAt ?? Date.now());
+    } catch { setBetanoMsg("Keine Verbindung."); }
+  };
 
   // Gespeicherte Analyse beim Öffnen wiederherstellen
   useEffect(() => {
@@ -253,6 +309,19 @@ function Analyse() {
     return ok.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...ok].sort((a, b) => b.chance - a.chance)[0];
   }).filter((r): r is Row => !!r).sort((a, b) => b.chance - a.chance), [groups]);
 
+  // Betano: jede Linie bewertet, nach Chance sortiert (ohne Lesefehler-Verdacht und Ausfälle)
+  const betanoRows = useMemo(() => {
+    if (!nba || nba === "error" || !betano) return { best: [] as Row[], all: [] as Row[], missing: [] as string[] };
+    const { rows: rs, missing: ms } = rateItems(betanoItems(betano), nba);
+    const ok = rs.filter((r) => r.chance > 0 && !r.suspect);
+    const all = [...ok].sort((a, b) => b.chance - a.chance);
+    const byKey = new Map<string, Row[]>();
+    for (const r of ok) byKey.set(r.itemKey, [...(byKey.get(r.itemKey) ?? []), r]);
+    const best = [...byKey.values()].map((list) => list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...list].sort((a, b) => b.chance - a.chance)[0])
+      .filter((r): r is Row => !!r).sort((a, b) => b.chance - a.chance);
+    return { best, all, missing: ms };
+  }, [nba, betano]);
+
   const inSlip = (r: Row) => slip.legs.some((l) => l.id === `nba:${r.key}`);
   const add = (r: Row) => {
     const leg: SlipLeg = {
@@ -290,6 +359,48 @@ function Analyse() {
             <p style={{ margin: 0, color: C.muted }}>Screenshot aus der Betano-App hochladen – Spieler-Märkte (Punkte, Rebounds, Assists, Dreier, Pkt+Reb+Ast, Double-Double) oder Spiel-Märkte (Sieg, Handicap, Gesamtpunkte, Teampunkte). Für jede Linie siehst du die Chance und ob sich die Quote lohnt.</p>
           </section>
 
+          <section style={{ ...card, display: "flex", flexDirection: "column", gap: 8, borderColor: "#ff5a00" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: 24 }}>Betano-Spielerwetten</h2>
+              <span style={{ color: C.muted, fontSize: 12 }}>NBA · Punkte & Double-Double</span>
+            </div>
+            <button type="button" disabled={betanoBusy} onClick={loadBetano}
+              style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy ? "transparent" : "#ff5a00", color: betanoBusy ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
+              {betanoBusy ? "Lädt …" : "Alle Betano-Spielerwetten laden"}
+            </button>
+            <span style={{ color: C.muted, fontSize: 12 }}>
+              Lädt nur auf Knopfdruck · ca. 3–4 Cent pro Abruf
+              {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.length} Spiele` : ""}
+            </span>
+            {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
+            {betanoRows.best.length > 0 && <>
+              <div style={{ display: "flex", gap: 8 }}>
+                {[false, true].map((all) => (
+                  <button key={String(all)} type="button" onClick={() => setBetanoAll(all)}
+                    style={{ minHeight: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${betanoAll === all ? C.gold : C.border}`, background: betanoAll === all ? C.gold : "transparent", color: betanoAll === all ? C.bg : C.text, fontWeight: 700, cursor: "pointer" }}>
+                    {all ? `Alle Linien (${betanoRows.all.length})` : `Beste je Spieler (${betanoRows.best.length})`}
+                  </button>
+                ))}
+              </div>
+              {(betanoAll ? betanoRows.all : betanoRows.best).slice(0, betanoAll ? 150 : 60).map((r, i) => (
+                <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
+                  <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+                    <GameLine game={r.game} team={r.teamAbbr} />
+                    <div style={{ color: C.muted, fontSize: 13 }}>
+                      Betano {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""}{r.minutes ? ` · ~${Math.round(r.minutes)} Min.` : ""} · {valueText(r)}
+                      {r.injury ? <span style={{ color: C.red }}> · {r.injury}</span> : null}
+                    </div>
+                  </div>
+                  <AddBtn r={r} />
+                </div>
+              ))}
+              {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
+            </>}
+            {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine NBA-Spiele mit Spielerwetten bei Betano in den nächsten 24 Stunden.</div>}
+          </section>
+
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
             <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => analyse(e.target.files)} />
             <button type="button" disabled={busy} onClick={() => input.current?.click()}
@@ -315,7 +426,7 @@ function Analyse() {
 
           {top.length > 0 && (
             <section style={{ ...card, display: "flex", flexDirection: "column", gap: 4 }}>
-              <h2 style={{ margin: 0, fontSize: 24 }}>Top-Tipps aus dem Screenshot</h2>
+              <h2 style={{ margin: 0, fontSize: 24 }}>Top-Tipps aus den Screenshots</h2>
               <p style={{ margin: "0 0 6px", color: C.muted, fontSize: 13 }}>Je Spieler und Markt die sicherste Linie, bei der sich die Quote lohnt (Chance × Quote über 1).</p>
               {top.map((r, i) => (
                 <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
