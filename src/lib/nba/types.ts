@@ -17,6 +17,8 @@ export interface PlayerSeasonStat extends ShootingStats {
 }
 export interface PlayerGameStat extends ShootingStats {
   date: string; opponent: string; opponentAbbreviation?: string; homeAway?: "home" | "away"; points: number; rebounds: number; assists: number;
+  /** gespielte Minuten in dem Spiel */
+  minutes?: number;
 }
 export interface PlayerAvailability {
   playerId: string; playerName: string; teamAbbreviation: string; status: InjuryStatus;

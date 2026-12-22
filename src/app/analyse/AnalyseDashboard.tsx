@@ -324,7 +324,7 @@ function Analyse() {
                     <div style={{ fontWeight: 800, fontSize: 18, color: colorOf(r.chance) }}>{r.label}</div>
                     <GameLine game={r.game} team={r.teamAbbr} />
                     <div style={{ color: C.muted, fontSize: 13 }}>
-                      Quote {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""} · {valueText(r)}
+                      Quote {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""}{r.minutes ? ` · ~${Math.round(r.minutes)} Min.` : ""} · {valueText(r)}
                       {r.injury ? <span style={{ color: C.red }}> · {r.injury}</span> : null}
                     </div>
                     {r.factors.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Einflüsse: {r.factors.slice(0, 3).join(" · ")}</div>}
@@ -353,7 +353,12 @@ function Analyse() {
                     </select>
                   ) : <span style={{ color: C.gold, fontWeight: 700 }}>{MARKETS[f.market]?.label}</span>}
                   {f.forecast !== undefined && <span>Prognose {f.forecast.toFixed(1).replace(".", ",")}</span>}
-                  {f.history.length > 0 && <span>· Letzte: {f.history.slice(0, 10).map((v) => (f.market === "dd" || f.market === "winner" ? (v ? "✓" : "✗") : v)).join(" · ")}</span>}
+                  {f.minutes ? <span>· ~{Math.round(f.minutes)} Min. erwartet</span> : null}
+                  {f.history.length > 0 && <span>· Letzte: {f.history.slice(0, 10).map((v, i) => {
+                    const val = f.market === "dd" || f.market === "winner" ? (v ? "✓" : "✗") : String(v);
+                    const m = f.minutesHistory?.[i];
+                    return typeof m === "number" ? `${val} (${m}′)` : val;
+                  }).join(" · ")}</span>}
                   {f.injury && <span style={{ color: C.red }}>· {f.injury}</span>}
                 </div>
                 {f.factors.length > 0 && (

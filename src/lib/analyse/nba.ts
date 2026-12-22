@@ -31,6 +31,8 @@ export type Row = {
   game: NbaGame; label: string; short: string; odds: number;
   chance: number; model: number; hit?: number; hits: number; games: number; value: number; suspect: boolean;
   pick: Pick; history: number[]; forecast?: number; factors: string[]; injury?: string; image?: string;
+  /** erwartete Minuten (Spieler) und gespielte Minuten der letzten Spiele */
+  minutes?: number; minutesHistory?: (number | undefined)[];
 };
 
 /* ---------- Hilfen ---------- */
@@ -184,6 +186,7 @@ function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForec
       label: market === "dd" ? `${p.playerName} Double-Double ${short}` : `${p.playerName} ${short} ${MARKETS[market].label}`,
       short, odds: l.odds, model, pick, history, forecast: Number.isFinite(mean) ? mean : undefined,
       factors, injury, image: getPlayerImage(p), injuryOut: p.injury?.status === "OUT",
+      minutes: p.expectedMinutes || undefined, minutesHistory: (p.recentGames ?? []).slice(0, 15).map((g) => g.minutes),
     })];
   });
 }

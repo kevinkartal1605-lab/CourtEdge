@@ -963,6 +963,7 @@ async function createPlayerProjection(
       points: game.points,
       rebounds: game.rebounds,
       assists: game.assists,
+      minutes: typeof game.minutes === "number" && Number.isFinite(game.minutes) ? Math.round(game.minutes) : undefined,
       fieldGoalsMadePerGame: game.fieldGoalsMadePerGame,
       fieldGoalsAttemptedPerGame: game.fieldGoalsAttemptedPerGame,
       fieldGoalPercentage: game.fieldGoalPercentage,

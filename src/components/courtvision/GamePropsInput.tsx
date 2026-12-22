@@ -385,7 +385,7 @@ export default function GamePropsInput({
   const playerRows: Row[] = visiblePlayers.map((p) => ({
     key: `${p.id}-${market}`,
     label: p.playerName,
-    sub: `${p.teamAbbreviation} · ${marketCode}`,
+    sub: `${p.teamAbbreviation} · ${marketCode}${p.expectedMinutes ? ` · ~${Math.round(p.expectedMinutes)} Min.` : ""}`,
     value: playerValue(p, market),
     history: playerHistory(p, market),
     idFor: (d, l) => `manual-player-${game.id}-${p.id}-${marketCode}-${d}-${l}-all`,

@@ -679,6 +679,7 @@ function PlayerProfile({
                     </div>
                     <span>{shortDate(game.date).slice(0, 5)}</span>
                     {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
+                    <span title="Gespielte Minuten">{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
                   </div>
                 );
               })}
@@ -700,6 +701,20 @@ function PlayerProfile({
           <div><span>{venue === "all" ? "Letzte" : venue === "home" ? "Heim" : "Auswärts"} {period} Ø</span><strong>{recentAverage === null ? "–" : valueText(recentAverage)}</strong></div>
           <div><span>{venue === "all" ? "Letzte 15" : venue === "home" ? "Heim letzte 15" : "Auswärts letzte 15"} Ø</span><strong>{filteredLast15Average === null ? "–" : valueText(filteredLast15Average)}</strong></div>
         </div>
+        {(() => {
+          // Minuten: erwartet im nächsten Spiel vs. zuletzt gespielt
+          const mins = recentValues.map((g) => g.minutes).filter((m): m is number => typeof m === "number" && m > 0);
+          const recentMin = mins.length ? mins.reduce((s, m) => s + m, 0) / mins.length : null;
+          const expected = projection?.expectedMinutes;
+          if (!expected && recentMin === null) return null;
+          return (
+            <div className={styles.profileAverages}>
+              <div><span>Erwartete Minuten</span><strong>{expected ? `~${Math.round(expected)}` : "–"}</strong></div>
+              <div><span>Ø Minuten letzte {mins.length || period}</span><strong>{recentMin === null ? "–" : recentMin.toFixed(1).replace(".", ",")}</strong></div>
+              <div><span>Saison Ø Minuten</span><strong>{projection?.minutesPerGame ? projection.minutesPerGame.toFixed(1).replace(".", ",") : "–"}</strong></div>
+            </div>
+          );
+        })()}
       </div>
 
       <VsPanel playerId={player.id} metric={metric === "threes" ? "points" : metric} defaultOpponent={projection?.opponentAbbreviation} />
@@ -783,12 +798,12 @@ function PlayerProfile({
           <div className={styles.recentGamesScroll}>
             <table className={styles.recentGamesTable}>
               <thead>
-                <tr><th>Datum</th><th>Gegner</th><th>Ort</th><th>PTS</th><th>REB</th><th>AST</th><th>FGM / FGA</th><th>FG%</th><th>3PM / 3PA</th><th>3P%</th><th>FTM / FTA</th><th>FT%</th></tr>
+                <tr><th>Datum</th><th>Gegner</th><th>Ort</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>FGM / FGA</th><th>FG%</th><th>3PM / 3PA</th><th>3P%</th><th>FTM / FTA</th><th>FT%</th></tr>
               </thead>
               <tbody>
                 {selectedGames.map((game: PlayerGameStat, index) => (
                   <tr key={`${game.date}-${game.opponent}-${index}`}>
-                    <td><div style={{display:"grid",justifyItems:"center",gap:3}}><span>{shortDate(game.date)}</span>{resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}</div></td><td>{game.opponent}</td><td>{game.homeAway === "home" ? "Heim" : game.homeAway === "away" ? "Auswärts" : "–"}</td><td>{game.points}</td><td>{game.rebounds}</td><td>{game.assists}</td>
+                    <td><div style={{display:"grid",justifyItems:"center",gap:3}}><span>{shortDate(game.date)}</span>{resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}</div></td><td>{game.opponent}</td><td>{game.homeAway === "home" ? "Heim" : game.homeAway === "away" ? "Auswärts" : "–"}</td><td>{typeof game.minutes === "number" ? game.minutes : "–"}</td><td>{game.points}</td><td>{game.rebounds}</td><td>{game.assists}</td>
                     <td>{shootingLine(game.fieldGoalsMadePerGame, game.fieldGoalsAttemptedPerGame)}</td>
                     <td>{shootingPercentage(game.fieldGoalsMadePerGame, game.fieldGoalsAttemptedPerGame, game.fieldGoalPercentage)}</td>
                     <td>{shootingLine(game.threePointersMadePerGame, game.threePointersAttemptedPerGame)}</td>
