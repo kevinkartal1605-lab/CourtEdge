@@ -19,6 +19,7 @@ export const MARKETS: Record<string, { label: string; type: "player" | "game" }>
   threes: { label: "Dreier", type: "player" },
   pra: { label: "Pkt+Reb+Ast", type: "player" },
   dd: { label: "Double-Double", type: "player" },
+  td: { label: "Triple-Double", type: "player" },
   winner: { label: "Sieg", type: "game" },
   handicap: { label: "Handicap", type: "game" },
   total: { label: "Gesamtpunkte", type: "game" },
@@ -126,7 +127,7 @@ function finish(row: Omit<Row, "chance" | "value" | "suspect" | "hits" | "games"
 }
 
 /* ---------- Spieler ---------- */
-const NBA_MARKET: Record<string, NonNullable<Pick["market"]>> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM", pra: "PRA", dd: "DD" };
+const NBA_MARKET: Record<string, NonNullable<Pick["market"]>> = { points: "PTS", rebounds: "REB", assists: "AST", threes: "3PM", pra: "PRA", dd: "DD", td: "TD" };
 
 function playerHistory(p: PlayerProjection, market: string): number[] {
   return (p.recentGames ?? []).slice(0, 15).map((g) => {
@@ -137,6 +138,7 @@ function playerHistory(p: PlayerProjection, market: string): number[] {
       case "threes": return g.threePointersMadePerGame ?? NaN;
       case "pra": return g.points + g.rebounds + g.assists;
       case "dd": return Number([g.points, g.rebounds, g.assists].filter((v) => v >= 10).length >= 2);
+      case "td": return Number([g.points, g.rebounds, g.assists].filter((v) => v >= 10).length >= 3);
       default: return NaN;
     }
   }).filter((v) => Number.isFinite(v));
@@ -161,12 +163,13 @@ function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForec
   const injury = p.injury && p.injury.status !== "AVAILABLE" ? `${p.injury.status}${why ? ` (${why})` : ""}` : undefined;
 
   return item.lines.flatMap((l) => {
-    if (market === "dd" ? !["yes", "no", "plus", "over"].includes(l.kind) : !["plus", "over", "under"].includes(l.kind)) return [];
+    const yesNo = market === "dd" || market === "td";
+    if (yesNo ? !["yes", "no", "plus", "over"].includes(l.kind) : !["plus", "over", "under"].includes(l.kind)) return [];
     let dir: "OVER" | "UNDER", line: number, short: string, model: number;
-    if (market === "dd") {
+    if (yesNo) {
       dir = l.kind === "no" ? "UNDER" : "OVER"; line = 0.5; short = dir === "OVER" ? "Ja" : "Nein";
       const a = normalChance("OVER", 10, pts, ptsSd), b = normalChance("OVER", 10, reb, rebSd), c = normalChance("OVER", 10, ast, astSd);
-      const yes = a * b + a * c + b * c - 2 * a * b * c;
+      const yes = market === "td" ? a * b * c : a * b + a * c + b * c - 2 * a * b * c;
       model = dir === "OVER" ? yes : 1 - yes;
     } else {
       ({ dir, line, short } = lineOf(l));
@@ -184,7 +187,7 @@ function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForec
     };
     return [finish({
       key, itemKey: itemKey(item), market, subject: p.playerName, teamAbbr: p.teamAbbreviation, game,
-      label: market === "dd" ? `${p.playerName} Double-Double ${short}` : `${p.playerName} ${short} ${MARKETS[market].label}`,
+      label: yesNo ? `${p.playerName} ${MARKETS[market].label} ${short}` : `${p.playerName} ${short} ${MARKETS[market].label}`,
       short, odds: l.odds, model, pick, history, forecast: Number.isFinite(mean) ? mean : undefined,
       factors, injury, image: getPlayerImage(p), injuryOut: p.injury?.status === "OUT",
       minutes: p.expectedMinutes || undefined, minutesHistory: (p.recentGames ?? []).slice(0, 15).map((g) => g.minutes),

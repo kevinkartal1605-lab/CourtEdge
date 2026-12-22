@@ -3,7 +3,8 @@ name: Betano-Spielerwetten laden
 # Läuft NUR, wenn in der App auf „Betano-Spielerwetten laden“ gedrückt wird (oder hier von Hand).
 # Eine einzige Apify-Abfrage für alle NBA-Spiele der nächsten 24 h: 1 + 1 pro Spiel Lookups
 # (8 Spiele ≈ 9 Lookups ≈ 3–4 Cent). Gespeichert wird nur das Nötige im KV-Schlüssel „betano-props“:
-#   Punkte-Leiter (19+, 20+ …), Punkte Über/Unter, Double-Double Ja/Nein.
+#   Spieler: Punkte-Leiter (19+ …), Punkte Über/Unter, Double-/Triple-Double
+#   Spiel:   Sieger, Handicap, Gesamtpunkte, Teampunkte (jeweils alle Linien)
 
 on:
   workflow_dispatch:
@@ -43,21 +44,38 @@ jobs:
                   if e.get("isLive"): continue
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
                   props = []
+                  home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
                   for m in e.get("markets", []):
-                      t = m.get("type")
-                      if t not in ("PLNP", "X025", "X035"): continue
-                      for s in m.get("selections", []):
-                          player, price = s.get("player"), s.get("price")
-                          if not player or not price: continue
-                          name = str(s.get("name") or "")
-                          if t == "PLNP":
-                              kind, value = "plus", float(str(s.get("line") or name).rstrip("+"))
-                          elif t == "X025":
-                              kind, value = ("over" if name.lower().startswith("over") else "under"), float(s.get("line"))
-                          else:
-                              kind, value = ("yes" if name.lower() in ("yes", "ja") else "no"), 0.0
-                          props.append({"player": player, "team": teams.get(str(s.get("teamId"))) or "",
-                                        "market": "dd" if t == "X035" else "points", "kind": kind, "value": value, "odds": float(price)})
+                      t, mname = m.get("type"), str(m.get("name") or "")
+                      sels = m.get("selections", [])
+                      if t in ("PLNP", "X025", "X035", "X036"):
+                          for s in sels:
+                              player, price = s.get("player"), s.get("price")
+                              if not player or not price: continue
+                              name = str(s.get("name") or "")
+                              if t == "PLNP":
+                                  kind, value = "plus", float(str(s.get("line") or name).rstrip("+"))
+                              elif t == "X025":
+                                  kind, value = ("over" if name.lower().startswith("over") else "under"), float(s.get("line"))
+                              else:
+                                  kind, value = ("yes" if name.lower() in ("yes", "ja") else "no"), 0.0
+                              props.append({"type": "player", "player": player, "team": teams.get(str(s.get("teamId"))) or "",
+                                            "market": {"X035": "dd", "X036": "td"}.get(t, "points"), "kind": kind, "value": value, "odds": float(price)})
+                      elif t == "H2HT":  # Sieger inkl. Verlängerung
+                          for s in sels:
+                              if s.get("price"): props.append({"type": "game", "market": "winner", "team": s.get("name") or "", "kind": "pick", "value": 0.0, "odds": float(s["price"])})
+                      elif t == "FHOT":  # Handicap (alle Linien)
+                          for s in sels:
+                              if s.get("price") and s.get("handicap") is not None:
+                                  props.append({"type": "game", "market": "handicap", "team": s.get("column") or str(s.get("name") or "").rsplit(" ", 1)[0], "kind": "pick", "value": float(s["handicap"]), "odds": float(s["price"])})
+                      elif t in ("FTPO", "OUHO", "OUAO"):  # Gesamtpunkte / Teampunkte (alle Linien)
+                          team = "" if t == "FTPO" else (home if t == "OUHO" else away)
+                          for s in sels:
+                              col = str(s.get("column") or s.get("name") or "").lower()
+                              line = s.get("line") if s.get("line") not in (None, "0") else s.get("handicap")
+                              if not s.get("price") or line is None: continue
+                              props.append({"type": "game", "market": "total" if t == "FTPO" else "team_total", "team": team,
+                                            "kind": "over" if col.startswith("over") else "under", "value": float(line), "odds": float(s["price"])})
                   out["events"].append({"id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
                                         "start": e.get("startTime"), "props": props})
               print("Spiele:", len(out["events"]), "Linien:", sum(len(e["props"]) for e in out["events"]), "Lookups:", out.get("lookups"))

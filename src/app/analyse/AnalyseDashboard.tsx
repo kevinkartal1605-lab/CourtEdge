@@ -123,15 +123,18 @@ const odd = (o: number) => o.toFixed(2).replace(".", ",");
 const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eishockey", american_football: "NFL", other: "diese Sportart" };
 
 /* ---------- Betano-Spielerwetten (Knopf → GitHub-Job → Apify → KV) ---------- */
-type BetanoProp = { player: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
+type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
 type BetanoData = { at: number; lookups?: number; error?: string; events: { id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
 
 function betanoItems(d: BetanoData | null): Item[] {
   if (!d?.events) return [];
   const map = new Map<string, Item>();
   for (const e of d.events) for (const p of e.props) {
-    const k = `${p.market}|${p.player}`;
-    const it = map.get(k) ?? { type: "player" as const, market: p.market, name: p.player, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
+    const game = p.type === "game";
+    // Gesamtpunkte haben kein Team – Spiel als Name, damit jedes Spiel eine eigene Gruppe bekommt
+    const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
+    const k = `${e.id}|${p.market}|${name}`;
+    const it: Item = map.get(k) ?? { type: game ? "game" : "player", market: p.market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
     if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind, value: p.value, odds: p.odds });
     map.set(k, it);
   }
@@ -157,7 +160,7 @@ function Analyse() {
   const [betanoBusy, setBetanoBusy] = useState(false);
   const [betanoMsg, setBetanoMsg] = useState("");
   const [betanoAll, setBetanoAll] = useState(false);
-  const [betanoMarket, setBetanoMarket] = useState<"points" | "dd">("points");
+  const [betanoMarket, setBetanoMarket] = useState<string>("points");
 
   // Letzten Betano-Stand anzeigen (kostenlos, keine neue Abfrage) – läuft gerade ein Abruf, weiter warten
   const pollBetano = async (since: number) => {
@@ -363,7 +366,7 @@ function Analyse() {
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 8, borderColor: "#ff5a00" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: 24 }}>Betano-Spielerwetten</h2>
-              <span style={{ color: C.muted, fontSize: 12 }}>NBA · Punkte & Double-Double</span>
+              <span style={{ color: C.muted, fontSize: 12 }}>NBA · Spieler & Spiel</span>
             </div>
             <button type="button" disabled={betanoBusy} onClick={loadBetano}
               style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy ? "transparent" : "#ff5a00", color: betanoBusy ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
@@ -375,14 +378,15 @@ function Analyse() {
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
             {betanoRows.best.length > 0 && <>
-              <div style={{ display: "flex", gap: 8 }}>
-                {(["points", "dd"] as const).map((m) => {
+              <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
+                {["points", "dd", "td", "winner", "handicap", "total", "team_total"].map((m) => {
                   const on = betanoMarket === m;
                   const n = betanoRows.best.filter((r) => r.market === m).length;
+                  if (!n) return null;
                   return (
                     <button key={m} type="button" onClick={() => setBetanoMarket(m)}
-                      style={{ minHeight: 38, padding: "0 16px", borderRadius: 999, border: `1px solid ${on ? "#ff5a00" : C.border}`, background: on ? "#ff5a00" : "transparent", color: on ? "#fff" : C.text, fontWeight: 800, cursor: "pointer" }}>
-                      {m === "points" ? "Punkte" : "Double-Double"} ({n})
+                      style={{ flex: "0 0 auto", whiteSpace: "nowrap", minHeight: 38, padding: "0 16px", borderRadius: 999, border: `1px solid ${on ? "#ff5a00" : C.border}`, background: on ? "#ff5a00" : "transparent", color: on ? "#fff" : C.text, fontWeight: 800, cursor: "pointer" }}>
+                      {MARKETS[m]?.label ?? m} ({n})
                     </button>
                   );
                 })}
