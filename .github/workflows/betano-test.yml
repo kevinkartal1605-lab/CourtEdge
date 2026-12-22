@@ -36,47 +36,21 @@ jobs:
                   print(f"--- {path} {q} -> HTTP {e.code}: {e.read().decode()[:600]}")
                   return None
 
-          sports = get("/sports")  # kostenlos
-          print(json.dumps(sports)[:800])
-          key = "basketball"
-          if isinstance(sports, (list, dict)):
-              s = json.dumps(sports).lower()
-              for k in ("basketball", "basket"):
-                  if k in s: key = k; break
-
-          # NBA-Liga bei Betano DE ist 441g (aus dem ersten Test) – spart die /leagues-Abfrage
-          leagues = [{"id": "441g", "name": "NBA"}]
-          items = leagues if isinstance(leagues, list) else (leagues or {}).get("leagues") or (leagues or {}).get("items") or []
-          nba = [l for l in items if "nba" in json.dumps(l).lower()]
-          print("NBA-Ligen:", json.dumps(nba)[:600])
-          if not nba: print(json.dumps(leagues)[:1500]); raise SystemExit(0)
-          lid = nba[0].get("leagueId") or nba[0].get("id")
-
-          league = get(f"/league/{lid}", country="DE", sport=key, daysAhead=2)
-          games = league if isinstance(league, list) else (league or {}).get("matches") or (league or {}).get("events") or (league or {}).get("items") or []
-          print("Spiele:", len(games), "meta:", json.dumps((league or {}).get("meta") if isinstance(league, dict) else None))
-          if games: print("Spiel-Felder Liste:", list(games[0].keys()))
-          for g in games[:12]: print("  ", g.get("eventId") or g.get("id"), g.get("homeTeam"), "-", g.get("awayTeam"), g.get("startTime"), "Märkte:", g.get("marketCount") or len(g.get("markets", [])))
-          if not games: print(json.dumps(league)[:1500]); raise SystemExit(0)
-          eid = games[0].get("eventId") or games[0].get("id")
-
-          ev = get(f"/event/{eid}", country="DE", sport=key, markets="all")
-          if isinstance(ev, dict): print("meta:", json.dumps(ev.get("meta"))[:400])
-          if not ev: raise SystemExit(0)
-          evs = ev.get("events") or [ev]
-          e0 = evs[0]
-          print("Spiel-Felder:", list(e0.keys()))
-          mk = e0.get("markets", [])
-          print("Märkte gesamt:", len(mk))
-          types = {}
-          for m in mk:
-              t = f"{m.get('type')}|{m.get('typeId')}"
-              types.setdefault(t, []).append(m.get("name"))
-          for t, names in types.items(): print(f"Typ {t}: {len(names)}x, z. B. {names[:4]}")
-          props = [m for m in mk if any(w in json.dumps(m, ensure_ascii=False).lower() for w in ("player", "spieler"))]
-          print("Märkte mit Spielerbezug:", len(props))
-          for m in props[:5]:
-              print(json.dumps({k: m.get(k) for k in m if k != "selections"}, ensure_ascii=False)[:300])
-              for sel in m.get("selections", [])[:5]: print("     ", json.dumps(sel, ensure_ascii=False)[:300])
+          # Alle NBA-Spiele der nächsten 24 h mit allen Märkten in EINER Abfrage
+          league = get("/league/441g", country="DE", sport="basketball", daysAhead=1, markets="all")
+          if not league: raise SystemExit(0)
+          print("meta:", json.dumps(league.get("meta")))
+          evs = league.get("events", [])
+          print("Spiele:", len(evs))
+          for e in evs:
+              mk = e.get("markets", [])
+              types = {}
+              for m in mk: types.setdefault(m.get("type"), []).append(m)
+              props = {t: ms for t, ms in types.items() if any(sel.get("player") for m in ms for sel in m.get("selections", []))}
+              print(f"\n{e.get('awayTeam')} @ {e.get('homeTeam')} {e.get('startTime')}: {len(mk)} Märkte, mit Spielern: " + ", ".join(f"{t}={ms[0].get('name')}({sum(len(m.get('selections', [])) for m in ms)} Linien)" for t, ms in props.items()))
+              for t, ms in props.items():
+                  sels = [sel for m in ms for sel in m.get("selections", [])]
+                  players = sorted({sel.get("player") for sel in sels if sel.get("player")})
+                  print(f"   {t}: {len(players)} Spieler, z. B.", [(sel.get("player"), sel.get("name"), sel.get("line"), sel.get("price")) for sel in sels[:3]])
           print(f"\nAnfragen gesamt: {calls} (davon /sports kostenlos)")
           PY
