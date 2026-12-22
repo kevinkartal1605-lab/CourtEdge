@@ -28,19 +28,6 @@ const TITLES = {
 };
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
 
-type Kind = "plus" | "over" | "under";
-type RawLine = { kind: Kind; value: number; odds: number };
-type RawPlayer = { name: string; team: string; lines: RawLine[] };
-type Market = "PTS" | "REB" | "AST";
-const MARKET_OF: Record<string, Market | undefined> = { points: "PTS", rebounds: "REB", assists: "AST" };
-const MARKET_TEXT: Record<Market, string> = { PTS: "Punkte", REB: "Rebounds", AST: "Assists" };
-
-type Row = {
-  key: string; player: PlayerProjection; game: NbaGame; label: string; short: string;
-  line: number; dir: "OVER" | "UNDER"; odds: number;
-  chance: number; hit?: number; model: number; hits: number; games: number; value: number; pick: NbaPick; suspect: boolean;
-};
-
 /** Höchstens so viele Screenshots auf einmal (Gratis-Kontingent: ca. 100 Bildteile am Tag) */
 const MAX_FILES = 12;
 
