@@ -1,12 +1,18 @@
-name: Dashboard-Daten holen (Test)
+name: Analyse-Rechnung testen
 on:
   push:
     branches: [nfl-tief]
     paths: [".github/workflows/dashboard-dump.yml"]
 jobs:
-  dump:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -sS -m 60 https://courtedge.kevinkartal1605.workers.dev/api/dashboard -o dashboard.json && ls -la dashboard.json
-      - uses: actions/upload-artifact@v4
-        with: { name: dashboard, path: dashboard.json, retention-days: 1 }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          curl -sS -m 60 https://courtedge.kevinkartal1605.workers.dev/api/dashboard -o /tmp/dashboard.json
+          mkdir -p /tmp/t && cp src/lib/nba/*.ts /tmp/t/ && cp src/lib/analyse/nba.ts /tmp/t/nba.ts && cp tests/analyse-run.mjs /tmp/t/run.mjs
+          cd /tmp/t
+          sed -i -E 's#from "@/lib/nba/([a-zA-Z]+)"#from "./\1.ts"#; s#from "\./([a-zA-Z]+)"#from "./\1.ts"#' *.ts
+          node --experimental-strip-types --no-warnings run.mjs /tmp/dashboard.json
