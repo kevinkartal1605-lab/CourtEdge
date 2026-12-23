@@ -1,0 +1,43 @@
+name: Betano-Fußball prüfen
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, collections
+          BASE = "https://blackfalcondata--betano-odds-api.apify.actor"
+          used = 0
+          def get(path, **q):
+              global used
+              req = urllib.request.Request(f"{BASE}{path}?{urllib.parse.urlencode(q)}", headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
+              d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+              used += int((d.get("meta") or {}).get("lookups") or 0)
+              return d
+          lg = get("/leagues", country="DE", sport="football")
+          items = lg.get("leagues", [])
+          want = [("Germany", "Bundesliga"), ("Germany", "2. Bundesliga"), ("England", "Premier League"), ("England", "Championship"), ("Spain", "LaLiga"), ("Italy", "Serie A"), ("France", "Ligue 1"), ("Netherlands", "Eredivisie"), ("Turkey", "Super Lig"), ("Portugal", "Liga Portugal")]
+          for reg, name in want:
+              hit = [l for l in items if str(l.get("region", "")).lower() == reg.lower() and name.lower().split()[0] in str(l.get("name", "")).lower()]
+              print(reg, name, "->", [(l.get("name"), l.get("id")) for l in hit[:3]])
+          print("Europa:", [(l.get("name"), l.get("id"), l.get("region")) for l in items if any(k in str(l.get("name")).lower() for k in ("champions", "europa", "conference"))][:8])
+          epl = next((l for l in items if str(l.get("region", "")).lower() == "england" and "premier" in str(l.get("name", "")).lower()), None)
+          if epl:
+              ev = get(f"/league/{epl['id']}", country="DE", sport="football", daysAhead=4)
+              evs = ev.get("events", [])
+              print("EPL Spiele in 4 Tagen:", len(evs))
+              if evs:
+                  full = get(f"/event/{evs[0]['eventId']}", country="DE", sport="football", markets="all")
+                  e = (full.get("events") or [full])[0]
+                  mk = e.get("markets", [])
+                  print(e.get("homeTeam"), "-", e.get("awayTeam"), len(mk), "Märkte")
+                  for m in mk:
+                      sel = m.get("selections", [])
+                      ex = [(s.get("player"), s.get("name"), s.get("line") or s.get("handicap"), s.get("price")) for s in sel[:3]]
+                      print(f"  {m.get('type')} | {m.get('name')} | {len(sel)} | {ex}")
+          print("Abfragen:", used)
+          PY
