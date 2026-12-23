@@ -8,6 +8,8 @@ import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
 import type { DashboardData, NbaGame } from "@/lib/nba/types";
 import BetanoUs from "./BetanoUs";
+import BetanoEuro from "./BetanoEuro";
+import type { BEvent } from "@/app/bb-eu/BbEuDashboard";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
 
@@ -470,7 +472,7 @@ function Analyse() {
               </>;
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU, alles andere unten
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague/Eurocup auch im Bereich BB EU)
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
@@ -532,6 +534,7 @@ function Analyse() {
               {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
             </>}
             {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
+            {betano && !betano.error && <BetanoEuro events={betano.events.filter((e) => e.league === "el" || e.league === "ec") as unknown as BEvent[]} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoUs sport="hockey" events={betano.events.filter((e) => e.sport === "hockey") as unknown as FootEvent[]} fixtures={usFix.nhl ?? null} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoUs sport="nfl" events={betano.events.filter((e) => e.sport === "nfl") as unknown as FootEvent[]} fixtures={usFix.nfl ?? null} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoFootball events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} />}

@@ -15,11 +15,11 @@ import { atLeast, over, under } from "@/lib/sport/settle";
  * Chance = halb Trefferquote der letzten 15 Spiele, halb Prognose ± Streuung.
  */
 
-type Log = [string, string, "H" | "A", number, number, number, number, number]; // datum, gegner, H/A, min, pts, reb, ast, 3pm
-type Player = { n: string; t: string; log: Log[]; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
-type Game = { id: string; gc: number; date: string; round?: number; home: string; away: string; projHome: number; projAway: number; players: { home: string[]; away: string[] } };
-type Comp = { name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number][]> };
-type Data = { at: number; comps: Record<string, Comp> };
+export type Log = [string, string, "H" | "A", number, number, number, number, number]; // datum, gegner, H/A, min, pts, reb, ast, 3pm
+export type Player = { n: string; t: string; log: Log[]; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
+export type Game = { id: string; gc: number; date: string; round?: number; home: string; away: string; projHome: number; projAway: number; players: { home: string[]; away: string[] } };
+export type Comp = { name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number][]> };
+export type Data = { at: number; comps: Record<string, Comp> };
 
 type View = "games" | "combined" | "slips";
 const NAV = [
@@ -34,7 +34,7 @@ const TITLES = {
 };
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607", soft: "#1f1112" };
 
-type Market = "pts" | "reb" | "ast" | "tpm";
+export type Market = "pts" | "reb" | "ast" | "tpm";
 const MARKETS: { id: Market; label: string; col: number }[] = [
   { id: "pts", label: "Punkte", col: 4 }, { id: "reb", label: "Rebounds", col: 5 }, { id: "ast", label: "Assists", col: 6 }, { id: "tpm", label: "Dreier", col: 7 },
 ];
@@ -51,7 +51,7 @@ function poissonAtLeast(lambda: number, k: number) {
 }
 
 /** Chance für „mindestens line“ (OVER) bzw. „höchstens line“ (UNDER) */
-function rate(p: Player, m: Market, line: number, dir: "OVER" | "UNDER") {
+export function rate(p: Player, m: Market, line: number, dir: "OVER" | "UNDER") {
   const col = MARKETS.find((x) => x.id === m)!.col;
   const hist = p.log.map((r) => r[col] as number);
   const mean = p.proj[m];
@@ -82,20 +82,29 @@ function bestTips(comp: Comp, g: Game) {
 }
 
 /* ---------- Betano-Linien (aus dem letzten Laden im Analyse-Tab, kostenlos gelesen) ---------- */
-type BProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
-type BEvent = { league?: string; id: string; home: string; away: string; start: string; props: BProp[] };
+export type BProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
+export type BEvent = { league?: string; id: string; home: string; away: string; start: string; props: BProp[] };
 const normN = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'’`-]/g, " ").replace(/\s+/g, " ").trim();
-const tokens = (s: string) => normN(s).split(" ").filter((w) => w.length > 3 && !["basket", "basketball", "club", "athens", "belgrade", "istanbul", "madrid", "barcelona", "milan", "munich", "kaunas", "paris", "monaco", "dubai", "berlin", "valencia", "vitoria", "gasteiz", "tel", "aviv", "piraeus"].includes(w));
-const sameTeam = (a: string, b: string) => { const x = tokens(a), y = new Set(tokens(b)); return x.some((w) => y.has(w)) || normN(a) === normN(b); };
-function betanoEvent(events: BEvent[], home: string, away: string) {
-  return events.find((e) => (e.league === "el" || e.league === "ec") && sameTeam(e.home, home) && sameTeam(e.away, away));
+const tokens = (s: string) => normN(s).split(" ").filter((w) => w.length >= 3 && !["the", "bc", "kk", "bk"].includes(w) && !["basket", "basketball", "club", "athens", "belgrade", "istanbul", "madrid", "barcelona", "milan", "munich", "kaunas", "paris", "monaco", "dubai", "berlin", "valencia", "vitoria", "gasteiz", "tel", "aviv", "piraeus"].includes(w));
+const sameTeam = (a: string, b: string) => { const x = tokens(a), y = tokens(b); return normN(a) === normN(b) || x.some((w) => y.some((v) => v === w || (w.length >= 5 && v.length >= 5 && (v.startsWith(w.slice(0, 5)) || w.startsWith(v.slice(0, 5)))))); };
+/** Spiel finden: beide Teams passen – oder gleiche Anstoßzeit (±20 Min.) und ein Team passt (Namen wie „Skyliners“/„Frankfurt“ weichen ab) */
+export function betanoEvent(events: BEvent[], home: string, away: string, date?: string) {
+  const eu = events.filter((e) => e.league === "el" || e.league === "ec");
+  const sameTime = (e: BEvent) => !!date && Math.abs(Date.parse(e.start) - Date.parse(date)) < 20 * 60e3;
+  return eu.find((e) => sameTeam(e.home, home) && sameTeam(e.away, away)) ?? eu.find((e) => sameTime(e) && (sameTeam(e.home, home) || sameTeam(e.away, away)));
 }
-function betanoPlayer(ev: BEvent | undefined, name: string) {
+const cleanN = (s: string) => normN(s).replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
+export function samePlayer(a: string, b: string) {
+  const x = cleanN(a), y = cleanN(b);
+  if (x === y) return true;
+  const xa = x.split(" "), ya = y.split(" ");
+  return xa[xa.length - 1] === ya[ya.length - 1] && xa[0]?.[0] === ya[0]?.[0];
+}
+export function betanoPlayer(ev: BEvent | undefined, name: string) {
   if (!ev) return [];
-  const n = normN(name), last = n.split(" ").pop();
-  return ev.props.filter((p) => p.type !== "game" && p.market === "points" && p.player && (normN(p.player) === n || (normN(p.player).split(" ").pop() === last && normN(p.player)[0] === n[0])));
+  return ev.props.filter((p) => p.type !== "game" && p.market === "points" && p.player && samePlayer(p.player, name));
 }
-function mainOU(props: BProp[]) {
+export function mainOU(props: BProp[]) {
   const by = new Map<number, { over?: number; under?: number }>();
   for (const p of props) { if (p.kind !== "over" && p.kind !== "under") continue; const x = by.get(p.value) ?? {}; x[p.kind] = p.odds; by.set(p.value, x); }
   let best: { line: number; over: number; under: number } | undefined;
@@ -228,7 +237,7 @@ function BbEu() {
           )}
 
           {comp && game && (() => {
-            const bev = betanoEvent(betano, comp.teams[game.home]?.name ?? game.home, comp.teams[game.away]?.name ?? game.away);
+            const bev = betanoEvent(betano, comp.teams[game.home]?.name ?? game.home, comp.teams[game.away]?.name ?? game.away, game.date);
             const tips = bestTips(comp, game).map((t) => {
               if (t.m !== "pts" || !bev) return { ...t, odds: undefined as number | undefined };
               // Betano-Leiter: höchste angebotene Stufe mit guter Chance

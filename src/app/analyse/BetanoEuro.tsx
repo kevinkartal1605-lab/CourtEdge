@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Check } from "lucide-react";
+import type { SlipLeg } from "@/components/sport/useSportSlip";
+import { atLeast, over, under } from "@/lib/sport/settle";
+import { normalCdf } from "@/lib/nba/picks";
+import { rate, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
+
+/**
+ * Euroleague/Eurocup-Linien von Betano in der Analyse. Bewertet mit den kostenlosen BB-EU-Daten:
+ * Spieler-Punkte (Chance = halb Trefferquote letzte 15, halb Prognose), Spiel-Märkte aus der Punkte-Prognose.
+ */
+
+const C = { border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a" };
+const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
+const de = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
+
+type Row = { key: string; ev: BEvent; label: string; sub: string; odds: number; chance: number; market: string; player?: string; leg?: SlipLeg };
+
+const MARKETS = [
+  { id: "points", label: "Punkte" },
+  { id: "winner", label: "Sieg" },
+  { id: "handicap", label: "Handicap" },
+  { id: "total", label: "Gesamtpunkte" },
+  { id: "team_total", label: "Teampunkte" },
+];
+
+export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [market, setMarket] = useState("points");
+  const [best, setBest] = useState(true);
+  const [league, setLeague] = useState("alle");
+  const [game, setGame] = useState("alle");
+  useEffect(() => {
+    if (!events.length) return;
+    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => d?.comps && setData(d)).catch(() => {});
+  }, [events.length]);
+
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    if (!data) return out;
+    for (const [cid, comp] of Object.entries(data.comps) as [string, Comp][]) {
+      const lg = cid === "E" ? "el" : "ec";
+      for (const g of comp.upcoming as Game[]) {
+        const name = (c: string) => comp.teams[c]?.name ?? c;
+        const ev = betanoEvent(events.filter((e) => e.league === lg), name(g.home), name(g.away), g.date);
+        if (!ev) continue;
+        const match = `${name(g.away)} @ ${name(g.home)}`;
+        const base = { sport: "BB EU" as const, eventId: g.id, date: g.date, matchLabel: match };
+        // Spieler-Punkte (Leiter „X+“ und Über/Unter)
+        for (const p of ev.props) {
+          if (p.market !== "points" || !p.player) continue;
+          const pid = [...g.players.home, ...g.players.away].find((id) => comp.players[id] && samePlayer(p.player!, comp.players[id].n));
+          if (!pid) continue;
+          const pl = comp.players[pid];
+          if (pl.proj.games < 3) continue;
+          const dir = p.kind === "under" ? "UNDER" : "OVER";
+          const r = rate(pl, "pts", p.value, dir);
+          const pick = p.kind === "plus" ? `${p.value}+` : `${dir === "OVER" ? "Über" : "Unter"} ${de(p.value)}`;
+          const key = `bbeu:${g.id}:${pid}:pts:${dir}:${p.value}`;
+          const num = pid.replace(/^P/i, "");
+          out.push({
+            key, ev, label: `${pl.n} ${pick} Punkte`, sub: `${r.hits}/${r.games} zuletzt · Prognose ${de(r.mean)} · ~${Math.round(pl.proj.min)} Min.`,
+            odds: p.odds, chance: r.chance, market: "points", player: pid,
+            leg: { ...base, id: key, label: `${pl.n} ${pick} Punkte`, rate: Math.round(r.chance * 100), values: r.hist, line: p.value, dir, market: "Punkte", pick, playerId: pid, projection: r.mean, odds: p.odds,
+              spec: dir === "OVER" ? atLeast(`P:${num}:pts`, p.kind === "plus" ? p.value : Math.ceil(p.value)) : { all: [{ e: `P:${num}:pts`, op: "<=", v: p.value }] } },
+          });
+        }
+        // Spiel-Märkte aus der Punkte-Prognose
+        const diff = g.projHome - g.projAway, tot = g.projHome + g.projAway;
+        const isHome = (t: string) => t && (t === ev.home || name(g.home).toLowerCase().includes(t.toLowerCase().split(" ")[0]));
+        for (const p of ev.props) {
+          if (p.type !== "game") continue;
+          const h = p.team === ev.home || (p.team !== ev.away && isHome(p.team));
+          let chance: number | undefined, label = "", spec;
+          if (p.market === "winner") {
+            const ph = 1 - normalCdf(-diff / 11);
+            chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0);
+          } else if (p.market === "handicap") {
+            // Team mit Handicap v deckt, wenn (eigene − gegnerische Punkte) + v > 0
+            const mu = h ? diff : -diff;
+            chance = 1 - normalCdf((-p.value - mu) / 12.5); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value);
+          } else if (p.market === "total" || p.market === "team_total") {
+            const mu = p.market === "total" ? tot : h ? g.projHome : g.projAway;
+            const sd = p.market === "total" ? 15 : 10;
+            const po = 1 - normalCdf((p.value - mu) / sd);
+            chance = p.kind === "over" ? po : 1 - po;
+            const e = p.market === "total" ? "T" : h ? "H" : "A";
+            label = `${p.market === "total" ? "Gesamt" : p.team} ${p.kind === "over" ? "Über" : "Unter"} ${de(p.value)}`;
+            spec = p.kind === "over" ? over(e, p.value) : under(e, p.value);
+          }
+          if (chance === undefined) continue;
+          const key = `bbeu:${g.id}:${p.market}:${p.team}:${p.kind}:${p.value}`;
+          out.push({ key, ev, label, sub: `Prognose ${de(g.projAway)} : ${de(g.projHome)}`, odds: p.odds, chance, market: p.market,
+            leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: MARKETS.find((m) => m.id === p.market)?.label, pick: label, odds: p.odds, spec } });
+        }
+      }
+    }
+    return out;
+  }, [data, events]);
+
+  if (!events.length) return null;
+  const filt = (r: Row) => (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
+  let shown = rows.filter((r) => r.market === market && filt(r));
+  if (best && market === "points") {
+    // je Spieler die höchste Stufe mit mind. 75 % – sonst die sicherste
+    const by = new Map<string, Row[]>();
+    for (const r of shown) by.set(r.player!, [...(by.get(r.player!) ?? []), r]);
+    shown = [...by.values()].map((rs) => rs.filter((r) => r.chance >= 0.75).sort((a, b) => b.odds - a.odds)[0] ?? rs.sort((a, b) => b.chance - a.chance)[0]);
+  } else if (best) {
+    shown = shown.filter((r) => r.chance * r.odds >= 1 || r.chance >= 0.6);
+  }
+  shown.sort((a, b) => b.chance - a.chance);
+  const evs = events.filter((e) => league === "alle" || e.league === league).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const chip = (on: boolean, gold = false) => ({
+    flex: "0 0 auto", whiteSpace: "nowrap" as const, minHeight: 36, padding: "0 13px", borderRadius: 999, cursor: "pointer", fontWeight: 700,
+    border: `1px solid ${on ? (gold ? C.gold : "#ff5a00") : C.border}`, background: on ? (gold ? "rgba(232,179,57,.15)" : "#ff5a00") : "transparent", color: on ? (gold ? C.gold : "#fff") : C.text,
+  });
+  const when = (s: string) => new Date(s).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+      <div style={{ fontWeight: 800, fontSize: 20 }}>🏀 Euroleague / Eurocup · {events.length} Spiele</div>
+      {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
+      <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+        {[["alle", "Beide"], ["el", "Euroleague"], ["ec", "Eurocup"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
+          <button key={id} type="button" style={chip(league === id, true)} onClick={() => { setLeague(id); setGame("alle"); }}>{l}</button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+        {MARKETS.map((m) => {
+          const n = rows.filter((r) => r.market === m.id && filt(r)).length;
+          return n ? <button key={m.id} type="button" style={chip(market === m.id)} onClick={() => setMarket(m.id)}>{m.label} ({n})</button> : null;
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" style={chip(best, true)} onClick={() => setBest(true)}>{market === "points" ? "Beste je Spieler" : "Nur gute"}</button>
+        <button type="button" style={chip(!best, true)} onClick={() => setBest(false)}>Alle Linien</button>
+      </div>
+      {evs.length > 1 && (
+        <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+          <button type="button" style={chip(game === "alle", true)} onClick={() => setGame("alle")}>Alle Spiele</button>
+          {evs.map((e) => <button key={e.id} type="button" style={chip(game === e.id, true)} onClick={() => setGame(e.id)}>{e.home} - {e.away}</button>)}
+        </div>
+      )}
+      {shown.slice(0, 80).map((r, i) => {
+        const on = has(r.key);
+        const value = r.chance * r.odds - 1;
+        return (
+          <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
+            <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+              <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.home} - {r.ev.away} · {when(r.ev.start)}</div>
+              <div style={{ color: C.muted, fontSize: 13 }}>
+                Betano {r.odds.toFixed(2).replace(".", ",")} · {r.sub} · <span style={{ color: value >= 0 ? C.green : C.red }}>{value >= 0 ? `Wert +${Math.round(value * 100)} %` : "Quote zu niedrig"}</span>
+              </div>
+            </div>
+            <button type="button" onClick={() => r.leg && !on && add(r.leg)} aria-label={on ? "Im Schein" : "Zur Kombi hinzufügen"}
+              style={{ width: 40, height: 40, flex: "0 0 auto", borderRadius: 999, border: `1px solid ${on ? C.green : C.border}`, background: on ? "rgba(79,202,131,.12)" : "transparent", color: on ? C.green : C.text, display: "grid", placeItems: "center", cursor: on ? "default" : "pointer" }}>
+              {on ? <Check size={18} /> : <Plus size={18} />}
+            </button>
+          </div>
+        );
+      })}
+      {data && !shown.length && <div style={{ color: C.muted }}>Für diese Auswahl keine Linien.</div>}
+    </div>
+  );
+}
