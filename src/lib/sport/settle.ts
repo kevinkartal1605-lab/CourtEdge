@@ -72,6 +72,7 @@ export function teamLineSpec(key: string, isHome: boolean, dir: "OVER" | "UNDER"
 }
 
 const PLAYER_KEYS: Record<SettleSport, Record<string, string[]>> = {
+  bbeu: { pts: ["pts"], reb: ["reb"], ast: ["ast"], tpm: ["tpm"] },
   nhl: { goals: ["goals"], assists: ["assists"], points: ["goals", "assists"] },
   soccer: { goals: ["totalGoals"], assists: ["goalAssists"], shots: ["totalShots"], sot: ["shotsOnTarget"], yellow: ["yellowCards"] },
   nfl: {
