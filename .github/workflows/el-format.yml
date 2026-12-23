@@ -1,0 +1,27 @@
+name: Euroleague-Format (kostenlos)
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          def get(u):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read())
+          g = get("https://api-live.euroleague.net/v2/competitions/E/seasons/E2026/games")
+          d = g["data"]; print("Spiele:", len(d), "total", g.get("total"))
+          x = d[0]
+          def shape(o, depth=0):
+              if isinstance(o, dict): return {k: shape(v, depth+1) if depth < 2 else type(v).__name__ for k, v in o.items()}
+              if isinstance(o, list): return [shape(o[0], depth+1)] if o else []
+              return o
+          print(json.dumps(shape(x), ensure_ascii=False)[:2500])
+          played = [y for y in d if y.get("played")]; up = [y for y in d if not y.get("played")]
+          print("gespielt", len(played), "offen", len(up))
+          print("nächste:", [(y.get("gameCode"), y.get("date") or y.get("utcDate"), y["local"]["club"]["code"], y["road"]["club"]["code"]) for y in sorted(up, key=lambda y: y.get("utcDate") or y.get("date"))[:5]])
+          b = get(f"https://live.euroleague.net/api/Boxscore?gamecode={played[-1]['gameCode']}&seasoncode=E2026")
+          print("Boxscore-Felder:", list(b.keys()))
+          st = b["Stats"][0]; print("Team-Felder:", list(st.keys())); print("Spieler:", json.dumps(st["PlayersStats"][0])[:800])
+          PY
