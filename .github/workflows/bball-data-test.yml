@@ -1,0 +1,24 @@
+name: Basketball-Datenquellen prüfen (kostenlos)
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          probe() { echo "=== $1"; curl -sS -L -m 25 -A "Mozilla/5.0" -o /tmp/o -w "HTTP %{http_code} %{size_download}B %{content_type}\n" "$1"; head -c 400 /tmp/o | tr '\n' ' '; echo; echo "--- json/next-data:"; grep -o '__NEXT_DATA__\|application/json\|"boxscore"\|api\.[a-z.-]*\.de[a-z/._-]*\|https://[a-z0-9.-]*api[a-z0-9.-]*/[a-zA-Z0-9/._-]*' /tmp/o | sort | uniq -c | sort -rn | head -8; }
+          # Eurocup = Euroleague-API, Wettbewerb U, Saison 2026-27
+          probe "https://api-live.euroleague.net/v2/competitions/U/seasons/U2026/games?teamCode=BAS"
+          probe "https://api-live.euroleague.net/v2/competitions/E/seasons/E2026/games?teamCode=PAN"
+          probe "https://live.euroleague.net/api/Boxscore?gamecode=10&seasoncode=E2026"
+          # BBL
+          probe "https://www.easycredit-bbl.de/spielplan"
+          probe "https://www.easycredit-bbl.de/"
+          # ACB
+          probe "https://www.acb.com/calendario"
+          probe "https://jv.acb.com/es/resultados"
+          # Lega Basket Serie A / LNB / Griechenland
+          probe "https://www.legabasket.it/lba/calendario"
+          probe "https://www.lnb.fr/elite/calendrier/"
+          # FIBA LiveStats (BCL u. a.)
+          probe "https://fibalivestats.dcd.shared.geniussports.com/data/2500000/data.json"
