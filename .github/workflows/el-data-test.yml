@@ -1,0 +1,18 @@
+name: Euroleague-Daten prüfen (kostenlos)
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for U in \
+            "https://api-live.euroleague.net/v2/competitions/E/seasons/E2025/games?teamCode=PAN" \
+            "https://api-live.euroleague.net/v3/competitions/E/seasons/E2025/games" \
+            "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/E2025/games" \
+            "https://api-live.euroleague.net/v1/results?seasonCode=E2025" \
+            "https://live.euroleague.net/api/Boxscore?gamecode=1&seasoncode=E2025" \
+            "https://api-live.euroleague.net/v2/competitions/E/seasons/E2025/people/stats/players?seasonMode=Single&limit=5" \
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/euroleague/scoreboard" ; do
+            echo "=== $U"; curl -sS -m 25 -A "Mozilla/5.0" -w "\nHTTP %{http_code} %{size_download}B\n" "$U" | head -c 700; echo
+          done
