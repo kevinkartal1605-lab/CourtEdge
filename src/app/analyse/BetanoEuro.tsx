@@ -45,7 +45,8 @@ export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has
       for (const g of comp.upcoming as Game[]) {
         const name = (c: string) => comp.teams[c]?.name ?? c;
         const ev = betanoEvent(events.filter((e) => e.league === lg), name(g.home), name(g.away), g.date);
-        if (!ev) continue;
+        // nur das Spiel am selben Tag (sonst landet z. B. das Rückspiel in einer Woche hier)
+        if (!ev || Math.abs(Date.parse(ev.start) - Date.parse(g.date)) > 6 * 3600e3) continue;
         const match = `${name(g.away)} @ ${name(g.home)}`;
         const base = { sport: "BB EU" as const, eventId: g.id, date: g.date, matchLabel: match };
         // Spieler-Punkte (Leiter „X+“ und Über/Unter)
@@ -97,7 +98,8 @@ export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has
         }
       }
     }
-    return out;
+    const seen = new Set<string>();
+    return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
   }, [data, events]);
 
   if (!events.length) return null;
