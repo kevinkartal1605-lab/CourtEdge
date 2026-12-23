@@ -1,0 +1,27 @@
+name: Betano-Verbrauch einlesen (kostenlos)
+on:
+  workflow_dispatch:
+jobs:
+  u:
+    runs-on: ubuntu-latest
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -sS -H "Authorization: Bearer ${APIFY_TOKEN}" "https://api.apify.com/v2/users/me/limits" -o limits.json
+          curl -sS -H "Authorization: Bearer ${APIFY_TOKEN}" "https://api.apify.com/v2/actor-runs?limit=200&desc=1" -o runs.json || true
+          python3 - <<'PY'
+          import json, time
+          d = json.load(open("limits.json")).get("data") or {}
+          usd = float((d.get("current") or {}).get("monthlyUsageUsd") or 0)
+          lim = float((d.get("limits") or {}).get("maxMonthlyUsageUsd") or 5)
+          u = {"month": time.strftime("%Y-%m"), "loads": 0, "lookups": round(usd / 0.004), "apifyUsd": round(usd, 4), "apifyLimitUsd": lim, "at": int(time.time() * 1000), "estimated": True}
+          print("Apify diesen Monat:", usd, "von", lim, "| Lookups geschätzt:", u["lookups"])
+          json.dump(u, open("usage.json", "w"))
+          PY
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @usage.json "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-usage" | jq -e '.success'
