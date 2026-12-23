@@ -24,22 +24,22 @@ jobs:
                   print("HTTP", e.code, path, q, e.read().decode()[:300]); return None
           sports = get("/sports")
           print("Sportarten:", json.dumps(sports)[:1200])
-          wanted = {"football": ["bundesliga", "premier league", "champions league", "2. bundesliga"], "ice_hockey": ["nhl"], "american_football": ["nfl"]}
+          wanted = {"basketball": ["euroleague", "eurocup", "bbl", "basketball bundesliga"]}
           keys = {}
           s = json.dumps(sports).lower()
-          for k, cands in {"football": ["football", "soccer"], "ice_hockey": ["ice_hockey", "icehockey", "ice-hockey", "hockey"], "american_football": ["american_football", "americanfootball", "american-football"]}.items():
+          for k, cands in {"basketball": ["basketball"]}.items():
               keys[k] = next((c for c in cands if f'"{c}"' in s), cands[0])
           print("Schlüssel:", keys)
           for sport, names in wanted.items():
               lg = get("/leagues", country="DE", sport=keys[sport])
               items = lg.get("leagues", lg if isinstance(lg, list) else []) if isinstance(lg, dict) else (lg or [])
-              print(f"\n=== {sport}: {len(items)} Ligen")
+              print(f"\n=== {sport}: {len(items)} Ligen:", [(l.get("name"), l.get("id"), l.get("region")) for l in items][:60])
               picks = []
               for n in names:
                   hit = [l for l in items if n == str(l.get("name", "")).lower().strip() or (n in str(l.get("name", "")).lower() and len(str(l.get("name"))) < len(n) + 12)]
                   if hit: picks.append(hit[0])
               print("Gefunden:", [(l.get("name"), l.get("id"), l.get("region") or l.get("country")) for l in picks])
-              for l in picks[:2]:
+              for l in picks[:1]:
                   ev = get(f"/league/{l.get('id')}", country="DE", sport=keys[sport], daysAhead=4)
                   evs = (ev or {}).get("events", [])
                   print(f"-- {l.get('name')}: {len(evs)} Spiele in 4 Tagen")
@@ -55,6 +55,9 @@ jobs:
                           pl.setdefault((m.get("type"), m.get("name")), 0)
                           pl[(m.get("type"), m.get("name"))] += len(m.get("selections", []))
                   print("   Spieler-Märkte:", [(t, n, c) for (t, n), c in pl.items()][:30])
+                  for m in mk:
+                      sl = [x for x in m.get("selections", []) if x.get("player")]
+                      if sl: print("     Beispiel", m.get("type"), [(x.get("player"), x.get("name"), x.get("line"), x.get("price")) for x in sl[:4]])
                   other = collections.Counter(m.get("name") for m in mk if not any(x.get("player") for x in m.get("selections", [])))
                   print("   Andere Märkte (Auswahl):", list(other)[:30])
           print("\nVerbrauchte Abfragen:", used)
