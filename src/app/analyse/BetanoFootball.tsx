@@ -23,9 +23,9 @@ export type Fixtures = {
 /** Liga-Kürzel der App → ESPN-Liga (für Auswertung und Kostenschätzung) */
 export const FOOT_LEAGUES = [
   { id: "bl1", label: "Bundesliga", espn: "ger.1" },
-  { id: "bl2", label: "2. Bundesliga", espn: "ger.2" },
-  { id: "epl", label: "Premier League", espn: "eng.1" },
-  { id: "ch", label: "Championship", espn: "eng.2" },
+  { id: "bl2", label: "2. Liga", espn: "ger.2" },
+  { id: "epl", label: "Premier L.", espn: "eng.1" },
+  { id: "ch", label: "England 2", espn: "eng.2" },
   { id: "liga", label: "LaLiga", espn: "esp.1" },
   { id: "sa", label: "Serie A", espn: "ita.1" },
   { id: "l1", label: "Ligue 1", espn: "fra.1" },
@@ -33,7 +33,7 @@ export const FOOT_LEAGUES = [
   { id: "por", label: "Portugal", espn: "por.1" },
   { id: "cl", label: "Champions L.", espn: "uefa.champions" },
   { id: "uel", label: "Europa L.", espn: "uefa.europa" },
-  { id: "uecl", label: "Conference L.", espn: "uefa.europa.conf" },
+  { id: "uecl", label: "Conference", espn: "uefa.europa.conf" },
 ] as const;
 
 const MARKETS: { id: string; label: string }[] = [

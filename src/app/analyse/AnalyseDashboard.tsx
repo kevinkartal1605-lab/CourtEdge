@@ -422,11 +422,11 @@ function Analyse() {
               const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length : undefined;
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
-              if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 72 * 3600e3; }).length;
+              if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 120 * 3600e3; }).length;
               const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
               const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? 0.4 : cost(id) ?? 4), 0);
               return <>
-                {[{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "⚽ Fußball · nächste 3 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
+                {[{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "⚽ Fußball · nächste 5 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
                   <div key={grp.title} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ color: C.muted, fontSize: 12, fontWeight: 700 }}>{grp.title}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
@@ -440,7 +440,7 @@ function Analyse() {
                             style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, padding: "7px 8px", minHeight: 58, borderRadius: 10, border: `1.5px solid ${on ? "#ff5a00" : C.border}`, background: on ? "rgba(255,90,0,.14)" : "transparent", color: C.text, cursor: "pointer", textAlign: "left", opacity: n === 0 && !on ? 0.5 : 1 }}>
                             <span style={{ display: "flex", alignItems: "center", gap: 5, width: "100%" }}>
                               <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.5px solid ${on ? "#ff5a00" : C.muted}`, background: on ? "#ff5a00" : "transparent", display: "grid", placeItems: "center", color: "#fff", flex: "0 0 auto" }}>{on ? <Check size={12} /> : null}</span>
-                              <span style={{ fontWeight: 800, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.label}</span>
+                              <span style={{ fontWeight: 800, fontSize: 13, lineHeight: 1.1 }}>{l.label}</span>
                             </span>
                             <span style={{ color: C.muted, fontSize: 11 }}>{n !== undefined ? (n ? `${n} Sp. · ${(c as number).toFixed(1).replace(".", ",")} ct` : "keine Spiele") : "–"}</span>
                             {at ? <span style={{ color: C.green, fontSize: 10 }}>✓ {new Date(at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}

@@ -91,8 +91,8 @@ jobs:
           try:
             for lg in wanted:
               foot = lg not in BASKET
-              # Fußball: Spiele der nächsten 3 Tage (Spieltage liegen weiter auseinander)
-              q = urllib.parse.urlencode({"country": "DE", "sport": "football" if foot else "basketball", "daysAhead": 3 if foot else 1, "markets": "all"})
+              # Fußball: Spiele der nächsten 5 Tage (Spieltage liegen weiter auseinander)
+              q = urllib.parse.urlencode({"country": "DE", "sport": "football" if foot else "basketball", "daysAhead": 5 if foot else 1, "markets": "all"})
               req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/{LEAGUE_IDS[lg]}?{q}",
                   headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
               data = json.loads(urllib.request.urlopen(req, timeout=120).read())
