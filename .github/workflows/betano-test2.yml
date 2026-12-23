@@ -18,17 +18,10 @@ jobs:
               d = json.loads(urllib.request.urlopen(req, timeout=120).read())
               used += int((d.get("meta") or {}).get("lookups") or 0)
               return d
-          for sport, lid in [("ice-hockey", "10118"), ("american-football", "1611")]:
-              ev = get(f"/league/{lid}", country="DE", sport=sport, daysAhead=5)
-              evs = [e for e in ev.get("events", []) if not e.get("isLive")]
-              print("==", sport, "Spiele:", len(evs), "Lookups bisher:", used)
-              if not evs: continue
-              full = get(f"/event/{evs[0]['eventId']}", country="DE", sport=sport, markets="all")
-              e = (full.get("events") or [full])[0]
-              print(e.get("homeTeam"), "-", e.get("awayTeam"), len(e.get("markets", [])), "Märkte")
-              for m in e.get("markets", []):
-                  sel = m.get("selections", [])
-                  ex = [(s.get("player"), s.get("name"), s.get("line"), s.get("handicap"), s.get("column"), s.get("price")) for s in sel[:3]]
-                  print(f"  {m.get('type')} | {m.get('name')} | {len(sel)} | {ex}")
+          lg = get("/leagues", country="DE", sport="ice-hockey")
+          for l in lg.get("leagues", []):
+              if any(k in (str(l.get("name"))+str(l.get("region"))).lower() for k in ("nhl","usa","north","del","germany")): print("LIGA", l)
+          ev = get("/league/10118", country="DE", sport="ice-hockey", daysAhead=2)
+          print("RAW", json.dumps(ev)[:600])
           print("Abfragen:", used)
           PY
