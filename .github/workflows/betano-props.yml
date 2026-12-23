@@ -1,8 +1,9 @@
 name: Betano-Spielerwetten laden
 
-# Läuft NUR, wenn in der App auf „Betano-Spielerwetten laden“ gedrückt wird (oder hier von Hand).
-# Eine einzige Apify-Abfrage für alle NBA-Spiele der nächsten 24 h: 1 + 1 pro Spiel Lookups
-# (8 Spiele ≈ 9 Lookups ≈ 3–4 Cent). Gespeichert wird nur das Nötige im KV-Schlüssel „betano-props“:
+# Läuft NUR, wenn in der App auf „Laden“ gedrückt wird (oder hier von Hand).
+# Geladen werden NUR die angekreuzten Ligen (nba, el = Euroleague, ec = Eurocup).
+# Je Liga eine Apify-Abfrage für alle Spiele der nächsten 24 h: 1 + 1 pro Spiel Lookups
+# (8 Spiele ≈ 9 Lookups ≈ 3–4 Cent). Nicht geladene Ligen behalten ihren letzten Stand. Gespeichert wird nur das Nötige im KV-Schlüssel „betano-props“:
 #   Spieler: Punkte-Leiter (19+ …), Punkte Über/Unter, Double-/Triple-Double
 #   Spiel:   Sieger, Handicap, Gesamtpunkte, Teampunkte (jeweils alle Linien)
 
@@ -13,6 +14,10 @@ on:
         description: "Auftrags-Nummer aus der App"
         required: false
         default: ""
+      leagues:
+        description: "Ligen, kommagetrennt: nba, el, ec"
+        required: false
+        default: "nba"
 
 concurrency:
   group: betano-props
@@ -27,19 +32,35 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       JOB: ${{ inputs.job }}
+      LEAGUES: ${{ inputs.leagues }}
     steps:
       - uses: actions/checkout@v4
       - name: Betano abfragen
         run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-props" -o old.json || echo '{}' > old.json
           python3 - <<'PY'
           import json, os, time, urllib.request, urllib.parse
-          out = {"at": int(time.time() * 1000), "job": os.environ.get("JOB", ""), "events": []}
+          LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g"}
+          wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
+          now = int(time.time() * 1000)
+          try: old = json.load(open("old.json"))
+          except Exception: old = {}
+          if not isinstance(old, dict): old = {}
+          # Ligen, die diesmal NICHT geladen werden, behalten ihren letzten Stand (höchstens 30 h alt)
+          prev_at = old.get("leagueAt") or {}
+          keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
+          out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
+                 "leagueAt": {k: v for k, v in prev_at.items() if k not in wanted}}
           try:
+            for lg in wanted:
               q = urllib.parse.urlencode({"country": "DE", "sport": "basketball", "daysAhead": 1, "markets": "all"})
-              req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/441g?{q}",
+              req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/{LEAGUE_IDS[lg]}?{q}",
                   headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
               data = json.loads(urllib.request.urlopen(req, timeout=120).read())
-              out["lookups"] = (data.get("meta") or {}).get("lookups")
+              out["lookups"] += int((data.get("meta") or {}).get("lookups") or 0)
+              out["leagueAt"][lg] = now
               for e in data.get("events", []):
                   if e.get("isLive"): continue
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
@@ -76,7 +97,7 @@ jobs:
                               if not s.get("price") or line is None: continue
                               props.append({"type": "game", "market": "total" if t == "FTPO" else "team_total", "team": team,
                                             "kind": "over" if col.startswith("over") else "under", "value": float(line), "odds": float(s["price"])})
-                  out["events"].append({"id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
+                  out["events"].append({"league": lg, "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
                                         "start": e.get("startTime"), "props": props})
               print("Spiele:", len(out["events"]), "Linien:", sum(len(e["props"]) for e in out["events"]), "Lookups:", out.get("lookups"))
           except Exception as err:

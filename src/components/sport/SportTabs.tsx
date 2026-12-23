@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { pushToken, syncFavorites } from "./useFavorites";
 import styles from "../courtvision/CourtVisionDashboard.module.css";
 
-export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten" | "toptipps" | "analyse";
+export type SportKey = "nba" | "fussball" | "eishockey" | "nfl" | "favoriten" | "toptipps" | "analyse" | "bbeu";
 
 const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] = [
   {
@@ -14,6 +14,10 @@ const SPORTS: { key: SportKey; href: string; label: string; icon: ReactNode }[] 
   {
     key: "fussball", href: "/fussball", label: "Fußball",
     icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 7l4 3-1.5 4.5h-5L8 10z" /><path d="M12 2v5M16 10l5-1.5M14.5 14.5l3 4.5M9.5 14.5l-3 4.5M8 10L3 8.5" /></svg>,
+  },
+  {
+    key: "bbeu", href: "/bb-eu", label: "BB EU",
+    icon: <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M2 12h20M12 2v20M5 5c3 3 3 11 0 14M19 5c-3 3-3 11 0 14" /><circle cx="19" cy="5" r="3.2" fill="currentColor" stroke="none" /></svg>,
   },
   {
     key: "eishockey", href: "/eishockey", label: "Eishockey",
@@ -47,13 +51,13 @@ export default function SportTabs({ active }: { active: SportKey }) {
     return () => window.removeEventListener("courtedge-push-token", sync);
   }, []);
   return (
-    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4, width: "100%", marginBottom: 10 }}>
+    <nav aria-label="Sportart" style={{ display: "grid", gridTemplateColumns: "repeat(8, minmax(0, 1fr))", gap: 3, width: "100%", marginBottom: 10 }}>
       {SPORTS.map((s) => (
         <a key={s.key} href={s.href} aria-current={s.key === active ? "page" : undefined}
           className={`${styles.navButton} ${s.key === active ? styles.navButtonActive : ""}`}
           style={{ textDecoration: "none", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 3, padding: "8px 2px", textAlign: "center", width: "auto", minHeight: 52 }}>
           {s.icon}
-          <span style={{ fontSize: 9, letterSpacing: 0.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
+          <span style={{ fontSize: 8.5, letterSpacing: 0.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
         </a>
       ))}
     </nav>

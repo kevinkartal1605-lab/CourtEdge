@@ -124,12 +124,20 @@ const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eish
 
 /* ---------- Betano-Spielerwetten (Knopf → GitHub-Job → Apify → KV) ---------- */
 type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
-type BetanoData = { at: number; lookups?: number; error?: string; events: { id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
+type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; events: { league?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
+
+/** Ligen fürs Betano-Laden – nur angekreuzte werden abgefragt (je Liga 1 + 1 pro Spiel Abfragen) */
+const LEAGUES = [
+  { id: "nba", label: "NBA" },
+  { id: "el", label: "Euroleague" },
+  { id: "ec", label: "Eurocup" },
+] as const;
+const LOOKUP_CENT = 0.4;
 
 function betanoItems(d: BetanoData | null): Item[] {
   if (!d?.events) return [];
   const map = new Map<string, Item>();
-  for (const e of d.events) for (const p of e.props) {
+  for (const e of d.events.filter((x) => (x.league ?? "nba") === "nba")) for (const p of e.props) {
     const game = p.type === "game";
     // Gesamtpunkte haben kein Team – Spiel als Name, damit jedes Spiel eine eigene Gruppe bekommt
     const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
@@ -158,6 +166,24 @@ function Analyse() {
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [betano, setBetano] = useState<BetanoData | null>(null);
   const [betanoBusy, setBetanoBusy] = useState(false);
+  const [leagueSel, setLeagueSel] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem("courtedge-betano-leagues") ?? "null"); if (Array.isArray(v) && v.length) return v; } catch { /* egal */ }
+    return ["nba"];
+  });
+  const toggleLeague = (id: string) => setLeagueSel((cur) => {
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    try { localStorage.setItem("courtedge-betano-leagues", JSON.stringify(next)); } catch { /* egal */ }
+    return next;
+  });
+  const [euroCounts, setEuroCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    // Spiele der nächsten 24 h in Euroleague/Eurocup (kostenlos) – nur für die Kostenschätzung
+    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d?.comps) return;
+      const soon = (list: { date: string }[] = []) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length;
+      setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming) });
+    }).catch(() => {});
+  }, []);
   const [betanoMsg, setBetanoMsg] = useState("");
   const [betanoAll, setBetanoAll] = useState(false);
   const [betanoMarket, setBetanoMarket] = useState<string>("points");
@@ -194,7 +220,8 @@ function Analyse() {
     if (betanoBusy) return;
     setBetanoMsg("");
     try {
-      const res = await fetch("/api/betano-props", { method: "POST" });
+      if (!leagueSel.length) { setBetanoMsg("Bitte mindestens eine Liga ankreuzen."); return; }
+      const res = await fetch("/api/betano-props", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leagues: leagueSel }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) { setBetanoMsg(r?.error ?? `Fehler ${res.status}`); return; }
       if (r.status === "fresh" && r.data) { setBetano(r.data); setBetanoMsg("Gerade erst geladen – das ist der aktuelle Stand."); return; }
@@ -369,7 +396,7 @@ function Analyse() {
 
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 8, borderColor: "#ff5a00" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-              <h2 style={{ margin: 0, fontSize: 24 }}>Betano-Spielerwetten</h2>
+              <h2 style={{ margin: 0, fontSize: 24 }}>Betano-Linien</h2>
               {usage ? (() => {
                 const limit = usage.apifyLimitUsd ?? 5;
                 const used = usage.apifyUsd;
@@ -383,13 +410,40 @@ function Analyse() {
                 );
               })() : <span style={{ color: C.muted, fontSize: 12 }}>NBA · Spieler & Spiel</span>}
             </div>
-            <button type="button" disabled={betanoBusy} onClick={loadBetano}
-              style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy ? "transparent" : "#ff5a00", color: betanoBusy ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
-              {betanoBusy ? "Lädt …" : "Alle Betano-Spielerwetten laden"}
-            </button>
+            {(() => {
+              // Spiele in den nächsten 24 h je Liga → geschätzte Abfragen
+              const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => g.status !== "completed" && Date.parse(g.date ?? "") < Date.now() + 24 * 3600e3).length : undefined;
+              const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
+              const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
+              const total = leagueSel.reduce((s, id) => s + (cost(id) ?? 4), 0);
+              return <>
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {LEAGUES.map((l) => {
+                    const on = leagueSel.includes(l.id);
+                    const c = cost(l.id);
+                    const at = betano?.leagueAt?.[l.id];
+                    return (
+                      <button key={l.id} type="button" onClick={() => toggleLeague(l.id)} aria-pressed={on}
+                        style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 2px", border: "none", borderTop: `1px solid ${C.border}`, background: "transparent", color: C.text, cursor: "pointer", textAlign: "left" }}>
+                        <span style={{ width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${on ? "#ff5a00" : C.muted}`, background: on ? "#ff5a00" : "transparent", display: "grid", placeItems: "center", color: "#fff", flex: "0 0 auto" }}>{on ? <Check size={15} /> : null}</span>
+                        <span style={{ fontWeight: 800, fontSize: 16 }}>{l.label}</span>
+                        <span style={{ marginLeft: "auto", color: C.muted, fontSize: 12, textAlign: "right" }}>
+                          {games[l.id] !== undefined ? `${games[l.id]} Spiele · ca. ${(c as number).toFixed(1).replace(".", ",")} ct` : "–"}
+                          {at ? <><br />geladen {new Date(at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button type="button" disabled={betanoBusy} onClick={loadBetano}
+                  style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy || !leagueSel.length ? "transparent" : "#ff5a00", color: betanoBusy || !leagueSel.length ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
+                  {betanoBusy ? "Lädt …" : !leagueSel.length ? "Liga ankreuzen" : `${leagueSel.length === 1 ? LEAGUES.find((l) => l.id === leagueSel[0])?.label : `${leagueSel.length} Ligen`} laden · ca. ${total.toFixed(1).replace(".", ",")} Cent`}
+                </button>
+              </>;
+            })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck · ca. 3–4 Cent pro Abruf
-              {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.length} Spiele` : ""}
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU
+              {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
             {betanoRows.best.length > 0 && <>

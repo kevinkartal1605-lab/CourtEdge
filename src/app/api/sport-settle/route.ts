@@ -75,6 +75,38 @@ async function loadGame(sport: SettleSport, league: string | undefined, id: stri
   return { state, vars, score };
 }
 
+/** BB EU (Euroleague/Eurocup): Spiel-ID „E2026_187“ → Endstand + Spielerwerte P:<id>:pts|reb|ast|tpm */
+async function loadEuro(id: string): Promise<GameVars> {
+  const m = /^([EU])(\d{4})_(\d{1,4})$/.exec(id);
+  if (!m) return { state: "unknown", vars: {} };
+  const [, comp, year, gc] = m;
+  const season = `${comp}${year}`;
+  const head = { headers: { "User-Agent": "Mozilla/5.0 (CourtEdge)" } };
+  const gRes = await fetch(`https://api-live.euroleague.net/v2/competitions/${comp}/seasons/${season}/games/${gc}`, head);
+  if (!gRes.ok) return { state: "unknown", vars: {} };
+  const g: any = await gRes.json();
+  const H = num(g?.local?.score), A = num(g?.road?.score);
+  const started = Date.parse(g?.utcDate ?? "") < Date.now();
+  const state: LegResult["state"] = g?.played ? "post" : started ? "in" : "pre";
+  const vars: Record<string, number> = {};
+  if (H !== undefined && A !== undefined && (g?.played || started)) { vars.H = H; vars.A = A; vars.T = H + A; vars.D = H - A; }
+  if (g?.played) {
+    const bRes = await fetch(`https://live.euroleague.net/api/Boxscore?gamecode=${gc}&seasoncode=${season}`, head);
+    if (bRes.ok) {
+      const b: any = await bRes.json();
+      for (const st of b?.Stats ?? []) for (const p of st?.PlayersStats ?? []) {
+        const pid = String(p?.Player_ID ?? "").trim().replace(/^P/i, "");
+        if (!/^\d+$/.test(pid)) continue;
+        vars[`P:${pid}:pts`] = Number(p?.Points ?? 0);
+        vars[`P:${pid}:reb`] = Number(p?.TotalRebounds ?? 0);
+        vars[`P:${pid}:ast`] = Number(p?.Assistances ?? 0);
+        vars[`P:${pid}:tpm`] = Number(p?.FieldGoalsMade3 ?? 0);
+      }
+    }
+  }
+  return { state, vars, score: H !== undefined && A !== undefined && state !== "pre" ? `${H}:${A}` : undefined };
+}
+
 /** Spieler, die im Spiel standen, aber den Wert nicht haben, zählen mit 0 */
 function fillZero(spec: Spec, vars: Record<string, number>) {
   const v = { ...vars };
@@ -93,11 +125,12 @@ export async function POST(request: Request) {
   const games = new Map<string, Promise<GameVars>>();
   const results: Record<string, LegResult> = {};
   for (const leg of legs) {
-    if (!leg?.eventId || !/^\d{1,14}$/.test(String(leg.eventId)) || !["soccer", "nhl", "nfl"].includes(leg.sport)) continue;
+    const euro = leg?.sport === "bbeu" && /^[EU]\d{4}_\d{1,4}$/.test(String(leg?.eventId));
+    if (!leg?.eventId || (!euro && (!/^\d{1,14}$/.test(String(leg.eventId)) || !["soccer", "nhl", "nfl"].includes(leg.sport)))) continue;
     const key = `${leg.sport}:${leg.eventId}`;
     if (!games.has(key)) {
       if (games.size >= 3) break; // Cloudflare-Rechenlimit: wenige Spiele pro Abfrage
-      games.set(key, loadGame(leg.sport, leg.league, String(leg.eventId)).catch(() => ({ state: "unknown" as const, vars: {} })));
+      games.set(key, (euro ? loadEuro(String(leg.eventId)) : loadGame(leg.sport, leg.league, String(leg.eventId))).catch(() => ({ state: "unknown" as const, vars: {} })));
     }
   }
   for (const leg of legs) {

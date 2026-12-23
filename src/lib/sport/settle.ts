@@ -15,13 +15,13 @@
  */
 export type Cond = { e: string; op: ">" | "<" | ">=" | "<=" | "=="; v: number };
 export type Spec = { all: Cond[]; not?: boolean };
-export type SettleSport = "soccer" | "nhl" | "nfl";
+export type SettleSport = "soccer" | "nhl" | "nfl" | "bbeu";
 
 export type SettleLeg = { id: string; sport: SettleSport; league?: string; eventId: string; spec?: Spec };
 export type LegResult = { state: "pre" | "in" | "post" | "unknown"; hit?: boolean; void?: boolean; text?: string; score?: string; reason?: string };
 
 export const sportKeyOf = (sport: string): SettleSport | undefined =>
-  sport === "Fußball" ? "soccer" : sport === "Eishockey" ? "nhl" : sport === "NFL" ? "nfl" : undefined;
+  sport === "Fußball" ? "soccer" : sport === "Eishockey" ? "nhl" : sport === "NFL" ? "nfl" : sport === "BB EU" ? "bbeu" : undefined;
 
 /** Ausdruck wie "H1T-S2T" oder "P:1:a+P:1:b" ausrechnen; undefined, wenn ein Wert fehlt */
 export function evalExpr(e: string, vars: Record<string, number>): number | undefined {

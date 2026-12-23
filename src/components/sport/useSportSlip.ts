@@ -6,7 +6,7 @@ import type { Spec } from "@/lib/sport/settle";
 /** Ein Tipp im Sport-Schein (Fußball, Eishockey, NFL – bei Top-Tipps auch NBA) */
 export type SlipLeg = {
   id: string;
-  sport: "Fußball" | "Eishockey" | "NFL" | "NBA";
+  sport: "Fußball" | "Eishockey" | "NFL" | "NBA" | "BB EU";
   eventId: string;
   date: string;
   matchLabel: string;
@@ -60,10 +60,10 @@ type State = { legs: SlipLeg[]; saved: SavedSportSlip[] };
  * Welcher Bereich gilt, setzt die Seite mit <SlipScopeProvider scope="…">.
  * Ohne Bereich („auto“, z. B. Favoriten) landet ein Tipp in der Kombi seiner Sportart.
  */
-export type SlipScope = "fussball" | "eishockey" | "nfl" | "alle";
-const SCOPES: SlipScope[] = ["fussball", "eishockey", "nfl", "alle"];
+export type SlipScope = "fussball" | "eishockey" | "nfl" | "bbeu" | "alle";
+const SCOPES: SlipScope[] = ["fussball", "eishockey", "nfl", "bbeu", "alle"];
 export const scopeOfSport = (sport: string): SlipScope =>
-  sport === "Fußball" ? "fussball" : sport === "Eishockey" ? "eishockey" : sport === "NFL" ? "nfl" : "alle";
+  sport === "Fußball" ? "fussball" : sport === "Eishockey" ? "eishockey" : sport === "NFL" ? "nfl" : sport === "BB EU" ? "bbeu" : "alle";
 
 export const SlipScopeContext = createContext<SlipScope | null>(null);
 export function SlipScopeProvider({ scope, children }: { scope: SlipScope; children: ReactNode }) {
@@ -73,7 +73,7 @@ export function SlipScopeProvider({ scope, children }: { scope: SlipScope; child
 // Lokal im Browser gespeichert, ein Eintrag pro Bereich
 const OLD_KEY = "courtedge-sport-slip-v1";
 const keyOf = (scope: SlipScope) => `courtedge-slip-v2-${scope}`;
-const states: Record<SlipScope, State> = { fussball: { legs: [], saved: [] }, eishockey: { legs: [], saved: [] }, nfl: { legs: [], saved: [] }, alle: { legs: [], saved: [] } };
+const states: Record<SlipScope, State> = { fussball: { legs: [], saved: [] }, eishockey: { legs: [], saved: [] }, nfl: { legs: [], saved: [] }, bbeu: { legs: [], saved: [] }, alle: { legs: [], saved: [] } };
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -90,7 +90,7 @@ function migrate() {
   if (SCOPES.some((s) => ls.getItem(keyOf(s)) !== null)) return;
   const old = parse(ls.getItem(OLD_KEY));
   if (!old) return;
-  const next: Record<SlipScope, State> = { fussball: { legs: [], saved: [] }, eishockey: { legs: [], saved: [] }, nfl: { legs: [], saved: [] }, alle: { legs: [], saved: [] } };
+  const next: Record<SlipScope, State> = { fussball: { legs: [], saved: [] }, eishockey: { legs: [], saved: [] }, nfl: { legs: [], saved: [] }, bbeu: { legs: [], saved: [] }, alle: { legs: [], saved: [] } };
   for (const l of old.legs) next[scopeOfSport(l.sport)].legs.push(l);
   for (const s of old.saved) {
     const sports = new Set(s.legs.map((l) => scopeOfSport(l.sport)));
