@@ -1,0 +1,26 @@
+name: KV ansehen (Test)
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          for k in betano-props bbeu-data; do curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/$k" > $k.json; done
+          python3 - <<'PY'
+          import json, collections
+          b = json.load(open("betano-props.json")); d = json.load(open("bbeu-data.json"))
+          for e in b["events"]:
+              if e.get("league") in ("el", "ec"):
+                  c = collections.Counter((p.get("market"), p.get("kind")) for p in e["props"])
+                  pl = sorted({p.get("player") for p in e["props"] if p.get("player")})[:4]
+                  print(e["league"], e["home"], "-", e["away"], e["start"], dict(c.most_common(6)), pl)
+          for cid, c in d["comps"].items():
+              for g in c["upcoming"][:12]:
+                  print(cid, g["date"], c["teams"][g["home"]]["name"], "-", c["teams"][g["away"]]["name"])
+          PY
