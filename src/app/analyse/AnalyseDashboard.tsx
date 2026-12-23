@@ -10,6 +10,7 @@ import type { DashboardData, NbaGame } from "@/lib/nba/types";
 import BetanoUs from "./BetanoUs";
 import BetanoEuro from "./BetanoEuro";
 import ScreenshotEuro from "./ScreenshotEuro";
+import { useOpen, FoldHead } from "./Fold";
 import type { BEvent } from "@/app/bb-eu/BbEuDashboard";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
@@ -187,6 +188,7 @@ function Analyse() {
     return next;
   });
   const [euroCounts, setEuroCounts] = useState<Record<string, number>>({});
+  const folds = { basket: useOpen("grp-basket"), us: useOpen("grp-us"), foot: useOpen("grp-foot", false), nba: useOpen("res-nba") };
   type OneGame = { league: string; home: string; away: string; date: string };
   const [euroGames, setEuroGames] = useState<Record<string, OneGame[]>>({});
   const [loadMode, setLoadMode] = useState<"ligen" | "spiel">("ligen");
@@ -497,10 +499,11 @@ function Analyse() {
                     </div>
                   );
                 })()}
-                {loadMode === "ligen" && [{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "🏒 Eishockey · 🏈 NFL · nächste 5 Tage", list: US_LEAGUES }, { title: "⚽ Fußball · nächste 5 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
-                  <div key={grp.title} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ color: C.muted, fontSize: 12, fontWeight: 700 }}>{grp.title}</div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                {loadMode === "ligen" && [{ title: "🏀 Basketball", list: BASKET_LEAGUES, f: folds.basket }, { title: "🏒 Eishockey · 🏈 NFL", list: US_LEAGUES, f: folds.us }, { title: "⚽ Fußball · 5 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[], f: folds.foot }].map((grp) => (
+                  <div key={grp.title} style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: `1px solid ${C.border}`, paddingTop: 4 }}>
+                    <FoldHead open={grp.f[0]} onToggle={grp.f[1]} size={16} title={grp.title}
+                      extra={(() => { const n = grp.list.filter((l) => leagueSel.includes(l.id)).length; return n ? `${n} gewählt` : undefined; })()} />
+                    {grp.f[0] && <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
                       {grp.list.map((l) => {
                         const on = leagueSel.includes(l.id);
                         const c = cost(l.id);
@@ -518,7 +521,7 @@ function Analyse() {
                           </button>
                         );
                       })}
-                    </div>
+                    </div>}
                   </div>
                 ))}
                 <button type="button" disabled={betanoBusy} onClick={loadBetano}
@@ -532,7 +535,10 @@ function Analyse() {
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
-            {betanoRows.best.length > 0 && <>
+            {betanoRows.best.length > 0 && <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
+              <FoldHead open={folds.nba[0]} onToggle={folds.nba[1]} title="🏀 NBA" extra={`${new Set(betanoRows.all.map((r) => r.game.id)).size} Spiele`} />
+            </div>}
+            {betanoRows.best.length > 0 && folds.nba[0] && <>
               <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
                 {["points", "dd", "td", "winner", "handicap", "total", "team_total"].map((m) => {
                   const on = betanoMarket === m;

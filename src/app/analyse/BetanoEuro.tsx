@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
+import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { atLeast, over, under } from "@/lib/sport/settle";
 import { normalCdf } from "@/lib/nba/picks";
@@ -28,6 +29,7 @@ const MARKETS = [
 
 export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
   const [data, setData] = useState<Data | null>(null);
+  const [open, toggleOpen] = useOpen("res-euro");
   const [market, setMarket] = useState("points");
   const [best, setBest] = useState(true);
   const [league, setLeague] = useState("alle");
@@ -123,7 +125,8 @@ export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <div style={{ fontWeight: 800, fontSize: 20 }}>🏀 Euroleague / Eurocup · {events.length} Spiele</div>
+      <FoldHead open={open} onToggle={toggleOpen} title={`🏀 Euroleague / Eurocup`} extra={`${events.length} Spiele`} />
+      {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
         {[["alle", "Beide"], ["el", "Euroleague"], ["ec", "Eurocup"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
@@ -167,6 +170,7 @@ export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has
         );
       })}
       {data && !shown.length && <div style={{ color: C.muted }}>Für diese Auswahl keine Linien.</div>}
+      </>}
     </div>
   );
 }

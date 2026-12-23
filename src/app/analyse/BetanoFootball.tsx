@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
+import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { over, under, both, negate, homeWins, awayWins, draw, atLeast, playerLineSpec, type Spec } from "@/lib/sport/settle";
 
@@ -82,6 +83,7 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
   events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
 }) {
   const [market, setMarket] = useState("scorer");
+  const [open, toggleOpen] = useOpen("res-foot");
   const [league, setLeague] = useState("alle");
   const [game, setGame] = useState("alle");
 
@@ -176,7 +178,8 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
   if (!events.length) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <div style={{ fontWeight: 800, fontSize: 20 }}>⚽ Fußball · {events.length} Spiele</div>
+      <FoldHead open={open} onToggle={toggleOpen} title={`⚽ Fußball`} extra={`${events.length} Spiele`} />
+      {open && <>
       {leaguesIn.length > 1 && (
         <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
           <button type="button" style={chip(league === "alle", true)} onClick={() => { setLeague("alle"); setGame("alle"); }}>Alle Ligen</button>
@@ -217,6 +220,7 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
         );
       })}
       {!shown.length && <div style={{ color: C.muted }}>Für diese Auswahl keine Linien.</div>}
+      </>}
     </div>
   );
 }
