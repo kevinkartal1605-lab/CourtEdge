@@ -1,0 +1,35 @@
+name: BB EU Daten (Euroleague, Eurocup)
+
+# Kostenlos: offizielle Euroleague-Schnittstelle. Alle 4 Stunden und von Hand.
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: bbeu-snapshot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boxscore-Zwischenspeicher
+        uses: actions/cache@v4
+        with:
+          path: .cache/bbeu
+          key: bbeu-${{ github.run_id }}
+          restore-keys: bbeu-
+      - name: Daten bauen
+        run: python3 scripts/bbeu_snapshot.py
+      - name: In Cloudflare-KV speichern
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @bbeu.json \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/bbeu-data" | jq -e '.success'
