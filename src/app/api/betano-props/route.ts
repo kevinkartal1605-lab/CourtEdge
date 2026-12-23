@@ -33,8 +33,12 @@ const isLoading = (data: any, job: any) => !!job && (!data || data.at < job.at) 
 export async function GET() {
   const e = await env();
   if (!e?.DATA) return NextResponse.json({ error: "Kein Speicher" }, { status: 503 });
-  const [data, job] = await Promise.all([e.DATA.get("betano-props", "json"), e.DATA.get("betano-props-job", "json")]);
-  return NextResponse.json({ data: data ?? null, loading: isLoading(data, job), requestedAt: job?.at ?? null }, { headers: { "Cache-Control": "no-store" } });
+  const [data, job, usage] = await Promise.all([e.DATA.get("betano-props", "json"), e.DATA.get("betano-props-job", "json"), e.DATA.get("betano-usage", "json")]);
+  const month = new Date().toISOString().slice(0, 7);
+  return NextResponse.json({
+    data: data ?? null, loading: isLoading(data, job), requestedAt: job?.at ?? null,
+    usage: usage && usage.month === month ? usage : { month, loads: 0, lookups: 0 },
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST() {

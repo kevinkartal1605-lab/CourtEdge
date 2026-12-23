@@ -162,6 +162,7 @@ function Analyse() {
   const [betanoAll, setBetanoAll] = useState(false);
   const [betanoMarket, setBetanoMarket] = useState<string>("points");
   const [betanoGame, setBetanoGame] = useState<string>("alle");
+  const [usage, setUsage] = useState<{ loads: number; lookups: number; apifyUsd?: number; apifyLimitUsd?: number } | null>(null);
 
   // Letzten Betano-Stand anzeigen (kostenlos, keine neue Abfrage) – läuft gerade ein Abruf, weiter warten
   const pollBetano = async (since: number) => {
@@ -170,6 +171,7 @@ function Analyse() {
       await new Promise((r) => setTimeout(r, i ? 6000 : 3000));
       try {
         const r = await fetch("/api/betano-props", { cache: "no-store" }).then((x) => x.json());
+        if (r?.usage) setUsage(r.usage);
         if (r?.data && r.data.at >= since) {
           setBetano(r.data);
           setBetanoMsg(r.data.error ? `Fehler bei Betano: ${r.data.error}` : "");
@@ -182,6 +184,7 @@ function Analyse() {
   };
   useEffect(() => {
     fetch("/api/betano-props", { cache: "no-store" }).then((x) => x.json()).then((r) => {
+      if (r?.usage) setUsage(r.usage);
       if (r?.data && Date.now() - r.data.at < 24 * 3600e3) setBetano(r.data);
       if (r?.loading && r.requestedAt) void pollBetano(r.requestedAt);
     }).catch(() => {});
@@ -367,7 +370,18 @@ function Analyse() {
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 8, borderColor: "#ff5a00" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: 24 }}>Betano-Spielerwetten</h2>
-              <span style={{ color: C.muted, fontSize: 12 }}>NBA · Spieler & Spiel</span>
+              {usage ? (() => {
+                const limit = usage.apifyLimitUsd ?? 5;
+                const used = usage.apifyUsd;
+                const share = used !== undefined ? used / limit : 0;
+                const col = share >= 0.8 ? C.red : share >= 0.5 ? C.orange : C.green;
+                return (
+                  <span title="Verbrauch diesen Monat" style={{ textAlign: "right", fontSize: 12, lineHeight: 1.25, color: C.muted }}>
+                    <b style={{ color: col, fontSize: 14 }}>{used !== undefined ? `$${used.toFixed(2).replace(".", ",")} / $${limit.toFixed(0)}` : `${usage.lookups} Abfragen`}</b><br />
+                    {usage.loads}× geladen · {usage.lookups} Abfragen
+                  </span>
+                );
+              })() : <span style={{ color: C.muted, fontSize: 12 }}>NBA · Spieler & Spiel</span>}
             </div>
             <button type="button" disabled={betanoBusy} onClick={loadBetano}
               style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy ? "transparent" : "#ff5a00", color: betanoBusy ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>

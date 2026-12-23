@@ -84,6 +84,34 @@ jobs:
               print("Fehler:", out["error"])
           json.dump(out, open("betano.json", "w"), separators=(",", ":"))
           PY
+      - name: Verbrauch zählen (Apify-Konto + eigener Zähler)
+        run: |
+          ID=$(bash scripts/cf-kv-id.sh)
+          KV="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values"
+          curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$KV/betano-usage" -o old.json || echo '{}' > old.json
+          curl -sS -H "Authorization: Bearer ${APIFY_TOKEN}" "https://api.apify.com/v2/users/me/limits" -o limits.json || echo '{}' > limits.json
+          python3 - <<'PY'
+          import json, time
+          try: old = json.load(open("old.json"))
+          except Exception: old = {}
+          if not isinstance(old, dict) or "month" not in old: old = {}
+          new = json.load(open("betano.json"))
+          month = time.strftime("%Y-%m")
+          u = old if old.get("month") == month else {"month": month, "loads": 0, "lookups": 0}
+          u["loads"] = u.get("loads", 0) + 1
+          u["lookups"] = u.get("lookups", 0) + int(new.get("lookups") or 0)
+          try:
+              d = json.load(open("limits.json")).get("data") or {}
+              u["apifyUsd"] = round(float((d.get("current") or {}).get("monthlyUsageUsd")), 4)
+              u["apifyLimitUsd"] = float((d.get("limits") or {}).get("maxMonthlyUsageUsd") or 5)
+          except Exception as e:
+              print("Apify-Verbrauch nicht lesbar:", e)
+          u["at"] = int(time.time() * 1000)
+          json.dump(u, open("usage.json", "w"))
+          print("Verbrauch:", u)
+          PY
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @usage.json "$KV/betano-usage" | jq -e '.success'
       - name: In Cloudflare-KV speichern
         run: |
           ID=$(bash scripts/cf-kv-id.sh)
