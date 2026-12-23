@@ -356,7 +356,7 @@ function Analyse() {
       await Promise.all([worker(), worker(), worker()]);
       setItems(all);
       if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
-      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht – bisher nur NBA`);
+      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht – NBA, Euroleague und Eurocup`);
       if (all.length) store(all);
       const added = all.length - before;
       const head = all.length ? (before ? `${added} neue Märkte · insgesamt ${all.length}.` : `${all.length} Märkte erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
@@ -602,7 +602,7 @@ function Analyse() {
               style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
               <Upload size={20} /> {busy ? "Wird ausgelesen …" : items.length ? "Weitere Screenshots hinzufügen" : "Screenshot auswählen"}
             </button>
-            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · bisher nur NBA</span>
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · NBA, Euroleague und Eurocup</span>
             {savedAt && !busy && items.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
                 <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {items.length} Märkte{marketCount > 1 ? ` (${marketCount} Arten)` : ""}</span>

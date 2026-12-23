@@ -86,7 +86,10 @@ export type BProp = { type?: "player" | "game"; player?: string; team: string; m
 export type BEvent = { league?: string; id: string; home: string; away: string; start: string; props: BProp[] };
 const normN = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'’`-]/g, " ").replace(/\s+/g, " ").trim();
 const tokens = (s: string) => normN(s).split(" ").filter((w) => w.length >= 3 && !["the", "bc", "kk", "bk"].includes(w) && !["basket", "basketball", "club", "athens", "belgrade", "istanbul", "madrid", "barcelona", "milan", "munich", "kaunas", "paris", "monaco", "dubai", "berlin", "valencia", "vitoria", "gasteiz", "tel", "aviv", "piraeus"].includes(w));
-const sameTeam = (a: string, b: string) => { const x = tokens(a), y = tokens(b); return normN(a) === normN(b) || x.some((w) => y.some((v) => v === w || (w.length >= 5 && v.length >= 5 && (v.startsWith(w.slice(0, 5)) || w.startsWith(v.slice(0, 5)))))); };
+const rawTokens = (s: string) => normN(s).split(" ").filter((w) => w.length >= 3);
+// Städtenamen werden übersprungen – außer der Name besteht nur daraus („Milan“, „Paris“)
+const teamTokens = (s: string) => { const t = tokens(s); return t.length ? t : rawTokens(s); };
+const sameTeam = (a: string, b: string) => { const x = teamTokens(a), y = teamTokens(b); return normN(a) === normN(b) || x.some((w) => y.some((v) => v === w || (w.length >= 5 && v.length >= 5 && (v.startsWith(w.slice(0, 5)) || w.startsWith(v.slice(0, 5)))))); };
 /** Spiel finden: beide Teams passen – oder gleiche Anstoßzeit (±20 Min.) und ein Team passt (Namen wie „Skyliners“/„Frankfurt“ weichen ab) */
 export function betanoEvent(events: BEvent[], home: string, away: string, date?: string) {
   const eu = events.filter((e) => e.league === "el" || e.league === "ec");
