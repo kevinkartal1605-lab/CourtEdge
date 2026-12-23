@@ -356,7 +356,7 @@ function Analyse() {
       await Promise.all([worker(), worker(), worker()]);
       setItems(all);
       if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
-      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht – NBA, Euroleague und Eurocup`);
+      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht (nur Basketball: NBA, Euroleague, Eurocup)`);
       if (all.length) store(all);
       const added = all.length - before;
       const head = all.length ? (before ? `${added} neue Märkte · insgesamt ${all.length}.` : `${all.length} Märkte erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
