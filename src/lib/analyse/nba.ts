@@ -70,7 +70,8 @@ function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame; f:
   if (exact) return exact;
   const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];
   const byLast = pool.filter((x) => { const q = norm(x.p.playerName).split(" "); return q[q.length - 1] === last; });
-  return byLast.find((x) => norm(x.p.playerName)[0] === first) ?? (byLast.length === 1 ? byLast[0] : undefined);
+  // Nur Nachname reicht nicht (sonst wird z. B. ein Euroleague-Spieler einem NBA-Spieler gleichen Namens zugeordnet)
+  return byLast.find((x) => norm(x.p.playerName)[0] === first) ?? (parts.length === 1 && byLast.length === 1 ? byLast[0] : undefined);
 }
 
 /** Team aus Name/Stadt/Kürzel in einem Spiel finden */

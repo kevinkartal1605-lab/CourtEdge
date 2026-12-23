@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScanLine, Layers3, Ticket, Plus, Check, Upload } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
 import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
@@ -9,6 +9,7 @@ import SportSlips from "@/components/sport/SportSlips";
 import type { DashboardData, NbaGame } from "@/lib/nba/types";
 import BetanoUs from "./BetanoUs";
 import BetanoEuro from "./BetanoEuro";
+import ScreenshotEuro from "./ScreenshotEuro";
 import type { BEvent } from "@/app/bb-eu/BbEuDashboard";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
@@ -368,10 +369,15 @@ function Analyse() {
     }
   }
 
-  const { rows, missing } = useMemo(
+  const [euroFound, setEuroFound] = useState<string[]>([]);
+  const onEuroFound = useCallback((names: string[]) => setEuroFound((old) => (old.join("|") === names.join("|") ? old : names)), []);
+  const { rows, missing: missingAll } = useMemo(
     () => (nba && nba !== "error" ? rateItems(items, nba) : { rows: [] as Row[], missing: [] as string[] }),
     [nba, items],
   );
+  // Spieler ohne NBA-Treffer: in Euroleague/Eurocup suchen
+  const euroItems = useMemo(() => items.filter((i) => i.type === "player" && missingAll.includes(i.name)), [items, missingAll]);
+  const missing = missingAll.filter((m) => !euroFound.includes(m));
 
   // Pro Eintrag (Spieler+Markt bzw. Spiel-Markt) die Zeilen sammeln, nach Spielzeit sortiert
   const groups = useMemo(() => {
@@ -686,10 +692,11 @@ function Analyse() {
             );
           })}
 
+          <ScreenshotEuro items={euroItems} has={slip.has} add={slip.add} onFound={onEuroFound} />
           {missing.length > 0 && nba && nba !== "error" && (
             <section style={card}>
               <strong style={{ color: C.orange }}>Nicht zugeordnet ({missing.length})</strong>
-              <p style={{ margin: "6px 0 0", color: C.muted }}>{missing.join(", ")} – kein anstehendes Spiel in den NBA-Daten gefunden oder Markt noch nicht unterstützt.</p>
+              <p style={{ margin: "6px 0 0", color: C.muted }}>{missing.join(", ")} – weder in NBA noch Euroleague/Eurocup gefunden oder Markt noch nicht unterstützt.</p>
             </section>
           )}
 
