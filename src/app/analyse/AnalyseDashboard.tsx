@@ -7,6 +7,7 @@ import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/spor
 import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
 import type { DashboardData, NbaGame } from "@/lib/nba/types";
+import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
 
 /**
@@ -124,14 +125,15 @@ const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eish
 
 /* ---------- Betano-Spielerwetten (Knopf → GitHub-Job → Apify → KV) ---------- */
 type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
-type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; events: { league?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
+type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; events: { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
 
 /** Ligen fürs Betano-Laden – nur angekreuzte werden abgefragt (je Liga 1 + 1 pro Spiel Abfragen) */
-const LEAGUES = [
+const BASKET_LEAGUES = [
   { id: "nba", label: "NBA" },
   { id: "el", label: "Euroleague" },
   { id: "ec", label: "Eurocup" },
-] as const;
+];
+const LEAGUES: { id: string; label: string }[] = [...BASKET_LEAGUES, ...FOOT_LEAGUES];
 const LOOKUP_CENT = 0.4;
 
 function betanoItems(d: BetanoData | null): Item[] {
@@ -183,6 +185,11 @@ function Analyse() {
       const soon = (list: { date: string }[] = []) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length;
       setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming) });
     }).catch(() => {});
+  }, []);
+  const [fixtures, setFixtures] = useState<Fixtures | null>(null);
+  useEffect(() => {
+    // Fußballspiele der nächsten Tage (kostenlos) – Kostenschätzung und Abgleich der Betano-Linien
+    fetch("/api/football-fixtures").then((r) => (r.ok ? r.json() : null)).then((d) => d?.games && setFixtures(d)).catch(() => {});
   }, []);
   const [betanoMsg, setBetanoMsg] = useState("");
   const [betanoAll, setBetanoAll] = useState(false);
@@ -414,27 +421,35 @@ function Analyse() {
               // Spiele in den nächsten 24 h je Liga → geschätzte Abfragen
               const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length : undefined;
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
+              // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
+              if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 72 * 3600e3; }).length;
               const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
-              const total = leagueSel.reduce((s, id) => s + (cost(id) ?? 4), 0);
+              const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? 0.4 : cost(id) ?? 4), 0);
               return <>
-                <div style={{ display: "flex", flexDirection: "column" }}>
-                  {LEAGUES.map((l) => {
-                    const on = leagueSel.includes(l.id);
-                    const c = cost(l.id);
-                    const at = betano?.leagueAt?.[l.id];
-                    return (
-                      <button key={l.id} type="button" onClick={() => toggleLeague(l.id)} aria-pressed={on}
-                        style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 2px", border: "none", borderTop: `1px solid ${C.border}`, background: "transparent", color: C.text, cursor: "pointer", textAlign: "left" }}>
-                        <span style={{ width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${on ? "#ff5a00" : C.muted}`, background: on ? "#ff5a00" : "transparent", display: "grid", placeItems: "center", color: "#fff", flex: "0 0 auto" }}>{on ? <Check size={15} /> : null}</span>
-                        <span style={{ fontWeight: 800, fontSize: 16 }}>{l.label}</span>
-                        <span style={{ marginLeft: "auto", color: C.muted, fontSize: 12, textAlign: "right" }}>
-                          {games[l.id] !== undefined ? `${games[l.id]} Spiele · ca. ${(c as number).toFixed(1).replace(".", ",")} ct` : "–"}
-                          {at ? <><br />geladen {new Date(at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {[{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "⚽ Fußball · nächste 3 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
+                  <div key={grp.title} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ color: C.muted, fontSize: 12, fontWeight: 700 }}>{grp.title}</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                      {grp.list.map((l) => {
+                        const on = leagueSel.includes(l.id);
+                        const c = cost(l.id);
+                        const n = games[l.id];
+                        const at = betano?.leagueAt?.[l.id];
+                        return (
+                          <button key={l.id} type="button" onClick={() => toggleLeague(l.id)} aria-pressed={on}
+                            style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, padding: "7px 8px", minHeight: 58, borderRadius: 10, border: `1.5px solid ${on ? "#ff5a00" : C.border}`, background: on ? "rgba(255,90,0,.14)" : "transparent", color: C.text, cursor: "pointer", textAlign: "left", opacity: n === 0 && !on ? 0.5 : 1 }}>
+                            <span style={{ display: "flex", alignItems: "center", gap: 5, width: "100%" }}>
+                              <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.5px solid ${on ? "#ff5a00" : C.muted}`, background: on ? "#ff5a00" : "transparent", display: "grid", placeItems: "center", color: "#fff", flex: "0 0 auto" }}>{on ? <Check size={12} /> : null}</span>
+                              <span style={{ fontWeight: 800, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.label}</span>
+                            </span>
+                            <span style={{ color: C.muted, fontSize: 11 }}>{n !== undefined ? (n ? `${n} Sp. · ${(c as number).toFixed(1).replace(".", ",")} ct` : "keine Spiele") : "–"}</span>
+                            {at ? <span style={{ color: C.green, fontSize: 10 }}>✓ {new Date(at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
                 <button type="button" disabled={betanoBusy} onClick={loadBetano}
                   style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy || !leagueSel.length ? "transparent" : "#ff5a00", color: betanoBusy || !leagueSel.length ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
                   {betanoBusy ? "Lädt …" : !leagueSel.length ? "Liga ankreuzen" : `${leagueSel.length === 1 ? LEAGUES.find((l) => l.id === leagueSel[0])?.label : `${leagueSel.length} Ligen`} laden · ca. ${total.toFixed(1).replace(".", ",")} Cent`}
@@ -442,7 +457,7 @@ function Analyse() {
               </>;
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU, Fußball unten
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
@@ -503,7 +518,8 @@ function Analyse() {
               ))}
               {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
             </>}
-            {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine NBA-Spiele mit Spielerwetten bei Betano in den nächsten 24 Stunden.</div>}
+            {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
+            {betano && !betano.error && <BetanoFootball events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} />}
           </section>
 
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>

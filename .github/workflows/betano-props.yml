@@ -1,7 +1,7 @@
 name: Betano-Spielerwetten laden
 
 # Läuft NUR, wenn in der App auf „Laden“ gedrückt wird (oder hier von Hand).
-# Geladen werden NUR die angekreuzten Ligen (nba, el = Euroleague, ec = Eurocup).
+# Geladen werden NUR die angekreuzten Ligen (nba, el = Euroleague, ec = Eurocup, dazu Fußball-Ligen bl1, epl, …).
 # Je Liga eine Apify-Abfrage für alle Spiele der nächsten 24 h: 1 + 1 pro Spiel Lookups
 # (8 Spiele ≈ 9 Lookups ≈ 3–4 Cent). Nicht geladene Ligen behalten ihren letzten Stand. Gespeichert wird nur das Nötige im KV-Schlüssel „betano-props“:
 #   Spieler: Punkte-Leiter (19+ …), Punkte Über/Unter, Double-/Triple-Double
@@ -15,7 +15,7 @@ on:
         required: false
         default: ""
       leagues:
-        description: "Ligen, kommagetrennt: nba, el, ec"
+        description: "Ligen, kommagetrennt: nba, el, ec, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
         required: false
         default: "nba"
 
@@ -42,7 +42,10 @@ jobs:
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-props" -o old.json || echo '{}' > old.json
           python3 - <<'PY'
           import json, os, time, urllib.request, urllib.parse
-          LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g"}
+          LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g",
+                        "bl1": "216", "bl2": "217", "epl": "1", "ch": "2", "liga": "5", "sa": "1635", "l1": "215",
+                        "ere": "17067", "por": "17083", "cl": "432g", "uel": "433g", "uecl": "434g"}
+          BASKET = {"nba", "el", "ec"}
           wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
           now = int(time.time() * 1000)
           try: old = json.load(open("old.json"))
@@ -53,9 +56,43 @@ jobs:
           keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
           out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
                  "leagueAt": {k: v for k, v in prev_at.items() if k not in wanted}}
+          def football_props(e):
+              """Fußball: 1X2, Doppelte Chance, Tore Ü/U, Beide treffen, Teamtore, Torschütze (jederzeit), 2+ Tore"""
+              home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
+              props, scorer = [], {}
+              for m in e.get("markets", []):
+                  t, sels = m.get("type"), m.get("selections", [])
+                  for s in sels:
+                      price, name = s.get("price"), str(s.get("name") or "")
+                      if not price: continue
+                      price = float(price)
+                      if t == "MRES":
+                          team = {"1": home, "X": "Unentschieden", "2": away}.get(name, name)
+                          props.append({"type": "game", "market": "1x2", "team": team, "kind": "pick", "value": 0.0, "odds": price})
+                      elif t == "DBLC":
+                          team = name.replace(" or Draw", " / X").replace(" or ", " / ")
+                          props.append({"type": "game", "market": "dc", "team": team, "kind": "pick", "value": 0.0, "odds": price})
+                      elif t in ("HCTG", "OUHG", "OUAG"):
+                          try: line = float(s.get("line") or name.split()[-1])
+                          except Exception: continue
+                          team = "" if t == "HCTG" else (home if t == "OUHG" else away)
+                          props.append({"type": "game", "market": "goals" if t == "HCTG" else "team_goals", "team": team,
+                                        "kind": "over" if name.lower().startswith("over") else "under", "value": line, "odds": price})
+                      elif t == "BTSC":
+                          props.append({"type": "game", "market": "btts", "team": "", "kind": "yes" if name.lower() in ("yes", "ja") else "no", "value": 0.0, "odds": price})
+                      elif t in ("PSCR", "PTS2") and s.get("player"):
+                          # PSCR enthält jederzeit/erster/letzter – der kleinste Preis ist „jederzeit“
+                          team = home if f"({home})" in name else away if f"({away})" in name else ""
+                          k = (t, s["player"])
+                          if k not in scorer or price < scorer[k]["odds"]:
+                              scorer[k] = {"type": "player", "player": s["player"], "team": team, "market": "scorer" if t == "PSCR" else "scorer2",
+                                           "kind": "yes", "value": 0.0, "odds": price}
+              return props + list(scorer.values())
           try:
             for lg in wanted:
-              q = urllib.parse.urlencode({"country": "DE", "sport": "basketball", "daysAhead": 1, "markets": "all"})
+              foot = lg not in BASKET
+              # Fußball: Spiele der nächsten 3 Tage (Spieltage liegen weiter auseinander)
+              q = urllib.parse.urlencode({"country": "DE", "sport": "football" if foot else "basketball", "daysAhead": 3 if foot else 1, "markets": "all"})
               req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/{LEAGUE_IDS[lg]}?{q}",
                   headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
               data = json.loads(urllib.request.urlopen(req, timeout=120).read())
@@ -66,6 +103,11 @@ jobs:
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
                   props = []
                   home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
+                  if foot:
+                      props = football_props(e)
+                      out["events"].append({"league": lg, "sport": "football", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
+                                            "start": e.get("startTime"), "props": props})
+                      continue
                   for m in e.get("markets", []):
                       t, mname = m.get("type"), str(m.get("name") or "")
                       sels = m.get("selections", [])

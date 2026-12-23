@@ -49,6 +49,34 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         run: npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-football.ts football.json
 
+      - name: Kleine Spielliste für Betano-Laden (Analyse)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import json, time, calendar
+          d = json.load(open("football.json"))
+          now = time.time() * 1000
+          out, teams = [], set()
+          for m in d.get("matches", []):
+              try:
+                  t = calendar.timegm(time.strptime(m["date"][:16], "%Y-%m-%dT%H:%M")) * 1000
+              except Exception:
+                  continue
+              if t < now - 3 * 3600e3 or t > now + 5 * 86400e3: continue
+              h, a = m["home"]["team"], m["away"]["team"]
+              teams.update([h["id"], a["id"]])
+              out.append({"id": m["eventId"], "l": m["league"]["slug"], "d": m["date"], "h": h["name"], "a": a["name"], "hi": h["id"], "ai": a["id"],
+                          "hg": m["home"].get("avgGoalsFor"), "ag": m["away"].get("avgGoalsFor"), "hc": m["home"].get("avgGoalsAgainst"), "ac": m["away"].get("avgGoalsAgainst")})
+          pl = [{"id": p["id"], "n": p["name"], "t": p["teamId"], "gp": p.get("gamesPlayed", 0), "g": p.get("goals", 0)}
+                for p in d.get("players", []) if p.get("teamId") in teams and p.get("gamesPlayed")]
+          json.dump({"at": int(now), "games": out, "players": pl}, open("fixtures.json", "w"), separators=(",", ":"))
+          print("Spiele:", len(out), "Spieler:", len(pl))
+          PY
+          ID=$(bash scripts/cf-kv-id.sh)
+          curl -fsS -X PUT -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/octet-stream" \
+            --data-binary @fixtures.json \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/football-fixtures" | jq -e '.success'
+
       - name: In Cloudflare-KV hochladen
         if: steps.check.outputs.ready == 'true'
         run: |

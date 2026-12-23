@@ -3,7 +3,7 @@
  * Außerhalb von Cloudflare (lokal, Vercel) gibt es keinen Speicher: dann null.
  */
 export type DataStore = {
-  get(key: string, type: "json" | "stream"): Promise<any>;
+  get(key: string, type: "json" | "stream" | "text"): Promise<any>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 };
 
