@@ -15,7 +15,7 @@ on:
         required: false
         default: ""
       leagues:
-        description: "Ligen, kommagetrennt: nba, el, ec, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
+        description: "Ligen, kommagetrennt: nba, el, ec, nhl, del, nfl, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
         required: false
         default: "nba"
 
@@ -44,7 +44,9 @@ jobs:
           import json, os, time, urllib.request, urllib.parse
           LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g",
                         "bl1": "216", "bl2": "217", "epl": "1", "ch": "2", "liga": "5", "sa": "1635", "l1": "215",
-                        "ere": "17067", "por": "17083", "cl": "432g", "uel": "433g", "uecl": "434g"}
+                        "ere": "17067", "por": "17083", "cl": "432g", "uel": "433g", "uecl": "434g",
+                        "nhl": "10118", "del": "11769", "nfl": "1611"}
+          OTHER = {"nhl": "ice-hockey", "del": "ice-hockey", "nfl": "american-football"}
           BASKET = {"nba", "el", "ec"}
           wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
           now = int(time.time() * 1000)
@@ -56,6 +58,44 @@ jobs:
           keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
           out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
                  "leagueAt": {k: v for k, v in prev_at.items() if k not in wanted}}
+          def us_props(e):
+              """NHL/DEL/NFL: Sieger, 1X2 (60 Min.), Handicap, Gesamttore/-punkte, Teamtore/-punkte, Torschütze/Touchdown jederzeit"""
+              home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
+              props, scorer = [], {}
+              for m in e.get("markets", []):
+                  t, nm, sels = m.get("type"), str(m.get("name") or ""), m.get("selections", [])
+                  low = nm.lower()
+                  if any(k in low for k in ("half", "quarter", "period", "drittel", "halbzeit")): continue
+                  for s in sels:
+                      price, name = s.get("price"), str(s.get("name") or "")
+                      if not price: continue
+                      price = float(price)
+                      line = s.get("handicap") if s.get("handicap") not in (None, 0) else s.get("line")
+                      if t == "H2HT" or low in ("winner", "match winner", "moneyline", "winner (incl. ot)", "winner (incl. overtime)", "money line"):
+                          props.append({"type": "game", "market": "winner", "team": name, "kind": "pick", "value": 0.0, "odds": price})
+                      elif t == "MRES" or low in ("match result", "1x2", "regular time result"):
+                          team = {"1": home, "X": "Unentschieden", "2": away, "Draw": "Unentschieden"}.get(name, name)
+                          props.append({"type": "game", "market": "1x2", "team": team, "kind": "pick", "value": 0.0, "odds": price})
+                      elif t in ("AHCP", "FHOT") or low in ("handicap", "puck line", "point spread", "spread"):
+                          try: v = float(s.get("handicap"))
+                          except Exception: continue
+                          team = s.get("column") or name.rsplit(" ", 1)[0]
+                          if team not in (home, away): continue
+                          props.append({"type": "game", "market": "handicap", "team": team, "kind": "pick", "value": v, "odds": price})
+                      elif t in ("FTPO", "HCTG") or low in ("total points", "total goals", "over/under total goals", "over/under"):
+                          try: v = float(line)
+                          except Exception: continue
+                          props.append({"type": "game", "market": "total", "team": "", "kind": "over" if name.lower().startswith("over") else "under", "value": v, "odds": price})
+                      elif t in ("TPHO", "TPAO", "OUHG", "OUAG") or low in (f"{home} total points".lower(), f"{away} total points".lower(), f"{home} total goals".lower(), f"{away} total goals".lower()):
+                          try: v = float(line)
+                          except Exception: continue
+                          team = home if (t in ("TPHO", "OUHG") or low.startswith(home.lower())) else away
+                          props.append({"type": "game", "market": "team_total", "team": team, "kind": "over" if name.lower().startswith("over") else "under", "value": v, "odds": price})
+                      elif s.get("player") and (t in ("TCDN", "PSCR") or "anytime" in low) and "first" not in low and "last" not in low:
+                          k = s["player"]
+                          if k not in scorer or price < scorer[k]["odds"]:
+                              scorer[k] = {"type": "player", "player": k, "team": "", "market": "scorer", "kind": "yes", "value": 0.0, "odds": price}
+              return props + list(scorer.values())
           def football_props(e):
               """Fußball: 1X2, Doppelte Chance, Tore Ü/U, Beide treffen, Teamtore, Torschütze (jederzeit), 2+ Tore"""
               home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
@@ -90,9 +130,10 @@ jobs:
               return props + list(scorer.values())
           try:
             for lg in wanted:
-              foot = lg not in BASKET
+              foot = lg not in BASKET and lg not in OTHER
+              sport = "football" if foot else OTHER.get(lg, "basketball")
               # Fußball: Spiele der nächsten 5 Tage (Spieltage liegen weiter auseinander)
-              q = urllib.parse.urlencode({"country": "DE", "sport": "football" if foot else "basketball", "daysAhead": 5 if foot else 1, "markets": "all"})
+              q = urllib.parse.urlencode({"country": "DE", "sport": sport, "daysAhead": 1 if lg in BASKET else 5, "markets": "all"})
               req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/{LEAGUE_IDS[lg]}?{q}",
                   headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
               data = json.loads(urllib.request.urlopen(req, timeout=120).read())
@@ -103,6 +144,10 @@ jobs:
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
                   props = []
                   home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
+                  if lg in OTHER:
+                      out["events"].append({"league": lg, "sport": "nfl" if lg == "nfl" else "hockey", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
+                                            "start": e.get("startTime"), "props": us_props(e)})
+                      continue
                   if foot:
                       props = football_props(e)
                       out["events"].append({"league": lg, "sport": "football", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),

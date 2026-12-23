@@ -7,6 +7,7 @@ import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/spor
 import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
 import type { DashboardData, NbaGame } from "@/lib/nba/types";
+import BetanoUs from "./BetanoUs";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
 
@@ -133,7 +134,12 @@ const BASKET_LEAGUES = [
   { id: "el", label: "Euroleague" },
   { id: "ec", label: "Eurocup" },
 ];
-const LEAGUES: { id: string; label: string }[] = [...BASKET_LEAGUES, ...FOOT_LEAGUES];
+const US_LEAGUES = [
+  { id: "nhl", label: "NHL" },
+  { id: "del", label: "DEL" },
+  { id: "nfl", label: "NFL" },
+];
+const LEAGUES: { id: string; label: string }[] = [...BASKET_LEAGUES, ...US_LEAGUES, ...FOOT_LEAGUES];
 const LOOKUP_CENT = 0.4;
 
 function betanoItems(d: BetanoData | null): Item[] {
@@ -187,6 +193,11 @@ function Analyse() {
     }).catch(() => {});
   }, []);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
+  const [usFix, setUsFix] = useState<{ nhl?: Fixtures; nfl?: Fixtures }>({});
+  useEffect(() => {
+    for (const sp of ["nhl", "nfl"] as const)
+      fetch(`/api/football-fixtures?sport=${sp}`).then((r) => (r.ok ? r.json() : null)).then((d) => d?.games && setUsFix((o) => ({ ...o, [sp]: d }))).catch(() => {});
+  }, []);
   useEffect(() => {
     // Fußballspiele der nächsten Tage (kostenlos) – Kostenschätzung und Abgleich der Betano-Linien
     fetch("/api/football-fixtures").then((r) => (r.ok ? r.json() : null)).then((d) => d?.games && setFixtures(d)).catch(() => {});
@@ -422,11 +433,13 @@ function Analyse() {
               const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length : undefined;
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
+              const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);
+              games.nhl = soonUs(usFix.nhl, 120); games.nfl = soonUs(usFix.nfl, 120);
               if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 120 * 3600e3; }).length;
               const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
               const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? 0.4 : cost(id) ?? 4), 0);
               return <>
-                {[{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "⚽ Fußball · nächste 5 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
+                {[{ title: "🏀 Basketball", list: BASKET_LEAGUES }, { title: "🏒 Eishockey · 🏈 NFL · nächste 5 Tage", list: US_LEAGUES }, { title: "⚽ Fußball · nächste 5 Tage", list: FOOT_LEAGUES as unknown as { id: string; label: string }[] }].map((grp) => (
                   <div key={grp.title} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ color: C.muted, fontSize: 12, fontWeight: 700 }}>{grp.title}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
@@ -457,7 +470,7 @@ function Analyse() {
               </>;
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU, Fußball unten
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · Euroleague/Eurocup-Linien erscheinen im Bereich BB EU, alles andere unten
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
@@ -519,6 +532,8 @@ function Analyse() {
               {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
             </>}
             {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
+            {betano && !betano.error && <BetanoUs sport="hockey" events={betano.events.filter((e) => e.sport === "hockey") as unknown as FootEvent[]} fixtures={usFix.nhl ?? null} has={slip.has} add={slip.add} />}
+            {betano && !betano.error && <BetanoUs sport="nfl" events={betano.events.filter((e) => e.sport === "nfl") as unknown as FootEvent[]} fixtures={usFix.nfl ?? null} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoFootball events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} />}
           </section>
 

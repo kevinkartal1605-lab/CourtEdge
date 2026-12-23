@@ -16,7 +16,7 @@ const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90
 export type FootProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
 export type FootEvent = { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: FootProp[] };
 export type Fixtures = {
-  games: { id: string; l: string; d: string; h: string; a: string; hi: string; ai: string; hg?: number | null; ag?: number | null; hc?: number | null; ac?: number | null }[];
+  games: { id: string; l: string; d: string; h: string; a: string; hi: string; ai: string; hg?: number | null; ag?: number | null; hc?: number | null; ac?: number | null; ph?: number | null; pa?: number | null }[];
   players: { id: string; n: string; t: string; gp: number; g: number }[];
 };
 
@@ -46,13 +46,13 @@ const MARKETS: { id: string; label: string }[] = [
   { id: "scorer2", label: "2+ Tore" },
 ];
 
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(fc|cf|sc|ac|afc|sv|vfb|vfl|tsg|1\.|fsv|rb|ssc|as|ss|us|bv|bsc|sk|cd|ud|rc|ogc|losc|stade|de|real|club)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+export const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(fc|cf|sc|ac|afc|sv|vfb|vfl|tsg|1\.|fsv|rb|ssc|as|ss|us|bv|bsc|sk|cd|ud|rc|ogc|losc|stade|de|real|club)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 const tokens = (s: string) => norm(s).split(" ").filter((t) => t.length > 2);
-const sameTeam = (a: string, b: string) => {
+export const sameTeam = (a: string, b: string) => {
   const x = tokens(a), y = tokens(b);
   return x.some((t) => y.some((u) => u === t || (t.length > 4 && u.startsWith(t.slice(0, 5)))));
 };
-const sameName = (a: string, b: string) => {
+export const sameName = (a: string, b: string) => {
   const x = norm(a).split(" "), y = norm(b).split(" ");
   const lastA = x[x.length - 1], lastB = y[y.length - 1];
   return norm(a) === norm(b) || (lastA === lastB && lastA.length > 2 && x[0]?.[0] === y[0]?.[0]);
@@ -101,7 +101,7 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
         const key = `fb:${ev.id}:${p.market}:${p.team}:${p.player ?? ""}:${p.kind}:${p.value}`;
         out.push({
           key, ev, label, sub: marketName, odds: p.odds, chance, fair, model, market: p.market,
-          leg: fx && spec ? { ...base, id: key, label, spec, market: marketName, pick } : undefined,
+          leg: { ...base, id: key, label, spec, market: marketName, pick },
         });
       };
 
