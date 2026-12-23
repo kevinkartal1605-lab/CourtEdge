@@ -18,6 +18,10 @@ on:
         description: "Ligen, kommagetrennt: nba, el, ec, nhl, del, nfl, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
         required: false
         default: "nba"
+      game:
+        description: "Nur EIN Spiel laden (JSON: league, home, away, date) – sonst leer"
+        required: false
+        default: ""
 
 concurrency:
   group: betano-props
@@ -33,6 +37,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       JOB: ${{ inputs.job }}
       LEAGUES: ${{ inputs.leagues }}
+      GAME: ${{ inputs.game }}
     steps:
       - uses: actions/checkout@v4
       - name: Betano abfragen
@@ -49,15 +54,35 @@ jobs:
           OTHER = {"nhl": "ice-hockey", "del": "ice-hockey", "nfl": "american-football"}
           BASKET = {"nba", "el", "ec"}
           wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
+          # Einzelnes Spiel: Spielliste der Liga ohne Märkte (1 Abfrage) + nur dieses Spiel mit allen Märkten (2 Abfragen)
+          try: GAME = json.loads(os.environ.get("GAME") or "null")
+          except Exception: GAME = None
+          if GAME and GAME.get("league") in LEAGUE_IDS: wanted = [GAME["league"]]
+          else: GAME = None
+          import re, unicodedata
+          def toks(x):
+              x = unicodedata.normalize("NFD", str(x or "")).encode("ascii", "ignore").decode().lower()
+              return [w for w in re.split(r"[^a-z0-9]+", x) if len(w) >= 3 and w not in ("the", "club", "basket", "basketball")]
+          def same(a, b):
+              A, B = toks(a), toks(b)
+              return any(w == v or (len(w) >= 5 and len(v) >= 5 and w[:5] == v[:5]) for w in A for v in B)
+          def iso_ms(x):
+              try: return int(time.mktime(time.strptime(str(x)[:16], "%Y-%m-%dT%H:%M")) * 1000 - time.timezone * 1000)
+              except Exception: return 0
           now = int(time.time() * 1000)
           try: old = json.load(open("old.json"))
           except Exception: old = {}
           if not isinstance(old, dict): old = {}
           # Ligen, die diesmal NICHT geladen werden, behalten ihren letzten Stand (höchstens 30 h alt)
           prev_at = old.get("leagueAt") or {}
-          keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
+          if GAME:
+              # alles behalten, nur dieses Spiel wird ersetzt
+              keep = [e for e in old.get("events", []) if not ((e.get("league") or "nba") == GAME["league"] and same(e.get("home"), GAME.get("home")) and same(e.get("away"), GAME.get("away")))]
+          else:
+              keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
           out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
-                 "leagueAt": {k: v for k, v in prev_at.items() if k not in wanted}}
+                 "leagueAt": {k: v for k, v in prev_at.items() if GAME or k not in wanted}}
+          if GAME: out["gameLoaded"] = {"league": GAME["league"], "home": GAME.get("home"), "away": GAME.get("away"), "found": False}
           def us_props(e):
               """NHL/DEL/NFL: Sieger, 1X2 (60 Min.), Handicap, Gesamttore/-punkte, Teamtore/-punkte, Torschütze/Touchdown jederzeit"""
               home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
@@ -133,12 +158,28 @@ jobs:
               foot = lg not in BASKET and lg not in OTHER
               sport = "football" if foot else OTHER.get(lg, "basketball")
               # Fußball: Spiele der nächsten 5 Tage (Spieltage liegen weiter auseinander)
-              q = urllib.parse.urlencode({"country": "DE", "sport": sport, "daysAhead": 1 if lg in BASKET else 5, "markets": "all"})
-              req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/league/{LEAGUE_IDS[lg]}?{q}",
-                  headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
-              data = json.loads(urllib.request.urlopen(req, timeout=120).read())
-              out["lookups"] += int((data.get("meta") or {}).get("lookups") or 0)
-              out["leagueAt"][lg] = now
+              def api(path, **qq):
+                  req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor{path}?{urllib.parse.urlencode(qq)}",
+                      headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
+                  d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+                  out["lookups"] += int((d.get("meta") or {}).get("lookups") or 0)
+                  return d
+              if GAME:
+                  lst = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=6)
+                  evs = [e for e in lst.get("events", []) if not e.get("isLive")]
+                  gt = iso_ms(GAME.get("date"))
+                  hit = next((e for e in evs if same(e.get("homeTeam"), GAME.get("home")) and same(e.get("awayTeam"), GAME.get("away"))), None) \
+                     or next((e for e in evs if gt and abs(iso_ms(e.get("startTime")) - gt) < 20 * 60e3 and (same(e.get("homeTeam"), GAME.get("home")) or same(e.get("awayTeam"), GAME.get("away")))), None)
+                  print("Spielliste:", len(evs), "gefunden:", bool(hit), "Lookups:", out["lookups"])
+                  if not hit:
+                      data = {"events": []}
+                  else:
+                      full = api(f"/event/{hit['eventId']}", country="DE", sport=sport, markets="all")
+                      data = {"events": [{**hit, **(full.get("events") or [full])[0]}]}
+                      out["gameLoaded"]["found"] = True
+              else:
+                  data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=1 if lg in BASKET else 5, markets="all")
+                  out["leagueAt"][lg] = now
               for e in data.get("events", []):
                   if e.get("isLive"): continue
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}

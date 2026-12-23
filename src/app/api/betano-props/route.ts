@@ -45,7 +45,16 @@ const LEAGUES = ["nba", "el", "ec", "nhl", "del", "nfl", "bl1", "bl2", "epl", "c
 
 export async function POST(request: Request) {
   let wanted: string[] = [];
-  try { const b = await request.json(); wanted = Array.isArray(b?.leagues) ? b.leagues.filter((l: string) => (LEAGUES as readonly string[]).includes(l)) : []; } catch { /* ohne Angabe: NBA */ }
+  let game: { league: string; home: string; away: string; date: string } | null = null;
+  try {
+    const b = await request.json();
+    wanted = Array.isArray(b?.leagues) ? b.leagues.filter((l: string) => (LEAGUES as readonly string[]).includes(l)) : [];
+    // Nur ein Spiel: { game: { league, home, away, date } }
+    const g = b?.game;
+    if (g && (LEAGUES as readonly string[]).includes(g.league) && typeof g.home === "string" && typeof g.away === "string")
+      game = { league: g.league, home: g.home.slice(0, 60), away: g.away.slice(0, 60), date: String(g.date ?? "").slice(0, 30) };
+  } catch { /* ohne Angabe: NBA */ }
+  if (game) wanted = [game.league];
   if (!wanted.length) wanted = ["nba"];
   const e = await env();
   if (!e?.DATA || !e.GH_DISPATCH_TOKEN) return NextResponse.json({ error: "Nicht eingerichtet" }, { status: 503 });
@@ -53,7 +62,7 @@ export async function POST(request: Request) {
   if (isLoading(data, job)) return NextResponse.json({ status: "loading", requestedAt: job.at });
   // Alle gewünschten Ligen wurden gerade erst geladen → kein neuer Abruf
   const lat = data?.leagueAt ?? {};
-  if (data && !data.error && wanted.every((l) => lat[l] && Date.now() - lat[l] < MIN_GAP)) return NextResponse.json({ status: "fresh", data });
+  if (!game && data && !data.error && wanted.every((l) => lat[l] && Date.now() - lat[l] < MIN_GAP)) return NextResponse.json({ status: "fresh", data });
 
   const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   const countKey = `betano-props-count-${day}`;
@@ -72,7 +81,7 @@ export async function POST(request: Request) {
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "courtedge-betano",
     },
-    body: JSON.stringify({ ref: "main", inputs: { job: id, leagues: wanted.join(",") } }),
+    body: JSON.stringify({ ref: "main", inputs: { job: id, leagues: wanted.join(","), game: game ? JSON.stringify(game) : "" } }),
   });
   if (!res.ok) return NextResponse.json({ error: `GitHub ${res.status}` }, { status: 502 });
   return NextResponse.json({ status: "loading", requestedAt: at });
