@@ -377,7 +377,7 @@ function Analyse() {
                 const col = share >= 0.8 ? C.red : share >= 0.5 ? C.orange : C.green;
                 return (
                   <span title="Verbrauch diesen Monat" style={{ textAlign: "right", fontSize: 12, lineHeight: 1.25, color: C.muted }}>
-                    <b style={{ color: col, fontSize: 14 }}>{used !== undefined ? `$${used.toFixed(2).replace(".", ",")} / $${limit.toFixed(0)}` : `${usage.lookups} Abfragen`}</b><br />
+                    <b style={{ color: col, fontSize: 14 }}>{used !== undefined ? `$${used.toFixed(2).replace(".", ",")} von $${limit.toFixed(0)} gratis` : `${usage.lookups} Abfragen`}</b><br />
                     {usage.loads}× geladen · {usage.lookups} Abfragen
                   </span>
                 );

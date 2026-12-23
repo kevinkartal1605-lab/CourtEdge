@@ -103,7 +103,7 @@ jobs:
           try:
               d = json.load(open("limits.json")).get("data") or {}
               u["apifyUsd"] = round(float((d.get("current") or {}).get("monthlyUsageUsd")), 4)
-              u["apifyLimitUsd"] = float((d.get("limits") or {}).get("maxMonthlyUsageUsd") or 5)
+              u["apifyLimitUsd"] = 5.0  # Gratis-Guthaben pro Monat
           except Exception as e:
               print("Apify-Verbrauch nicht lesbar:", e)
           u["at"] = int(time.time() * 1000)
