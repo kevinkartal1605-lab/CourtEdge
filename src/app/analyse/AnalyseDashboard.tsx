@@ -412,7 +412,7 @@ function Analyse() {
             </div>
             {(() => {
               // Spiele in den nächsten 24 h je Liga → geschätzte Abfragen
-              const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => g.status !== "completed" && Date.parse(g.date ?? "") < Date.now() + 24 * 3600e3).length : undefined;
+              const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length : undefined;
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
               const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
               const total = leagueSel.reduce((s, id) => s + (cost(id) ?? 4), 0);
