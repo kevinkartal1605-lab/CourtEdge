@@ -18,18 +18,11 @@ jobs:
               st, g = raw(u)
               m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S)
               return st, (json.loads(m.group(1))["props"]["pageProps"] if m else None)
-          st, t = raw("https://www.easycredit-bbl.de/saison/teams")
-          tl = sorted(set(re.findall(r'href="(/teams/[^"#?]+)"', t)))
-          print("TEAMLINKS", tl[:30])
-          if tl:
-              st, pp = nd("https://www.easycredit-bbl.de" + tl[0])
-              print("TKEYS", st, list((pp or {}).keys()))
-              txt = json.dumps(pp or {})
-              ids = sorted(set(re.findall(r'"id": "(20\d{5})"', txt)) | set(re.findall(r'/spiele/(\d{7})', txt)))
-              print("TIDS", len(ids), ids[:50])
-              for k, v in (pp or {}).items():
-                  if k not in ("menuData", "footerData", "metaData"): print("TK", k, json.dumps(v)[:400])
-          for q in ["?matchDay=1", "?spieltag=1"]:
-              st, pp = nd("https://www.easycredit-bbl.de/saison/aktuelle-spiele" + q)
-              print("AKQ", q, sorted(set(re.findall(r'"id": "(200\d{4})"', json.dumps(pp or {}))))[:12])
+          for path in ["/teams/413/2026", "/teams/413"]:
+              st, pp = nd("https://www.easycredit-bbl.de" + path)
+              for k in ("games", "scheduledGames"):
+                  v = (pp or {}).get(k) or {}
+                  items = v.get("items") or []
+                  print("TG", path, k, len(items), [x for x in v.keys() if x != "items"], json.dumps({x: v[x] for x in v if x != "items"})[:300])
+                  print("TGI", [(x["id"], x["competition"], x["status"], x["scheduledTime"][:10]) for x in items][:40])
           PY
