@@ -1,5 +1,5 @@
 """
-BB EU – Euroleague und Eurocup aus der offiziellen (kostenlosen) Euroleague-Schnittstelle.
+BB Int. – Euroleague und Eurocup (offizielle Euroleague-Schnittstelle) und Australien NBL (ESPN), alles kostenlos.
 
 Baut eine kompakte Datei für die App (KV-Schlüssel „bbeu-data“):
   comps.E / comps.U = {
@@ -121,6 +121,13 @@ def build(comp, year, now):
                 pl["log"].append([date, opp, ha, mins, int(p.get("Points") or 0), int(p.get("TotalRebounds") or 0),
                                   int(p.get("Assistances") or 0), int(p.get("FieldGoalsMade3") or 0)])
     print(season, "gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
+    return finish(COMPS[comp], season, teams, players, team_log, recent, [g for g in games if not g.get("played")], now,
+                  lambda g: g.get("utcDate") or g.get("date"), lambda g: (g["local"]["club"]["code"], g["road"]["club"]["code"]),
+                  lambda g: f"{season}_{g['gameCode']}", lambda g: g["gameCode"])
+
+
+def finish(name, season, teams, players, team_log, recent, open_games, now, date_of, teams_of, id_of, gc_of):
+    upcoming = []
 
     # neueste zuerst, 15 Spiele
     for pl in players.values():
@@ -146,13 +153,16 @@ def build(comp, year, now):
         return round((scored + allowed) / 2 + (1.5 if home else -1.5), 1)
 
     horizon = now + dt.timedelta(days=8)
-    for g in sorted([g for g in games if not g.get("played")], key=lambda g: g.get("utcDate") or g.get("date")):
-        when = dt.datetime.fromisoformat((g.get("utcDate") or g.get("date")).replace("Z", "+00:00"))
+    for g in sorted(open_games, key=date_of):
+        raw = date_of(g)
+        if len(raw) == 17:  # ESPN: 2026-12-26T08:30Z
+            raw = raw[:-1] + ":00Z"
+        when = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if when.tzinfo is None:
             when = when.replace(tzinfo=dt.timezone.utc)
         if when < now - dt.timedelta(hours=3) or when > horizon:
             continue
-        home, away = g["local"]["club"]["code"], g["road"]["club"]["code"]
+        home, away = teams_of(g)
 
         def roster(code):
             last_dates = {r[0] for r in team_log.get(code, [])[:6]}
@@ -160,7 +170,7 @@ def build(comp, year, now):
             return sorted(ids, key=lambda pid: -players[pid]["proj"]["min"])
 
         upcoming.append({
-            "id": f"{season}_{g['gameCode']}", "gc": g["gameCode"], "date": g.get("utcDate"), "round": g.get("round"),
+            "id": id_of(g), "gc": gc_of(g), "date": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "round": g.get("round"),
             "home": home, "away": away, "projHome": team_proj(home, away, True), "projAway": team_proj(away, home, False),
             "players": {"home": roster(home), "away": roster(away)},
         })
@@ -168,11 +178,103 @@ def build(comp, year, now):
     # Nur Spieler behalten, die in anstehenden Spielen dabei sind (hält die Datei klein)
     keep = {pid for u in upcoming for side in ("home", "away") for pid in u["players"][side]}
     return {
-        "name": COMPS[comp], "season": season, "teams": teams, "upcoming": upcoming,
+        "name": name, "season": season, "teams": teams, "upcoming": upcoming,
         "recent": recent[-12:][::-1],
         "players": {pid: p for pid, p in players.items() if pid in keep},
         "teamLog": team_log,
     }
+
+
+
+
+# ---------- NBL (Australien) über ESPN ----------
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nbl"
+
+
+def espn_box(eid):
+    path = f"{CACHE}/nbl_{eid}.json"
+    if os.path.exists(path):
+        return json.load(open(path)), True
+    s = get(f"{ESPN}/summary?event={eid}")
+    box = {"players": (s.get("boxscore") or {}).get("players") or []}
+    json.dump(box, open(path, "w"))
+    return box, False
+
+
+def build_nbl(now):
+    """Gleiches Format wie Euroleague/Eurocup; Spiel-IDs „NBL_<espn-id>“, Spieler-IDs = ESPN-IDs"""
+    tl = get(f"{ESPN}/teams")["sports"][0]["leagues"][0]["teams"]
+    teams, games = {}, {}
+    for t in tl:
+        t = t["team"]
+        code = t.get("abbreviation") or t["id"]
+        teams[code] = {"name": t.get("displayName"), "crest": ((t.get("logos") or [{}])[0]).get("href"), "id": t["id"]}
+    by_id = {v["id"]: k for k, v in teams.items()}
+    for code, t in teams.items():
+        try:
+            sch = get(f"{ESPN}/teams/{t['id']}/schedule")
+        except Exception as e:  # noqa: BLE001
+            print("Spielplan fehlt", code, e)
+            continue
+        for e in sch.get("events") or []:
+            c = (e.get("competitions") or [{}])[0]
+            comp = {x.get("homeAway"): x for x in c.get("competitors") or []}
+            if "home" not in comp or "away" not in comp:
+                continue
+            sc = lambda x: (x.get("score") or {}).get("value") if isinstance(x.get("score"), dict) else x.get("score")
+            games[e["id"]] = {
+                "id": e["id"], "date": e.get("date"), "done": bool(((c.get("status") or e.get("status") or {}).get("type") or {}).get("completed")),
+                "home": by_id.get(comp["home"]["team"]["id"], comp["home"]["team"].get("abbreviation")),
+                "away": by_id.get(comp["away"]["team"]["id"], comp["away"]["team"].get("abbreviation")),
+                "hs": sc(comp["home"]), "as": sc(comp["away"]),
+            }
+        time.sleep(0.1)
+    for t in teams.values():
+        t.pop("id", None)
+
+    players, team_log, recent, upcoming = {}, {}, [], []
+    played = sorted([g for g in games.values() if g["done"]], key=lambda g: g["date"])
+    new = 0
+    for g in played:
+        date, home, away = g["date"][:10], g["home"], g["away"]
+        hs = int(float(g["hs"])) if g["hs"] not in (None, "") else None
+        as_ = int(float(g["as"])) if g["as"] not in (None, "") else None
+        team_log.setdefault(home, []).append([date, away, hs, as_])
+        team_log.setdefault(away, []).append([date, home, as_, hs])
+        recent.append({"id": f"NBL_{g['id']}", "gc": g["id"], "date": g["date"], "home": home, "away": away, "hs": hs, "as": as_})
+        try:
+            box, cached = espn_box(g["id"])
+        except Exception as e:  # noqa: BLE001
+            print("Boxscore fehlt", g["id"], e)
+            continue
+        if not cached:
+            new += 1
+            time.sleep(0.15)
+        for tb in box["players"]:
+            team = by_id.get((tb.get("team") or {}).get("id"), (tb.get("team") or {}).get("abbreviation"))
+            for st in tb.get("statistics") or []:
+                lab = st.get("labels") or st.get("names") or []
+                ix = {k: i for i, k in enumerate(lab)}
+                for a in st.get("athletes") or []:
+                    v = a.get("stats") or []
+                    if not v or "MIN" not in ix:
+                        continue
+                    try:
+                        mins = float(v[ix["MIN"]] or 0)
+                    except ValueError:
+                        mins = 0
+                    if mins <= 0:
+                        continue
+                    num = lambda k: int(float(v[ix[k]])) if k in ix and v[ix[k]] not in ("", "-", None) else 0
+                    tpm = int(str(v[ix["3PT"]]).split("-")[0]) if "3PT" in ix and "-" in str(v[ix["3PT"]]) else 0
+                    pid = str(a["athlete"]["id"])
+                    opp = away if team == home else home
+                    pl = players.setdefault(pid, {"n": a["athlete"].get("displayName"), "t": team, "log": []})
+                    pl["t"] = team
+                    pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm])
+    print("NBL gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
+    return finish("Australien NBL", "NBL", teams, players, team_log, recent,
+                  [g for g in games.values() if not g["done"]], now, lambda g: g["date"], lambda g: (g["home"], g["away"]), lambda g: f"NBL_{g['id']}", lambda g: g["id"])
 
 
 def main():
@@ -184,6 +286,10 @@ def main():
             out["comps"][comp] = build(comp, year, now)
         except Exception as e:  # noqa: BLE001
             print("Fehler", comp, e)
+    try:
+        out["comps"]["N"] = build_nbl(now)
+    except Exception as e:  # noqa: BLE001
+        print("Fehler NBL", e)
     json.dump(out, open("bbeu.json", "w"), separators=(",", ":"))
     print("Größe:", os.path.getsize("bbeu.json"), "Bytes;",
           {c: (len(v["upcoming"]), len(v["players"])) for c, v in out["comps"].items()})
