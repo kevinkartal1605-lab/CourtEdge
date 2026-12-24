@@ -9,8 +9,11 @@ jobs:
           python3 - <<'PY'
           import json, urllib.request
           def get(u): return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read())
-          sb = get("https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard?dates=20261218-20261228")
+          sb = get("https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard")
           evs = sb.get("events", [])
+          for d in ("20261219", "20261220", "20261221", "20261226"):
+              try: evs += get(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard?dates={d}").get("events", [])
+              except Exception as ex: print("DATUM", d, ex)
           print("SPIELE", len(evs))
           for e in evs[:30]: print("EV", e["id"], e["date"], e["name"], e["status"]["type"]["name"])
           done = [e for e in evs if e["status"]["type"]["completed"]]
