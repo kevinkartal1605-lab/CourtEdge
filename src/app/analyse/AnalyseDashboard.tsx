@@ -186,7 +186,7 @@ function Analyse() {
     fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => {
       if (!d?.comps) return;
       const within = (list: { date: string }[], h: number) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length;
-      const soon = (list: { date: string }[] = []) => within(list, 24) || within(list, 48);
+      const soon = (list: { date: string }[] = []) => within(list, 48);
       setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming) });
       const list = (cid: string, lg: string): OneGame[] => (d.comps[cid]?.upcoming ?? []).map((g: { home: string; away: string; date: string }) => ({
         league: lg, home: d.comps[cid].teams[g.home]?.name ?? g.home, away: d.comps[cid].teams[g.away]?.name ?? g.away, date: g.date }));
@@ -451,14 +451,16 @@ function Analyse() {
               // Spiele in den nächsten 24 h je Liga → geschätzte Abfragen
               const nbaIn = (h: number) => (nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length : undefined);
               // heute keine Spiele → Betano nimmt den nächsten Tag mit
-              const nbaSoon = nbaIn(24) === 0 ? nbaIn(48) : nbaIn(24);
+              // geladen werden alle Spiele, für die Betano schon Spielerwetten hat – meist heute und morgen
+              const nbaSoon = nbaIn(48);
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
               const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);
               games.nhl = soonUs(usFix.nhl, 120); games.nfl = soonUs(usFix.nfl, 120);
               if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 120 * 3600e3; }).length;
-              const cost = (id: string) => (games[id] !== undefined ? (1 + (games[id] as number)) * LOOKUP_CENT : undefined);
-              const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? 0.4 : cost(id) ?? 4), 0);
+              // 1 Abfrage Spielliste + 1 + 1 je Spiel
+              const cost = (id: string) => (games[id] !== undefined ? (2 + (games[id] as number)) * LOOKUP_CENT : undefined);
+              const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? LOOKUP_CENT : cost(id) ?? 4), 0);
               return <>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                   {([["ligen", "Ganze Ligen"], ["spiel", "Nur ein Spiel"]] as const).map(([id, l]) => (
@@ -519,7 +521,7 @@ function Analyse() {
               </>;
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague/Eurocup auch im Bereich BB EU)
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen – alle Spiele, für die Betano schon Spielerwetten hat · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague/Eurocup auch im Bereich BB EU)
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}

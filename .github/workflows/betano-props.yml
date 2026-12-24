@@ -178,10 +178,21 @@ jobs:
                       data = {"events": [{**hit, **(full.get("events") or [full])[0]}]}
                       out["gameLoaded"]["found"] = True
               else:
-                  data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=1 if lg in BASKET else 5, markets="all")
-                  # heute keine Spiele (z. B. Heiligabend)? Dann den nächsten Tag mitnehmen – kostet nur 1 Abfrage extra
-                  if lg in BASKET and not [e for e in data.get("events", []) if not e.get("isLive")]:
-                      data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=2, markets="all")
+                  # 1) Spielliste ohne Märkte (1 Abfrage): welche Spiele haben schon Spielerwetten?
+                  #    Spiele mit Spielerwetten haben bei Betano viele Märkte (NBA ~280), ohne nur wenige.
+                  lst = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=6)
+                  rich = [e for e in lst.get("events", []) if not e.get("isLive") and int(e.get("totalMarketsAvailable") or 0) >= 60]
+                  print(lg, "Spiele:", len(lst.get("events", [])), "mit Spielerwetten:", len(rich))
+                  if not rich:
+                      data = {"events": []}
+                  else:
+                      # 2) alle Märkte bis zum Tag des letzten Spiels mit Spielerwetten (1 + 1 je Spiel)
+                      import datetime as _dt
+                      last = max(iso_ms(e.get("startTime")) for e in rich)
+                      days = (_dt.datetime.utcfromtimestamp(last / 1000).date() - _dt.datetime.utcnow().date()).days + 1
+                      data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=max(1, min(6, days)), markets="all")
+                      ids = {str(e.get("eventId")) for e in rich}
+                      data = {"events": [e for e in data.get("events", []) if str(e.get("eventId")) in ids]}
                   out["leagueAt"][lg] = now
               for e in data.get("events", []):
                   if e.get("isLive"): continue
