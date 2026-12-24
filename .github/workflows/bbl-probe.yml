@@ -1,0 +1,20 @@
+name: BBL prüfen
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          q = urllib.parse.urlencode({"country": "DE", "sport": "basketball"})
+          req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor/leagues?{q}", headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}"})
+          d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+          print("META", d.get("meta"))
+          for l in d.get("leagues", []):
+              t = (str(l.get("name")) + " " + str(l.get("region"))).lower()
+              if any(k in t for k in ("austral", "nbl", "germany", "deutsch", "bbl")): print("L", l)
+          PY
