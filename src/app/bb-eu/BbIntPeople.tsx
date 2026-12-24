@@ -39,18 +39,19 @@ const initials = (n: string) => n.split(" ").filter(Boolean).map((w) => w[0]).sl
 
 /* ============================== SPIELER ============================== */
 
-export function BbPlayers({ comp, nextGame, onAdd, focus }: {
+export function BbPlayers({ comp, nextGame, onAdd, focus, onTeam }: {
+  onTeam?: (code: string) => void;
   comp: Comp;
   nextGame: (team: string) => Game | undefined;
   onAdd: (pid: string, m: PMarket, line: number, dir: "OVER" | "UNDER", values: number[]) => void;
-  focus?: string | null;
+  focus?: { pid: string; k: number } | null;
 }) {
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("Alle");
   const [sel, setSel] = useState<string | null>(null);
   const back = useBackNavigation("bbint-player", sel, setSel, null);
   useEffect(() => { setSel(null); setTeam("Alle"); }, [comp.name]);
-  useEffect(() => { if (focus && comp.players[focus]) setSel(focus); }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focus && comp.players[focus.pid]) setSel(focus.pid); }, [focus?.k]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const entries = useMemo(() => Object.entries(comp.players)
     .map(([id, p]) => ({ id, p, pts: p.season?.all?.pts ?? p.proj.pts }))
@@ -60,7 +61,7 @@ export function BbPlayers({ comp, nextGame, onAdd, focus }: {
   const list = entries.filter((e) => (team === "Alle" || e.p.t === team) && (!q || e.p.n.toLowerCase().includes(q) || (comp.teams[e.p.t]?.name ?? e.p.t).toLowerCase().includes(q)));
 
   const chosen = sel ? comp.players[sel] : undefined;
-  if (sel && chosen) return <BbPlayerProfile comp={comp} pid={sel} p={chosen} next={nextGame(chosen.t)} onBack={back} onAdd={onAdd} />;
+  if (sel && chosen) return <BbPlayerProfile comp={comp} pid={sel} p={chosen} next={nextGame(chosen.t)} onBack={back} onAdd={onAdd} onTeam={onTeam} />;
 
   return (
     <section style={{ display: "grid", gap: 20 }}>
@@ -126,7 +127,8 @@ function PlayerCard({ comp, p, onClick }: { comp: Comp; p: Player; onClick: () =
   );
 }
 
-function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd }: {
+function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd, onTeam }: {
+  onTeam?: (code: string) => void;
   comp: Comp; pid: string; p: Player; next?: Game; onBack: () => void;
   onAdd: (pid: string, m: PMarket, line: number, dir: "OVER" | "UNDER", values: number[]) => void;
 }) {
@@ -175,7 +177,7 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd }: {
         <div className={styles.profileHeaderInfo}>
           <span className={styles.sectionEyebrow}>SPIELERPROFIL · {comp.name.toUpperCase()}</span>
           <h2>{p.n}</h2>
-          <span className={styles.profileTeam}><Crest comp={comp} code={p.t} size={27} />{comp.teams[p.t]?.name ?? p.t}</span>
+          <button type="button" onClick={() => onTeam?.(p.t)} className={styles.profileTeam} style={{ background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer" }}><Crest comp={comp} code={p.t} size={27} />{comp.teams[p.t]?.name ?? p.t} ›</button>
           <p>{s?.all?.g ?? p.log.length} absolvierte Spiele · {vt(s?.all?.min ?? p.proj.minSeason)} Minuten pro Spiel</p>
           {next && <p style={{ marginTop: 2 }}>Nächstes Spiel: {next.home === p.t ? "vs" : "@"} {comp.teams[next.home === p.t ? next.away : next.home]?.name} · {new Date(next.date).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>}
         </div>
@@ -355,7 +357,8 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd }: {
 
 /* ============================== TEAMS ============================== */
 
-export function BbTeams({ comp, nextGame, onAddTeam, onPlayer }: {
+export function BbTeams({ comp, nextGame, onAddTeam, onPlayer, focus }: {
+  focus?: { code: string; k: number } | null;
   comp: Comp;
   nextGame: (team: string) => Game | undefined;
   onAddTeam: (team: string, line: number, dir: "OVER" | "UNDER", values: number[]) => void;
@@ -364,6 +367,7 @@ export function BbTeams({ comp, nextGame, onAddTeam, onPlayer }: {
   const [sel, setSel] = useState("");
   const back = useBackNavigation("bbint-team", sel, setSel, "");
   useEffect(() => { setSel(""); }, [comp.name]);
+  useEffect(() => { if (focus && comp.teams[focus.code]) setSel(focus.code); }, [focus?.k]); // eslint-disable-line react-hooks/exhaustive-deps
   const [period, setPeriod] = useState<5 | 10 | 15>(10);
   const [venue, setVenue] = useState<"all" | "H" | "A">("all");
   const [kind, setKind] = useState<"scored" | "allowed">("scored");
