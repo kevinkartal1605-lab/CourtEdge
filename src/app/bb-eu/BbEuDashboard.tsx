@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { LayoutDashboard, Radio, Swords, Users, BarChart3, Layers3, Ticket, Plus, Check, Search } from "lucide-react";
+import { LayoutDashboard, Radio, Swords, Users, BarChart3, Layers3, Ticket, Plus, Check } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
 import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
 import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
 import { normalCdf } from "@/lib/nba/picks";
 import { atLeast, over, under } from "@/lib/sport/settle";
+import { BbPlayers, BbTeams, type PMarket } from "./BbIntPeople";
 
 /**
  * BB Int. – Euroleague, Eurocup, BBL und NBL. Daten aus /api/bbeu (kostenloser Abruf alle 2 h).
@@ -15,11 +16,12 @@ import { atLeast, over, under } from "@/lib/sport/settle";
  * Chance = halb Trefferquote der letzten 15 Spiele, halb Prognose ± Streuung.
  */
 
-export type Log = [string, string, "H" | "A", number, number, number, number, number]; // datum, gegner, H/A, min, pts, reb, ast, 3pm
-export type Player = { n: string; t: string; log: Log[]; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
+export type Log = [string, string, "H" | "A", number, number, number, number, number, (number | null)?, (number | null)?, (number | null)?, (number | null)?, (number | null)?]; // datum, gegner, H/A, min, pts, reb, ast, 3pm, fgm, fga, 3pa, ftm, fta
+export type SeasonLine = { g: number; min: number; pts: number; reb: number; ast: number; tpm: number; fgm?: number; fga?: number; tpa?: number; ftm?: number; fta?: number };
+export type Player = { n: string; t: string; log: Log[]; season?: { all: SeasonLine | null; H: SeasonLine | null; A: SeasonLine | null }; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
 export type Game = { id: string; gc: number; date: string; round?: number; home: string; away: string; projHome: number; projAway: number; players: { home: string[]; away: string[] } };
 export type TableRow = { t: string; w: number; l: number; pf: number; pa: number; f: string };
-export type Comp = { table?: TableRow[]; name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number][]> };
+export type Comp = { table?: TableRow[]; name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number, ("H" | "A")?][]> };
 export type Data = { at: number; comps: Record<string, Comp> };
 
 type View = "overview" | "live" | "games" | "players" | "teams" | "combined" | "slips";
@@ -36,8 +38,8 @@ const TITLES = {
   overview: { title: "Dashboard", text: "Euroleague, Eurocup, BBL und NBL auf einen Blick." },
   live: { title: "Live", text: "Laufende Spiele und heutige Ergebnisse." },
   games: { title: "Begegnungen", text: "Prognosen, Betano-Tipps und Spieler je Spiel." },
-  players: { title: "Spieler", text: "Werte, Minuten und letzte Spiele." },
-  teams: { title: "Teams", text: "Tabelle, Form und Kader." },
+  players: { title: "Spieler", text: "Profile, Linien und Spielprotokoll." },
+  teams: { title: "Teams", text: "Punkte-Verlauf, Ergebnisse und Kader." },
   combined: { title: "Kombi", text: "Deine BB-Int.-Kombi." },
   slips: { title: "Scheine", text: "Deine gespeicherten BB-Int.-Scheine." },
 };
@@ -205,6 +207,28 @@ function BbEu() {
     }
   };
 
+  const [playerFocus, setPlayerFocus] = useState<string | null>(null);
+  const nextGame = (code: string) => games.find((g) => g.home === code || g.away === code);
+  /** Aus dem Spielerprofil: Tipp fürs nächste Spiel des Spielers */
+  const addPlayerPick = (pid: string, m: PMarket, line: number, dir: "OVER" | "UNDER") => {
+    if (!comp || m === "dd") return;
+    const p = comp.players[pid];
+    const g = p && nextGame(p.t);
+    if (!g) return;
+    addLeg(g, pid, m, line, dir, rate(p, m, line, dir));
+  };
+  /** Aus dem Teamprofil: Team-Punkte im nächsten Spiel (Werte = gewählte letzte Spiele) */
+  const addTeamPoints = (code: string, line: number, dir: "OVER" | "UNDER", values: number[]) => {
+    const g = nextGame(code);
+    if (!g) return;
+    const side = g.home === code ? "H" : "A";
+    const hits = values.filter((v) => (dir === "OVER" ? v >= line : v < line)).length;
+    const pick = `${dir === "OVER" ? "Über" : "Unter"} ${de(line)}`;
+    slip.add({ id: `bbeu:${g.id}:teampts:${code}:${dir}:${line}`, sport: "BB EU", eventId: g.id, date: g.date, matchLabel: `${name(g.away)} @ ${name(g.home)}`,
+      label: `${name(code)} ${pick} Punkte`, rate: values.length ? pct(hits / values.length) : undefined, values, line, dir, market: "Team-Punkte", pick,
+      spec: dir === "OVER" ? atLeast(side, line) : under(side, line) });
+  };
+
   /** Beste Tipps NUR aus Betano-Linien (Punkte-Leiter): je Spieler die höchste Stufe mit mind. 75 % */
   const betanoTips = (g: Game) => {
     if (!comp) return { bev: undefined, tips: [] as { pid: string; line: number; r: ReturnType<typeof rate>; odds: number }[] };
@@ -324,9 +348,9 @@ function BbEu() {
 
         {view === "live" && comp && <LiveView comp={comp} compId={compId} />}
 
-        {view === "players" && comp && <PlayersView comp={comp} />}
+        {view === "players" && comp && <BbPlayers comp={comp} nextGame={nextGame} onAdd={addPlayerPick} focus={playerFocus} />}
 
-        {view === "teams" && comp && <TeamsView comp={comp} />}
+        {view === "teams" && comp && <BbTeams comp={comp} nextGame={nextGame} onAddTeam={addTeamPoints} onPlayer={(pid) => { setPlayerFocus(pid); setView("players"); }} />}
 
         {view === "games" && comp && games.length === 0 && <section style={card}>Keine {comp.name}-Spiele in den nächsten 8 Tagen.</section>}
         {view === "games" && comp && games.length > 0 && (
@@ -431,152 +455,6 @@ function TableView({ comp, rows }: { comp: Comp; rows: TableRow[] }) {
       })}
     </div>
   );
-}
-
-function TeamsView({ comp }: { comp: Comp }) {
-  const [team, setTeam] = useState<string | null>(null);
-  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
-  const rows = comp.table ?? Object.keys(comp.teams).map((t) => ({ t, w: 0, l: 0, pf: 0, pa: 0, f: "" }));
-  const roster = team ? Object.entries(comp.players).filter(([, p]) => p.t === team).sort((a, b) => b[1].proj.min - a[1].proj.min) : [];
-  const log = team ? comp.teamLog[team] ?? [] : [];
-  return <>
-    <section style={card}>
-      <h2 style={{ margin: 0, fontSize: 22 }}>Tabelle {comp.name}</h2>
-      <TableView comp={comp} rows={rows} />
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-        {rows.map((r) => (
-          <button key={r.t} type="button" onClick={() => setTeam(team === r.t ? null : r.t)}
-            style={{ display: "flex", alignItems: "center", gap: 5, minHeight: 34, padding: "0 10px", borderRadius: 999, border: `1px solid ${team === r.t ? C.gold : C.border}`, background: team === r.t ? "rgba(232,179,57,.12)" : "transparent", color: C.text, fontWeight: 700, cursor: "pointer" }}>
-            <Crest comp={comp} code={r.t} size={16} /> {r.t}
-          </button>
-        ))}
-      </div>
-    </section>
-    {team && (
-      <section style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
-        <h2 style={{ margin: 0, fontSize: 20, display: "flex", alignItems: "center", gap: 8 }}><Crest comp={comp} code={team} size={26} /> {comp.teams[team]?.name}</h2>
-        <div style={{ color: C.muted, fontSize: 13 }}>Letzte Spiele: {log.slice(0, 8).map((r) => `${r[2] > r[3] ? "S" : "N"} ${r[2]}:${r[3]} ${r[1]}`).join(" · ") || "–"}</div>
-        <div style={{ fontWeight: 800, marginTop: 6 }}>Kader (nach Minuten)</div>
-        {roster.length === 0 && <div style={{ color: C.muted, fontSize: 13 }}>Kaderdaten gibt es nur für Teams mit Spiel in den nächsten Tagen.</div>}
-        {roster.map(([pid, p]) => (
-          <div key={pid} style={{ display: "flex", justifyContent: "space-between", gap: 8, borderTop: `1px solid ${C.border}`, padding: "6px 0", fontSize: 13 }}>
-            <b>{p.n}</b>
-            <span style={{ color: C.muted }}>{de(p.proj.min, 0)} Min · {de(p.proj.pts)} Pkt · {de(p.proj.reb)} Reb · {de(p.proj.ast)} Ast</span>
-          </div>
-        ))}
-      </section>
-    )}
-  </>;
-}
-
-function PlayersView({ comp }: { comp: Comp }) {
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
-  const list = Object.entries(comp.players)
-    .filter(([, p]) => !q || normN(p.n).includes(normN(q)) || normN(comp.teams[p.t]?.name ?? p.t).includes(normN(q)))
-    .sort((a, b) => b[1].proj.pts - a[1].proj.pts).slice(0, 80);
-  return (
-    <section style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, border: `1px solid ${C.border}`, borderRadius: 12, padding: "0 10px", background: C.bg }}>
-        <Search size={16} color={C.muted} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Spieler oder Team suchen" aria-label="Spieler suchen"
-          style={{ flex: 1, minHeight: 44, border: 0, outline: "none", background: "transparent", color: C.text, fontSize: 16 }} />
-      </label>
-      <div style={{ color: C.muted, fontSize: 12 }}>Spieler mit Spiel in den nächsten Tagen · sortiert nach Punkte-Prognose</div>
-      {list.map(([pid, p]) => {
-        const on = open === pid;
-        const l5 = p.log.slice(0, 5);
-        const a = (i: number) => de(l5.reduce((s, r) => s + (r[i] as number), 0) / Math.max(1, l5.length));
-        return (
-          <div key={pid} style={{ borderTop: `1px solid ${C.border}`, padding: "8px 0" }}>
-            <button type="button" onClick={() => setOpen(on ? null : pid)} style={{ display: "flex", width: "100%", alignItems: "center", gap: 8, background: "none", border: 0, color: C.text, textAlign: "left", cursor: "pointer", padding: 0 }}>
-              <Crest comp={comp} code={p.t} size={20} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 800 }}>{p.n}</div>
-                <div style={{ color: C.muted, fontSize: 12 }}>{comp.teams[p.t]?.name ?? p.t} · ~{de(p.proj.min, 0)} Min.</div>
-              </div>
-              <div style={{ textAlign: "right", fontSize: 12, color: C.muted }}>
-                <div><b style={{ color: C.gold, fontSize: 15 }}>{de(p.proj.pts)}</b> Pkt</div>
-                <div>{de(p.proj.reb)} Reb · {de(p.proj.ast)} Ast</div>
-              </div>
-            </button>
-            {on && (
-              <div style={{ marginTop: 8, fontSize: 12 }}>
-                <div style={{ color: C.muted, marginBottom: 4 }}>Ø letzte 5: {a(4)} Pkt · {a(5)} Reb · {a(6)} Ast · {a(7)} Dreier · {a(3)} Min.</div>
-                <div style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) 34px 34px 34px 34px 34px", gap: 4, color: C.muted, fontWeight: 800 }}>
-                  <span>Datum</span><span>Gegner</span><span>MIN</span><span>PKT</span><span>REB</span><span>AST</span><span>3P</span>
-                </div>
-                {p.log.map((r, i) => (
-                  <div key={i} style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) 34px 34px 34px 34px 34px", gap: 4, padding: "3px 0", borderTop: `1px solid ${C.border}` }}>
-                    <span>{r[0].slice(8, 10)}.{r[0].slice(5, 7)}.</span><span>{r[2] === "H" ? "vs" : "@"} {r[1]}</span>
-                    <span>{Math.round(r[3])}</span><b>{r[4]}</b><span>{r[5]}</span><span>{r[6]}</span><span>{r[7]}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {list.length === 0 && <div style={{ color: C.muted }}>Kein Spieler gefunden.</div>}
-    </section>
-  );
-}
-
-/** Live: laufende Spiele (NBL über ESPN, Euroleague/Eurocup offiziell), dazu heutige Ergebnisse */
-function LiveView({ comp, compId }: { comp: Comp; compId: string }) {
-  type LG = { key: string; home: string; away: string; hs?: number; as?: number; state: "pre" | "in" | "post"; clock?: string };
-  const [live, setLive] = useState<LG[] | null>(null);
-  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
-  const started = comp.upcoming.filter((g) => Date.parse(g.date) < Date.now() && Date.parse(g.date) > Date.now() - 4 * 3600e3);
-  const next = comp.upcoming.filter((g) => Date.parse(g.date) >= Date.now()).slice(0, 4);
-  useEffect(() => {
-    let alive = true;
-    const url = compId === "N" ? "/api/bbint-live?comp=N"
-      : (compId === "E" || compId === "U") && started.length ? `/api/bbint-live?comp=${compId}&season=${comp.season}&gc=${started.map((g) => g.gc).join(",")}` : null;
-    if (!url) { setLive([]); return; }
-    const read = () => fetch(url, { cache: "no-store" }).then((r) => r.json()).then((d) => alive && setLive(d.games ?? [])).catch(() => alive && setLive([]));
-    read();
-    const t = setInterval(read, 30000);
-    return () => { alive = false; clearInterval(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compId, comp.season, started.map((g) => g.gc).join(",")]);
-  const running = (live ?? []).filter((g) => g.state === "in");
-  const today = new Date().toISOString().slice(0, 10);
-  const doneToday = [...(live ?? []).filter((g) => g.state === "post"), ...comp.recent.filter((r) => r.date.slice(0, 10) === today && !(live ?? []).some((l) => l.key === r.id)).map((r) => ({ key: r.id, home: r.home, away: r.away, hs: r.hs, as: r.as, state: "post" as const, clock: "Ende" }))];
-  const Row = ({ g }: { g: LG }) => (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800 }}><Crest comp={comp} code={g.away} /> {comp.teams[g.away]?.name ?? g.away}</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, marginTop: 4 }}><Crest comp={comp} code={g.home} /> {comp.teams[g.home]?.name ?? g.home}</div>
-      </div>
-      <div style={{ textAlign: "right" }}>
-        <div style={{ fontWeight: 900, fontSize: 18 }}>{Number.isFinite(g.as) ? g.as : "–"} : {Number.isFinite(g.hs) ? g.hs : "–"}</div>
-        <div style={{ fontSize: 12, color: g.state === "in" ? C.red : C.muted, fontWeight: 800 }}>{g.state === "in" ? `● ${g.clock ?? "Live"}` : g.clock}</div>
-      </div>
-    </div>
-  );
-  return <>
-    <section style={card}>
-      <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Gerade live</h2>
-      {compId === "B" && <p style={{ margin: 0, color: C.muted, fontSize: 13 }}>Für die BBL gibt es keine offene Live-Quelle. Ergebnisse kommen mit dem nächsten Abruf (alle 2 Stunden).</p>}
-      {compId !== "B" && live === null && <div style={{ color: C.muted }}>Lade …</div>}
-      {compId !== "B" && live && running.length === 0 && <div style={{ color: C.muted }}>Gerade läuft kein {comp.name}-Spiel.</div>}
-      {running.map((g) => <Row key={g.key} g={g} />)}
-    </section>
-    {doneToday.length > 0 && (
-      <section style={card}>
-        <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Heute beendet</h2>
-        {doneToday.map((g) => <Row key={g.key} g={g} />)}
-      </section>
-    )}
-    {next.length > 0 && (
-      <section style={card}>
-        <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Als Nächstes</h2>
-        {next.map((g) => <Row key={g.id} g={{ key: g.id, home: g.home, away: g.away, state: "pre", clock: when(g.date) }} />)}
-      </section>
-    )}
-  </>;
 }
 
 /** Eine Spielerzeile: Prognose, letzte Spiele, Linie eintragen → Chance, in die Kombi */

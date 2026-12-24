@@ -109,8 +109,8 @@ def build(comp, year, now):
         gc, date = g["gameCode"], (g.get("utcDate") or g.get("date"))[:10]
         home, away = g["local"]["club"]["code"], g["road"]["club"]["code"]
         hs, as_ = g["local"].get("score"), g["road"].get("score")
-        team_log.setdefault(home, []).append([date, away, hs, as_])
-        team_log.setdefault(away, []).append([date, home, as_, hs])
+        team_log.setdefault(home, []).append([date, away, hs, as_, "H"])
+        team_log.setdefault(away, []).append([date, home, as_, hs, "A"])
         recent.append({"id": f"{season}_{gc}", "gc": gc, "date": g.get("utcDate"), "home": home, "away": away, "hs": hs, "as": as_})
         cached = os.path.exists(f"{CACHE}/{season}_{gc}.json")
         try:
@@ -135,7 +135,10 @@ def build(comp, year, now):
                 pl = players.setdefault(pid, {"n": name_of(p.get("Player")), "t": team, "log": []})
                 pl["t"] = team  # letzter Verein (Wechsel während der Saison)
                 pl["log"].append([date, opp, ha, mins, int(p.get("Points") or 0), int(p.get("TotalRebounds") or 0),
-                                  int(p.get("Assistances") or 0), int(p.get("FieldGoalsMade3") or 0)])
+                                  int(p.get("Assistances") or 0), int(p.get("FieldGoalsMade3") or 0),
+                                  int(p.get("FieldGoalsMade2") or 0) + int(p.get("FieldGoalsMade3") or 0),
+                                  int(p.get("FieldGoalsAttempted2") or 0) + int(p.get("FieldGoalsAttempted3") or 0),
+                                  int(p.get("FieldGoalsAttempted3") or 0), int(p.get("FreeThrowsMade") or 0), int(p.get("FreeThrowsAttempted") or 0)])
     print(season, "gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
     return finish(COMPS[comp], season, teams, players, team_log, recent, [g for g in games if not g.get("played")], now,
                   lambda g: g.get("utcDate") or g.get("date"), lambda g: (g["local"]["club"]["code"], g["road"]["club"]["code"]),
@@ -147,6 +150,19 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
 
     # neueste zuerst, 15 Spiele
     for pl in players.values():
+        # Saisonwerte (alle Spiele, vor dem Kürzen) – gesamt, Heim, Auswärts
+        def season_of(rows):
+            if not rows:
+                return None
+            out = {"g": len(rows), "min": round(avg([r[3] for r in rows]), 1), "pts": round(avg([r[4] for r in rows]), 1),
+                   "reb": round(avg([r[5] for r in rows]), 1), "ast": round(avg([r[6] for r in rows]), 1), "tpm": round(avg([r[7] for r in rows]), 2)}
+            for k, i in (("fgm", 8), ("fga", 9), ("tpa", 10), ("ftm", 11), ("fta", 12)):
+                vals = [r[i] for r in rows if len(r) > i and r[i] is not None]
+                if vals:
+                    out[k] = round(avg(vals), 2)
+            return out
+        pl["season"] = {"all": season_of(pl["log"]), "H": season_of([r for r in pl["log"] if r[2] == "H"]),
+                        "A": season_of([r for r in pl["log"] if r[2] == "A"])}
         pl["log"] = sorted(pl["log"], key=lambda r: r[0], reverse=True)[:15]
         cols = list(zip(*pl["log"])) if pl["log"] else [[]] * 8
         pts, reb, ast, tpm, mins = list(cols[4]), list(cols[5]), list(cols[6]), list(cols[7]), list(cols[3])
@@ -199,8 +215,10 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
             "players": {"home": roster(home), "away": roster(away)},
         })
 
-    # Nur Spieler behalten, die in anstehenden Spielen dabei sind (hält die Datei klein)
-    keep = {pid for u in upcoming for side in ("home", "away") for pid in u["players"][side]}
+    # Alle Spieler behalten, die in den letzten 60 Tagen gespielt haben (Spieler- und Teams-Bereich)
+    cutoff = (now - dt.timedelta(days=60)).strftime("%Y-%m-%d")
+    keep = {pid for pid, p in players.items() if p["log"] and p["log"][0][0] >= cutoff}
+    keep |= {pid for u in upcoming for side in ("home", "away") for pid in u["players"][side]}
     return {
         "name": name, "season": season, "teams": teams, "upcoming": upcoming,
         "recent": recent[-12:][::-1],
@@ -264,8 +282,8 @@ def build_nbl(now):
         date, home, away = g["date"][:10], g["home"], g["away"]
         hs = int(float(g["hs"])) if g["hs"] not in (None, "") else None
         as_ = int(float(g["as"])) if g["as"] not in (None, "") else None
-        team_log.setdefault(home, []).append([date, away, hs, as_])
-        team_log.setdefault(away, []).append([date, home, as_, hs])
+        team_log.setdefault(home, []).append([date, away, hs, as_, "H"])
+        team_log.setdefault(away, []).append([date, home, as_, hs, "A"])
         recent.append({"id": f"NBL_{g['id']}", "gc": g["id"], "date": g["date"], "home": home, "away": away, "hs": hs, "as": as_})
         try:
             box, cached = espn_box(g["id"])
@@ -292,12 +310,22 @@ def build_nbl(now):
                     if mins <= 0:
                         continue
                     num = lambda k: int(float(v[ix[k]])) if k in ix and v[ix[k]] not in ("", "-", None) else 0
-                    tpm = int(str(v[ix["3PT"]]).split("-")[0]) if "3PT" in ix and "-" in str(v[ix["3PT"]]) else 0
+                    def ma(k):
+                        x = str(v[ix[k]]) if k in ix else ""
+                        try:
+                            m_, a_ = x.split("-")
+                            return int(m_), int(a_)
+                        except ValueError:
+                            return None, None
+                    fgm, fga = ma("FG")
+                    tpm, tpa = ma("3PT")
+                    ftm, fta = ma("FT")
+                    tpm = tpm or 0
                     pid = str(a["athlete"]["id"])
                     opp = away if team == home else home
                     pl = players.setdefault(pid, {"n": a["athlete"].get("displayName"), "t": team, "log": []})
                     pl["t"] = team
-                    pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm])
+                    pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm, fgm, fga, tpa, ftm, fta])
                     rows.append((pid, num("PTS"), num("REB"), num("AST"), tpm))
         keep_result(f"NBL_{g['id']}", g["date"], hs, as_, rows, now)
     print("NBL gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
@@ -321,9 +349,32 @@ def bbl_side(t):
     return {"tlc": t.get("tlc"), "name": t.get("name"), "logo": t.get("logoUrl")}
 
 
+BBL_KEYS_SHOWN = []
+
+
+def bbl_shots(ps):
+    """Würfe (Treffer/Versuche): Feldwürfe, Dreier-Versuche, Freiwürfe – Feldnamen tolerant gesucht"""
+    if not BBL_KEYS_SHOWN:
+        BBL_KEYS_SHOWN.append(1)
+        print("BBL-Statistikfelder:", sorted(ps.keys()))
+    def g(*keys):
+        for k in keys:
+            if ps.get(k) is not None:
+                try:
+                    return int(ps[k])
+                except (TypeError, ValueError):
+                    pass
+        return None
+    two_m, two_a = g("twoPointShotsMade", "twoPointFieldGoalsMade"), g("twoPointShotsAttempted", "twoPointFieldGoalsAttempted")
+    three_m, three_a = g("threePointShotsMade"), g("threePointShotsAttempted", "threePointShotsTaken")
+    fgm = g("fieldGoalsMade", "fieldGoalShotsMade") if g("fieldGoalsMade", "fieldGoalShotsMade") is not None else (two_m + three_m if two_m is not None and three_m is not None else None)
+    fga = g("fieldGoalsAttempted", "fieldGoalShotsAttempted") if g("fieldGoalsAttempted", "fieldGoalShotsAttempted") is not None else (two_a + three_a if two_a is not None and three_a is not None else None)
+    return [fgm, fga, three_a, g("freeThrowsMade", "freeThrowShotsMade"), g("freeThrowsAttempted", "freeThrowShotsAttempted")]
+
+
 def bbl_game(gid):
     """Ein Spiel (kompakt). Beendete Spiele werden zwischengespeichert."""
-    path = f"{CACHE}/bbl_{gid}.json"
+    path = f"{CACHE}/bbl2_{gid}.json"
     if os.path.exists(path):
         return json.load(open(path)), True
     pp, _ = page_props(f"{BBL_SITE}/spiele/{gid}")
@@ -342,7 +393,7 @@ def bbl_game(gid):
                 continue
             g["players"].append([str(sp["id"]), f"{sp.get('firstName', '')} {sp.get('lastName', '')}".strip(), g[side]["tlc"], mins,
                                  int(ps.get("points") or 0), int(ps.get("totalRebounds") or 0), int(ps.get("assists") or 0),
-                                 int(ps.get("threePointShotsMade") or 0)])
+                                 int(ps.get("threePointShotsMade") or 0), *bbl_shots(ps)])
     for lst in (pp.get("initialRecentGames") or {}).values():
         for x in lst or []:
             g["near"].append({"id": str(x.get("id")), "comp": x.get("competition"), "date": x.get("scheduledTime"), "status": x.get("status"),
@@ -364,7 +415,7 @@ def build_bbl(now):
     soon = now + dt.timedelta(days=10)
 
     def need(gid):
-        if str(gid) in bad or os.path.exists(f"{CACHE}/bbl_{gid}.json"):
+        if str(gid) in bad or os.path.exists(f"{CACHE}/bbl2_{gid}.json"):
             return False
         st = stubs.get(str(gid))
         if not st:
@@ -392,7 +443,7 @@ def build_bbl(now):
     json.dump(stubs, open(stub_path, "w"))
     games = {}
     for gid in range(lo, hi):
-        path = f"{CACHE}/bbl_{gid}.json"
+        path = f"{CACHE}/bbl2_{gid}.json"
         if os.path.exists(path):
             games[str(gid)] = json.load(open(path))
         elif str(gid) in stubs:
@@ -408,14 +459,14 @@ def build_bbl(now):
     played = sorted([g for g in games.values() if g["done"]], key=lambda g: g["date"])
     for g in played:
         date, home, away = g["date"][:10], g["home"]["tlc"], g["away"]["tlc"]
-        team_log.setdefault(home, []).append([date, away, g["hs"], g["as"]])
-        team_log.setdefault(away, []).append([date, home, g["as"], g["hs"]])
+        team_log.setdefault(home, []).append([date, away, g["hs"], g["as"], "H"])
+        team_log.setdefault(away, []).append([date, home, g["as"], g["hs"], "A"])
         recent.append({"id": f"BBL_{g['id']}", "gc": g["id"], "date": g["date"], "home": home, "away": away, "hs": g["hs"], "as": g["as"]})
-        for pid, name, team, mins, pts, reb, ast, tpm in g["players"]:
+        for pid, name, team, mins, pts, reb, ast, tpm, *shots in g["players"]:
             opp = away if team == home else home
             pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
             pl["t"] = team
-            pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm])
+            pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
         keep_result(f"BBL_{g['id']}", g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now)
     print("BBL Spiele", len(games), "gespielt", len(played), "neu geladen", fetched, "Spieler", len(players))
     open_games = [g for g in games.values() if not g["done"] and g.get("date")]
