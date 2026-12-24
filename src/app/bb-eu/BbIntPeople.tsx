@@ -25,7 +25,7 @@ const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 const dmy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const isDD = (r: Log) => [r[4], r[5], r[6]].filter((v) => v >= 10).length >= 2;
 const valueOf = (r: Log, m: PMarket) => (m === "dd" ? (isDD(r) ? 1 : 0) : (r[PM.find((x) => x.id === m)!.col!] as number));
-const shot = (made?: number | null, att?: number | null) => (made == null || att == null ? "–" : `${vt(made)} / ${vt(att)}`);
+const shot = (made?: number | null, att?: number | null, d = 1) => (made == null || att == null ? "–" : `${vt(made, d)} / ${vt(att, d)}`);
 const shotPct = (made?: number | null, att?: number | null) => (made == null || !att ? "–" : `${((made / att) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })}%`);
 const near = (a: number | undefined, fb: number) => (a && a > 1 ? Math.floor(a - 0.5) + 0.5 : fb);
 
@@ -340,7 +340,7 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd }: {
                   <tr key={`${r[0]}-${i}`}>
                     <td><div style={{ display: "grid", justifyItems: "center", gap: 3 }}><span>{dm(r[0])}</span><Crest comp={comp} code={r[1]} size={22} /></div></td>
                     <td>{comp.teams[r[1]]?.name ?? r[1]}</td><td>{r[2] === "H" ? "Heim" : "Auswärts"}</td><td>{Math.round(r[3])}</td><td>{r[4]}</td><td>{r[5]}</td><td>{r[6]}</td>
-                    <td>{shot(r[8], r[9])}</td><td>{shotPct(r[8], r[9])}</td><td>{shot(r[7], r[10])}</td><td>{shotPct(r[7], r[10])}</td><td>{shot(r[11], r[12])}</td><td>{shotPct(r[11], r[12])}</td>
+                    <td>{shot(r[8], r[9], 0)}</td><td>{shotPct(r[8], r[9])}</td><td>{shot(r[7], r[10], 0)}</td><td>{shotPct(r[7], r[10])}</td><td>{shot(r[11], r[12], 0)}</td><td>{shotPct(r[11], r[12])}</td>
                   </tr>
                 ))}
               </tbody>
@@ -395,7 +395,7 @@ export function BbTeams({ comp, nextGame, onAddTeam, onPlayer }: {
     const r = rowOf(sel);
     const homeAvg = avg(log.filter((x) => x[4] === "H").map((x) => x[2]));
     const awayAvg = avg(log.filter((x) => x[4] === "A").map((x) => x[2]));
-    const roster = Object.entries(comp.players).filter(([, p]) => p.t === sel).sort((a, b) => b[1].proj.min - a[1].proj.min);
+    const roster = Object.entries(comp.players).filter(([, p]) => p.t === sel).sort((a, b) => (b[1].season?.all?.min ?? b[1].proj.min) - (a[1].season?.all?.min ?? a[1].proj.min));
     const canAdd = kind === "scored" && valid && !!next;
     return (
       <div className={styles.teamStatsRoot}>
