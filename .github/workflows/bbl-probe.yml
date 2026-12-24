@@ -18,11 +18,18 @@ jobs:
               st, g = raw(u)
               m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S)
               return st, (json.loads(m.group(1))["props"]["pageProps"] if m else None)
-          for path in ["/teams/413/2026", "/teams/413"]:
-              st, pp = nd("https://www.easycredit-bbl.de" + path)
-              for k in ("games", "scheduledGames"):
-                  v = (pp or {}).get(k) or {}
-                  items = v.get("items") or []
-                  print("TG", path, k, len(items), [x for x in v.keys() if x != "items"], json.dumps({x: v[x] for x in v if x != "items"})[:300])
-                  print("TGI", [(x["id"], x["competition"], x["status"], x["scheduledTime"][:10]) for x in items][:40])
+          import concurrent.futures as cf
+          def chk(gid):
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(f"https://www.easycredit-bbl.de/spiele/{gid}", headers=UA), timeout=40)
+                  h = r.read(400000).decode("utf-8", "ignore")
+                  m = re.search(r'"competition":"(\w+)"', h); d = re.search(r'"scheduledTime":"([^"]+)"', h)
+                  return gid, (m.group(1) if m else "?"), (d.group(1)[:10] if d else "?")
+              except Exception as e:
+                  return gid, None, str(e)[:20]
+          with cf.ThreadPoolExecutor(8) as ex:
+              res = list(ex.map(chk, range(2006500, 2007060)))
+          ok = [r for r in res if r[1]]
+          print("VALID", len(ok))
+          for r in ok: print("V", *r)
           PY
