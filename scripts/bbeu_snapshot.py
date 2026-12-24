@@ -24,6 +24,22 @@ UA = {"User-Agent": "Mozilla/5.0 (CourtEdge)"}
 CACHE = ".cache/bbeu"
 COMPS = {"E": "Euroleague", "U": "Eurocup"}
 os.makedirs(CACHE, exist_ok=True)
+# Ergebnisse + Spielerwerte der letzten Tage (NBL/BBL) für die Tipp-Auswertung
+RES, BOX = {}, {}
+
+
+def keep_result(gid, date, hs, as_, rows, now):
+    """rows: [(pid, pts, reb, ast, tpm)]"""
+    try:
+        when = dt.datetime.fromisoformat(str(date).replace(".000Z", "Z").replace("Z", "+00:00"))
+    except Exception:  # noqa: BLE001
+        return
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=dt.timezone.utc)
+    if now - when > dt.timedelta(days=5):
+        return
+    RES[gid] = {"hs": hs, "as": as_}
+    BOX[gid] = {pid: [pts, reb, ast, tpm] for pid, pts, reb, ast, tpm in rows}
 
 
 def get(url, tries=3):
@@ -250,6 +266,7 @@ def build_nbl(now):
         if not cached:
             new += 1
             time.sleep(0.15)
+        rows = []
         for tb in box["players"]:
             team = by_id.get((tb.get("team") or {}).get("id"), (tb.get("team") or {}).get("abbreviation"))
             for st in tb.get("statistics") or []:
@@ -272,9 +289,114 @@ def build_nbl(now):
                     pl = players.setdefault(pid, {"n": a["athlete"].get("displayName"), "t": team, "log": []})
                     pl["t"] = team
                     pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm])
+                    rows.append((pid, num("PTS"), num("REB"), num("AST"), tpm))
+        keep_result(f"NBL_{g['id']}", g["date"], hs, as_, rows, now)
     print("NBL gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
     return finish("Australien NBL", "NBL", teams, players, team_log, recent,
                   [g for g in games.values() if not g["done"]], now, lambda g: g["date"], lambda g: (g["home"], g["away"]), lambda g: f"NBL_{g['id']}", lambda g: g["id"])
+
+
+# ---------- BBL (Deutschland) über die Spielseiten von easycredit-bbl.de ----------
+BBL_SITE = "https://www.easycredit-bbl.de"
+
+
+def page_props(url):
+    import re
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CourtEdge)", "Accept": "text/html"})
+    html = urllib.request.urlopen(req, timeout=40).read().decode("utf-8", "ignore")
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    return json.loads(m.group(1))["props"]["pageProps"] if m else {}, html
+
+
+def bbl_side(t):
+    return {"tlc": t.get("tlc"), "name": t.get("name"), "logo": t.get("logoUrl")}
+
+
+def bbl_game(gid):
+    """Ein Spiel (kompakt). Beendete Spiele werden zwischengespeichert."""
+    path = f"{CACHE}/bbl_{gid}.json"
+    if os.path.exists(path):
+        return json.load(open(path)), True
+    pp, _ = page_props(f"{BBL_SITE}/spiele/{gid}")
+    gd = pp.get("initialGameData") or {}
+    gs = pp.get("initialGameStats") or {}
+    res = gd.get("result") or {}
+    done = gd.get("status") in ("OFFICIAL", "POST", "FINAL", "ENDED") and res.get("homeTeamFinalScore") is not None
+    g = {"id": str(gid), "comp": gd.get("competition"), "date": gd.get("scheduledTime"), "status": gd.get("status"), "done": done,
+         "home": bbl_side(gd.get("homeTeam") or {}), "away": bbl_side(gd.get("guestTeam") or {}),
+         "hs": res.get("homeTeamFinalScore"), "as": res.get("guestTeamFinalScore"), "players": [], "near": []}
+    for side, key in (("home", "homeTeam"), ("away", "guestTeam")):
+        for ps in (gs.get(key) or {}).get("playerStats") or []:
+            sp = ps.get("seasonPlayer") or {}
+            mins = round(int(ps.get("secondsPlayed") or 0) / 60, 1)
+            if mins <= 0 or not sp.get("id"):
+                continue
+            g["players"].append([str(sp["id"]), f"{sp.get('firstName', '')} {sp.get('lastName', '')}".strip(), g[side]["tlc"], mins,
+                                 int(ps.get("points") or 0), int(ps.get("totalRebounds") or 0), int(ps.get("assists") or 0),
+                                 int(ps.get("threePointShotsMade") or 0)])
+    for lst in (pp.get("initialRecentGames") or {}).values():
+        for x in lst or []:
+            g["near"].append({"id": str(x.get("id")), "comp": x.get("competition"), "date": x.get("scheduledTime"), "status": x.get("status"),
+                              "home": bbl_side(x.get("homeTeam") or {}), "away": bbl_side(x.get("guestTeam") or {})})
+    if done:
+        json.dump(g, open(path, "w"))
+    return g, False
+
+
+def build_bbl(now):
+    import re
+    _, html = page_props(BBL_SITE + "/")
+    queue = list(dict.fromkeys(re.findall(r'/spiele/(\d{6,8})', html)))
+    seen, games, fetched = set(), {}, 0
+    soon = now + dt.timedelta(days=10)
+    while queue and len(seen) < 500:
+        gid = queue.pop(0)
+        if gid in seen:
+            continue
+        seen.add(gid)
+        try:
+            g, cached = bbl_game(gid)
+        except Exception as e:  # noqa: BLE001
+            print("BBL-Spiel fehlt", gid, e)
+            continue
+        if not cached:
+            fetched += 1
+            time.sleep(0.2)
+        if g["comp"] and g["comp"] != "BBL":
+            continue
+        games[gid] = g
+        for x in g["near"]:
+            if x["comp"] != "BBL" or x["id"] in seen:
+                continue
+            when = dt.datetime.fromisoformat(x["date"].replace("Z", "+00:00")) if x.get("date") else None
+            if when and when > soon:
+                # weit in der Zukunft: Seite nicht laden, nur merken
+                games.setdefault(x["id"], {**x, "done": False, "hs": None, "as": None, "players": [], "near": []})
+                seen.add(x["id"])
+                continue
+            queue.append(x["id"])
+    teams, players, team_log, recent = {}, {}, {}, []
+    for g in games.values():
+        for side in ("home", "away"):
+            t = g[side]
+            if t.get("tlc"):
+                teams[t["tlc"]] = {"name": t["name"], "crest": t["logo"]}
+    played = sorted([g for g in games.values() if g["done"]], key=lambda g: g["date"])
+    for g in played:
+        date, home, away = g["date"][:10], g["home"]["tlc"], g["away"]["tlc"]
+        team_log.setdefault(home, []).append([date, away, g["hs"], g["as"]])
+        team_log.setdefault(away, []).append([date, home, g["as"], g["hs"]])
+        recent.append({"id": f"BBL_{g['id']}", "gc": g["id"], "date": g["date"], "home": home, "away": away, "hs": g["hs"], "as": g["as"]})
+        for pid, name, team, mins, pts, reb, ast, tpm in g["players"]:
+            opp = away if team == home else home
+            pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
+            pl["t"] = team
+            pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm])
+        keep_result(f"BBL_{g['id']}", g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now)
+    print("BBL Spiele", len(games), "gespielt", len(played), "neu geladen", fetched, "Spieler", len(players))
+    open_games = [g for g in games.values() if not g["done"] and g.get("date")]
+    return finish("easyCredit BBL", "BBL", teams, players, team_log, recent, open_games, now,
+                  lambda g: g["date"].replace(".000Z", "Z"), lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"BBL_{g['id']}", lambda g: g["id"])
 
 
 def main():
@@ -286,10 +408,14 @@ def main():
             out["comps"][comp] = build(comp, year, now)
         except Exception as e:  # noqa: BLE001
             print("Fehler", comp, e)
-    try:
-        out["comps"]["N"] = build_nbl(now)
-    except Exception as e:  # noqa: BLE001
-        print("Fehler NBL", e)
+    for key, fn in (("N", build_nbl), ("B", build_bbl)):
+        try:
+            out["comps"][key] = fn(now)
+        except Exception as e:  # noqa: BLE001
+            print("Fehler", key, e)
+    # Kleine Ergebnisliste für die Auswertung der Tipps (NBL/BBL): letzte 5 Tage
+    out_res = {"at": out["at"], "games": RES, "box": BOX}
+    json.dump(out_res, open("bbint-results.json", "w"), separators=(",", ":"))
     json.dump(out, open("bbeu.json", "w"), separators=(",", ":"))
     print("Größe:", os.path.getsize("bbeu.json"), "Bytes;",
           {c: (len(v["upcoming"]), len(v["players"])) for c, v in out["comps"].items()})
