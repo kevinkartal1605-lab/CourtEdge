@@ -18,17 +18,21 @@ jobs:
               st, g = raw(u)
               m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S)
               return st, (json.loads(m.group(1))["props"]["pageProps"] if m else None)
-          st, pp = nd("https://www.easycredit-bbl.de/saison/spielplaene_liga-pokalspiele")
-          print("SP", st, list((pp or {}).keys()))
+          for u in ["https://api.basketball-bundesliga.de/calendar/ical/all-games", "https://www.easycredit-bbl.de/calendar/ical/all-games"]:
+              st, t = raw(u)
+              print("ICAL", u, st, len(t)); print("ICALTXT", t[:1500].replace("\r\n", " | "))
+              print("ICALIDS", len(set(re.findall(r'spiele/(\d+)', t))))
+          st, pp = nd("https://www.easycredit-bbl.de/saison/aktuelle-spiele")
           txt = json.dumps(pp or {})
-          ids = sorted(set(re.findall(r'"id": "(20\d{5})"', txt)))
-          print("SPIDS", len(ids), ids[:5], ids[-5:])
-          print("SPPRE", json.dumps((pp or {}).get("preloadedWidgetData"))[:1500])
-          for gid in ["2006790", "2006700", "2006600"]:
-              st, pp = nd(f"https://www.easycredit-bbl.de/spiele/{gid}")
-              if not pp: print("G", gid, st); continue
-              gd = pp.get("initialGameData") or {}
-              print("G", gid, gd.get("status"), gd.get("scheduledTime"), (gd.get("homeTeam") or {}).get("tlc"), (gd.get("guestTeam") or {}).get("tlc"), json.dumps(gd.get("result"))[:200])
-              gs = pp.get("initialGameStats")
-              if gs: print("GS", gid, json.dumps(gs)[:2500]); break
+          print("AK", st, len(txt), sorted(set(re.findall(r'"id": "(20\d{5})"', txt)))[:40])
+          # beendetes Spiel suchen: letzte Spiele aus initialRecentGames
+          st, pp = nd("https://www.easycredit-bbl.de/spiele/2006802")
+          rg = pp.get("initialRecentGames") or {}
+          print("RGKEYS", list(rg.keys()), {k: len(v) for k, v in rg.items() if isinstance(v, list)})
+          past = [g for k, v in rg.items() if isinstance(v, list) for g in v if g.get("status") not in ("PRE",)]
+          print("PAST", [(g["id"], g["status"]) for g in past][:10])
+          if past:
+              st, pp = nd(f"https://www.easycredit-bbl.de/spiele/{past[0]['id']}")
+              print("GS", json.dumps(pp.get("initialGameStats"))[:3000])
+              print("RES", json.dumps(pp.get("initialGameData", {}).get("result"))[:400])
           PY
