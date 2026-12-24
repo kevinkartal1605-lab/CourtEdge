@@ -158,6 +158,14 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
             "sdAst": round(max(1.2, statistics.pstdev(ast) if len(ast) > 1 else 1.2), 1),
             "games": len(pts),
         }
+    # Tabelle aus allen Saisonspielen (vor dem Kürzen auf 15)
+    table = []
+    for code, rows in team_log.items():
+        ok = [r for r in rows if r[2] is not None and r[3] is not None]
+        w = sum(1 for r in ok if r[2] > r[3])
+        last5 = "".join("S" if r[2] > r[3] else "N" for r in sorted(ok, key=lambda r: r[0], reverse=True)[:5])
+        table.append({"t": code, "w": w, "l": len(ok) - w, "pf": round(avg([r[2] for r in ok]), 1), "pa": round(avg([r[3] for r in ok]), 1), "f": last5})
+    table.sort(key=lambda x: (-(x["w"] / max(1, x["w"] + x["l"])), -(x["pf"] - x["pa"])))
     for code in team_log:
         team_log[code] = sorted(team_log[code], key=lambda r: r[0], reverse=True)[:15]
 
@@ -198,6 +206,7 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
         "recent": recent[-12:][::-1],
         "players": {pid: p for pid, p in players.items() if pid in keep},
         "teamLog": team_log,
+        "table": table,
     }
 
 
@@ -344,37 +353,52 @@ def bbl_game(gid):
 
 
 def build_bbl(now):
-    import re
-    _, html = page_props(BBL_SITE + "/")
-    queue = list(dict.fromkeys(re.findall(r'/spiele/(\d{6,8})', html)))
-    seen, games, fetched = set(), {}, 0
+    """Spiel-IDs der Saison liegen in einem Block (2026/27: ca. 2006720–2007042) – alle durchgehen.
+    Beendete Spiele und ungültige IDs werden gemerkt, anstehende nur neu geladen, wenn sie bald sind."""
+    import concurrent.futures as cf
+    lo, hi = int(os.environ.get("BBL_FROM", "2006700")), int(os.environ.get("BBL_TO", "2007100"))
+    bad_path = f"{CACHE}/bbl_bad.json"
+    bad = set(json.load(open(bad_path))) if os.path.exists(bad_path) else set()
+    stub_path = f"{CACHE}/bbl_stubs.json"
+    stubs = json.load(open(stub_path)) if os.path.exists(stub_path) else {}
     soon = now + dt.timedelta(days=10)
-    while queue and len(seen) < 500:
-        gid = queue.pop(0)
-        if gid in seen:
-            continue
-        seen.add(gid)
+
+    def need(gid):
+        if str(gid) in bad or os.path.exists(f"{CACHE}/bbl_{gid}.json"):
+            return False
+        st = stubs.get(str(gid))
+        if not st:
+            return True
+        when = dt.datetime.fromisoformat(st["date"].replace(".000Z", "Z").replace("Z", "+00:00")) if st.get("date") else None
+        # anstehend: nur wenn bald (oder schon vorbei) oder der Stand älter als 2 Tage ist
+        return not when or when < soon or now.timestamp() - st.get("at", 0) > 2 * 86400
+
+    def load(gid):
         try:
-            g, cached = bbl_game(gid)
+            return gid, bbl_game(gid)[0], None
         except Exception as e:  # noqa: BLE001
-            print("BBL-Spiel fehlt", gid, e)
-            continue
-        if not cached:
-            fetched += 1
-            time.sleep(0.2)
-        if g["comp"] and g["comp"] != "BBL":
-            continue
-        games[gid] = g
-        for x in g["near"]:
-            if x["comp"] != "BBL" or x["id"] in seen:
+            return gid, None, str(e)
+
+    todo = [gid for gid in range(lo, hi) if need(gid)]
+    with cf.ThreadPoolExecutor(6) as ex:
+        for gid, g, err in ex.map(load, todo):
+            if g is None:
+                if err and ("400" in err or "404" in err):
+                    bad.add(str(gid))
                 continue
-            when = dt.datetime.fromisoformat(x["date"].replace("Z", "+00:00")) if x.get("date") else None
-            if when and when > soon:
-                # weit in der Zukunft: Seite nicht laden, nur merken
-                games.setdefault(x["id"], {**x, "done": False, "hs": None, "as": None, "players": [], "near": []})
-                seen.add(x["id"])
-                continue
-            queue.append(x["id"])
+            if not g["done"]:
+                stubs[str(gid)] = {**{k: g[k] for k in ("id", "comp", "date", "status", "home", "away")}, "at": now.timestamp()}
+    json.dump(sorted(bad), open(bad_path, "w"))
+    json.dump(stubs, open(stub_path, "w"))
+    games = {}
+    for gid in range(lo, hi):
+        path = f"{CACHE}/bbl_{gid}.json"
+        if os.path.exists(path):
+            games[str(gid)] = json.load(open(path))
+        elif str(gid) in stubs:
+            games[str(gid)] = {**stubs[str(gid)], "done": False, "hs": None, "as": None, "players": []}
+    games = {k: g for k, g in games.items() if g.get("comp") == "BBL"}
+    fetched = len(todo)
     teams, players, team_log, recent = {}, {}, {}, []
     for g in games.values():
         for side in ("home", "away"):

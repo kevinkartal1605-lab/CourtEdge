@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getDataStore } from "@/lib/cloudflare-store";
 import { evalSpec, type LegResult, type SettleLeg, type SettleSport, type Spec } from "@/lib/sport/settle";
 
 export const dynamic = "force-dynamic";
@@ -107,6 +108,23 @@ async function loadEuro(id: string): Promise<GameVars> {
   return { state, vars, score: H !== undefined && A !== undefined && state !== "pre" ? `${H}:${A}` : undefined };
 }
 
+/** NBL/BBL: Ergebnisse + Spielerwerte aus dem BB-Int.-Abruf (KV „bbint-results“, alle 2 Stunden neu) */
+let intl: Promise<any> | null = null;
+async function loadIntl(id: string): Promise<GameVars> {
+  intl ??= getDataStore().then((s) => (s ? s.get("bbint-results", "json") : null)).catch(() => null);
+  const d: any = await intl;
+  const g = d?.games?.[id];
+  if (!g || g.hs == null || g.as == null) return { state: "pre", vars: {} };
+  const H = Number(g.hs), A = Number(g.as);
+  const vars: Record<string, number> = { H, A, T: H + A, D: H - A };
+  for (const [pid, v] of Object.entries<number[]>(d?.box?.[id] ?? {})) {
+    const k = String(pid).replace(/^P/i, "");
+    if (!/^\d+$/.test(k)) continue;
+    vars[`P:${k}:pts`] = v[0]; vars[`P:${k}:reb`] = v[1]; vars[`P:${k}:ast`] = v[2]; vars[`P:${k}:tpm`] = v[3];
+  }
+  return { state: "post", vars, score: `${H}:${A}` };
+}
+
 /** Spieler, die im Spiel standen, aber den Wert nicht haben, zählen mit 0 */
 function fillZero(spec: Spec, vars: Record<string, number>) {
   const v = { ...vars };
@@ -125,12 +143,12 @@ export async function POST(request: Request) {
   const games = new Map<string, Promise<GameVars>>();
   const results: Record<string, LegResult> = {};
   for (const leg of legs) {
-    const euro = leg?.sport === "bbeu" && /^[EU]\d{4}_\d{1,4}$/.test(String(leg?.eventId));
+    const euro = leg?.sport === "bbeu" && /^([EU]\d{4}_\d{1,4}|(NBL|BBL)_\d{4,12})$/.test(String(leg?.eventId));
     if (!leg?.eventId || (!euro && (!/^\d{1,14}$/.test(String(leg.eventId)) || !["soccer", "nhl", "nfl"].includes(leg.sport)))) continue;
     const key = `${leg.sport}:${leg.eventId}`;
     if (!games.has(key)) {
       if (games.size >= 3) break; // Cloudflare-Rechenlimit: wenige Spiele pro Abfrage
-      games.set(key, (euro ? loadEuro(String(leg.eventId)) : loadGame(leg.sport, leg.league, String(leg.eventId))).catch(() => ({ state: "unknown" as const, vars: {} })));
+      games.set(key, (euro ? (/^(NBL|BBL)_/.test(String(leg.eventId)) ? loadIntl(String(leg.eventId)) : loadEuro(String(leg.eventId))) : loadGame(leg.sport, leg.league, String(leg.eventId))).catch(() => ({ state: "unknown" as const, vars: {} })));
     }
   }
   for (const leg of legs) {
