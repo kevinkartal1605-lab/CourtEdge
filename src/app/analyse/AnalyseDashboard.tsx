@@ -8,6 +8,7 @@ import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
 import type { DashboardData, NbaGame } from "@/lib/nba/types";
 import BetanoUs from "./BetanoUs";
+import { rateBetano } from "@/lib/nba/betanoTips";
 import BetanoEuro from "./BetanoEuro";
 import ScreenshotEuro from "./ScreenshotEuro";
 import { useOpen, FoldHead } from "./Fold";
@@ -146,20 +147,6 @@ const US_LEAGUES = [
 const LEAGUES: { id: string; label: string }[] = [...BASKET_LEAGUES, ...US_LEAGUES, ...FOOT_LEAGUES];
 const LOOKUP_CENT = 0.4;
 
-function betanoItems(d: BetanoData | null): Item[] {
-  if (!d?.events) return [];
-  const map = new Map<string, Item>();
-  for (const e of d.events.filter((x) => (x.league ?? "nba") === "nba")) for (const p of e.props) {
-    const game = p.type === "game";
-    // Gesamtpunkte haben kein Team – Spiel als Name, damit jedes Spiel eine eigene Gruppe bekommt
-    const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
-    const k = `${e.id}|${p.market}|${name}`;
-    const it: Item = map.get(k) ?? { type: game ? "game" : "player", market: p.market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
-    if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind, value: p.value, odds: p.odds });
-    map.set(k, it);
-  }
-  return [...map.values()];
-}
 
 export default function AnalyseDashboard() {
   return <SlipScopeProvider scope="alle"><Analyse /></SlipScopeProvider>;
@@ -398,14 +385,7 @@ function Analyse() {
   // Betano: jede Linie bewertet, nach Chance sortiert (ohne Lesefehler-Verdacht und Ausfälle)
   const betanoRows = useMemo(() => {
     if (!nba || nba === "error" || !betano) return { best: [] as Row[], all: [] as Row[], missing: [] as string[] };
-    const { rows: rs, missing: ms } = rateItems(betanoItems(betano), nba);
-    const ok = rs.filter((r) => r.chance > 0 && !r.suspect);
-    const all = [...ok].sort((a, b) => b.chance - a.chance);
-    const byKey = new Map<string, Row[]>();
-    for (const r of ok) byKey.set(r.itemKey, [...(byKey.get(r.itemKey) ?? []), r]);
-    const best = [...byKey.values()].map((list) => list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...list].sort((a, b) => b.chance - a.chance)[0])
-      .filter((r): r is Row => !!r).sort((a, b) => b.chance - a.chance);
-    return { best, all, missing: ms };
+    return rateBetano(betano.events, nba);
   }, [nba, betano]);
 
   const inSlip = (r: Row) => slip.legs.some((l) => l.id === `nba:${r.key}`);

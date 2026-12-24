@@ -5,13 +5,15 @@ import { GameStar } from "../sport/FavButtons";
 import { Plus, Check } from "lucide-react";
 
 import type { NbaGame, GameForecast, TeamSeasonStat, TeamGameSummary } from "../../lib/nba/types";
-import { buildAutoCandidates, describePick, isTodayOrTomorrow, selectSmartPicks } from "../../lib/nba/picks";
+import { isTodayOrTomorrow } from "../../lib/nba/picks";
 import { useLiveScoreboard, germanDetail } from "./LiveCenter";
 import { useFinalBoxscore, evaluatePick, RESULT_GREEN, RESULT_RED } from "../../lib/nba/boxscore";
 import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
+import { useBetano, findBetanoGame, loadBetanoGame } from "../../lib/nba/betano";
+import { betanoGameTips } from "../../lib/nba/betanoTips";
+import type { Row as BetanoRow } from "../../lib/analyse/nba";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import SlateShareBar from "./SlateShareBar";
-import { buildRow } from "./AnalysisBoard";
 
 type Props = {
   games: NbaGame[];
@@ -261,11 +263,23 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
     return () => { cancelled = true; };
   }, [game?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const tips = useMemo(() => {
-    if (!game) return [];
-    const candidates = buildAutoCandidates([game], forecasts, teamStats);
-    return selectSmartPicks(candidates, { size: 6, maxPerGame: 6, minScore: 55 });
-  }, [game, forecasts, teamStats]);
+  // Beste Tipps NUR aus geladenen Betano-Linien – ohne Betano keine Tipps (sonst Linien, die es gar nicht gibt)
+  const betano = useBetano();
+  const [betanoBusy, setBetanoBusy] = useState(false);
+  const [betanoMsg, setBetanoMsg] = useState("");
+  const betanoEvent = game ? findBetanoGame(betano, game.homeTeam, game.awayTeam) : undefined;
+  const tips: BetanoRow[] = useMemo(
+    () => (game && betanoEvent ? betanoGameTips(betanoEvent, game, forecasts, teamStats) : []),
+    [game, betanoEvent, forecasts, teamStats],
+  );
+  const addRows = (rows: BetanoRow[]) => {
+    for (const r of rows) {
+      if (propsHandlers) {
+        propsHandlers.onAddCustomPick(r.pick);
+        propsHandlers.onSetOdds?.(r.pick.id, r.odds);
+      } else onAddPicks([r.pick.id]);
+    }
+  };
 
   // Spiele, die in den nächsten 24 Std. beginnen und noch nicht laufen
   const upcomingGames = useMemo(() => {
@@ -281,26 +295,24 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   /**
    * Dieselben „Besten Tipps zum Spiel“ wie unten – für alle anstehenden Spiele,
    * aber nur die starken: Trefferquote ab 75 % oder die letzten 5 Spiele alle
-   * getroffen. Gerechnet wie in der Kombi (buildRow), damit die Zahlen passen.
+   * getroffen. Nur aus geladenen Betano-Linien.
    */
   function addAllBestTips() {
-    const ids: string[] = [];
+    const rows: BetanoRow[] = [];
     let gamesWithTips = 0;
     let skipped = 0;
     for (const g of upcomingGames) {
-      const best = selectSmartPicks(buildAutoCandidates([g], forecasts, teamStats), { size: 6, maxPerGame: 6, minScore: 55 })
-        .filter((tip) => !selectedIds.includes(tip.id) && !ids.includes(tip.id));
-      const strong = best.filter((tip) => {
-        const row = buildRow(tip);
-        return (row.rate !== undefined && row.rate >= MIN_BULK_RATE) || row.form === 5;
-      });
-      skipped += best.length - strong.length;
+      const ev = findBetanoGame(betano, g.homeTeam, g.awayTeam);
+      if (!ev) { skipped += 1; continue; }
+      const strong = betanoGameTips(ev, g, forecasts, teamStats)
+        .filter((r) => r.chance >= MIN_BULK_RATE && !selectedIds.includes(r.pick.id) && !rows.some((x) => x.pick.id === r.pick.id));
       if (strong.length) gamesWithTips += 1;
-      ids.push(...strong.map((tip) => tip.id));
+      rows.push(...strong);
     }
-    if (ids.length) onAddPicks(ids);
-    setBulkStatus({ added: ids.length, games: gamesWithTips, skipped });
+    if (rows.length) addRows(rows);
+    setBulkStatus({ added: rows.length, games: gamesWithTips, skipped });
   }
+
 
   if (!game) {
     return <p style={{ color: C.muted, fontSize: 14 }}>Gerade keine Begegnungen im Spielplan.</p>;
@@ -335,7 +347,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   const h2hWins = (abbr: string) => (meetings ?? []).filter((m) => m.winner === abbr.toUpperCase()).length;
   // Die Kombi enthält nur Spiele von heute und morgen.
   const canAdd = isTodayOrTomorrow(game.date);
-  const newTips = canAdd ? tips.filter((tip) => !selectedIds.includes(tip.id)) : [];
+  const newTips = canAdd ? tips.filter((tip) => !selectedIds.includes(tip.pick.id)) : [];
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, color: C.text, width: "100%", maxWidth: "100%", minWidth: 0, overflow: "hidden" }}>
@@ -347,7 +359,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           <div style={{ fontWeight: 800, fontSize: 14, color: C.text }}>⚡ Beste Tipps aller Spiele</div>
           <div style={{ fontSize: 11, color: C.muted }}>
             {upcomingGames.length
-              ? `${upcomingGames.length} ${upcomingGames.length === 1 ? "Spiel" : "Spiele"} in den nächsten 24 Std. – nur starke Tipps: ab 75 % Trefferquote oder letzte 5/5`
+              ? `${upcomingGames.length} ${upcomingGames.length === 1 ? "Spiel" : "Spiele"} in den nächsten 24 Std. – nur Betano-Linien ab 75 % mit lohnender Quote`
               : "Gerade keine anstehenden Spiele in den nächsten 24 Std."}
           </div>
         </div>
@@ -359,9 +371,9 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           <div role="status" style={{ flexBasis: "100%", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: "#4fca83" }}>
             {bulkStatus.added
               ? `${bulkStatus.added} ${bulkStatus.added === 1 ? "Tipp" : "Tipps"} aus ${bulkStatus.games} ${bulkStatus.games === 1 ? "Spiel" : "Spielen"} hinzugefügt`
-                + (bulkStatus.skipped ? ` · ${bulkStatus.skipped} schwächere weggelassen.` : ".")
+                + (bulkStatus.skipped ? ` · ${bulkStatus.skipped} ${bulkStatus.skipped === 1 ? "Spiel" : "Spiele"} ohne Betano-Linien.` : ".")
               : bulkStatus.skipped
-                ? `Keine neuen Tipps ab 75 % oder 5/5 – ${bulkStatus.skipped} schwächere weggelassen.`
+                ? `Keine Tipps – ${bulkStatus.skipped} ${bulkStatus.skipped === 1 ? "Spiel hat" : "Spiele haben"} noch keine Betano-Linien (Analyse → Betano laden).`
                 : "Alle starken Tipps sind schon in der Kombi."}
             {onOpenKombi && (
               <button type="button" onClick={onOpenKombi} style={{ border: 0, background: "none", color: C.text, fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 0, textDecoration: "underline" }}>
@@ -571,28 +583,51 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
 
       {/* Beste Tipps */}
       <Card title="Beste Tipps zum Spiel" right={newTips.length > 1 ? (
-        <button type="button" onClick={() => onAddPicks(newTips.map((tip) => tip.id))}
+        <button type="button" onClick={() => addRows(newTips)}
           style={{ border: 0, background: "none", color: C.green, fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 2 }}>
           Alle in Kombi
         </button>
       ) : undefined}>
-        {tips.length === 0 ? (
-          <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>Für dieses Spiel ist gerade kein Tipp stark genug.</p>
+        {!betanoEvent ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>
+              Tipps gibt es nur mit echten Betano-Linien – so siehst du nur Wetten, die Betano auch anbietet.
+            </p>
+            {game.status !== "completed" && (
+              <button type="button" disabled={betanoBusy} onClick={async () => {
+                setBetanoBusy(true); setBetanoMsg("Lädt bei Betano … ca. 1 Minute");
+                const msg = await loadBetanoGame(game);
+                setBetanoMsg(msg); setBetanoBusy(false);
+              }}
+                style={{ alignSelf: "flex-start", border: "1px solid #ff5a00", background: betanoBusy ? "transparent" : "#ff5a00", color: "#fff", borderRadius: 999, padding: "8px 14px", fontWeight: 800, fontSize: 13, cursor: betanoBusy ? "wait" : "pointer" }}>
+                {betanoBusy ? "Lädt …" : "Betano-Linien für dieses Spiel laden · ca. 1,2 Cent"}
+              </button>
+            )}
+            {betanoMsg && <p style={{ fontSize: 12, color: "#e7bc57", margin: 0, fontWeight: 700 }}>{betanoMsg}</p>}
+          </div>
+        ) : tips.length === 0 ? (
+          <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>Bei den Betano-Linien zu diesem Spiel ist gerade kein Tipp stark genug.</p>
         ) : tips.map((tip) => {
-          const added = selectedIds.includes(tip.id);
+          const added = selectedIds.includes(tip.pick.id);
           const disabled = added || !canAdd;
+          const score = Math.round(tip.chance * 100);
           // Nach Spielende: grün = Tipp getroffen, rot = nicht getroffen
-          const result = finalBox ? evaluatePick(tip, finalBox, home.abbreviation, away.abbreviation) : undefined;
+          const result = finalBox ? evaluatePick(tip.pick, finalBox, home.abbreviation, away.abbreviation) : undefined;
           const resColor = result ? (result.hit ? RESULT_GREEN : RESULT_RED) : undefined;
           return (
-            <div key={tip.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
-              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: resColor ?? (tip.score >= 80 ? C.green : tip.score >= 70 ? "#e7bc57" : C.orange) }}>{tip.score}</span>
+            <div key={tip.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
+              <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: resColor ?? (score >= 80 ? C.green : score >= 70 ? "#e7bc57" : C.orange) }}>{score}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3, color: resColor }}>{describePick(tip)}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3, color: resColor }}>{tip.label}</div>
                 {result && <div style={{ fontSize: 11, fontWeight: 800, color: resColor, marginTop: 2 }}>{result.hit ? "✓ Getroffen" : "✗ Nicht getroffen"} · {result.text}</div>}
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>{tip.reasons.join(" · ")}</div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>
+                  Betano {tip.odds.toFixed(2).replace(".", ",")} · {tip.games ? `${tip.hits}/${tip.games} zuletzt` : "wenig Daten"}
+                  {tip.forecast !== undefined ? ` · Prognose ${tip.forecast.toFixed(1).replace(".", ",")}` : ""}
+                  {tip.minutes ? ` · ~${Math.round(tip.minutes)} Min.` : ""} · <span style={{ color: "#4fca83" }}>Wert +{Math.round(tip.value * 100)} %</span>
+                  {tip.factors.length ? ` · ${tip.factors.slice(0, 2).join(" · ")}` : ""}
+                </div>
               </div>
-              <button type="button" disabled={disabled} onClick={() => onAddPicks([tip.id])} aria-label="Zur Kombi hinzufügen"
+              <button type="button" disabled={disabled} onClick={() => addRows([tip])} aria-label="Zur Kombi hinzufügen"
                 title={canAdd ? undefined : "Kombi erst ab dem Vortag des Spiels"}
                 style={{ width: 32, height: 32, borderRadius: 99, flexShrink: 0, display: "grid", placeItems: "center", cursor: disabled ? "default" : "pointer", opacity: canAdd ? 1 : 0.4,
                   border: `1px solid ${added ? C.green : C.border}`, background: added ? "rgba(232, 179, 57,.15)" : C.soft, color: added ? C.green : C.text }}>

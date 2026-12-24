@@ -1,0 +1,46 @@
+/**
+ * „Beste Tipps“ nur aus echten Betano-Linien: jede Linie, die Betano anbietet, wird mit unserem
+ * Modell bewertet (halb Trefferquote, halb Prognose – wie im Analyse-Tab). Je Spieler/Markt bleibt
+ * die beste Linie übrig. Ohne geladene Betano-Linien gibt es keine Tipps.
+ */
+import type { DashboardData, NbaGame, GameForecast, TeamSeasonStat } from "./types";
+import { rateItems, type Item, type Row } from "../analyse/nba";
+
+export type BetanoPropLite = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
+export type BetanoEventLite = { league?: string; id: string; home: string; away: string; start: string; props: BetanoPropLite[] };
+
+/** Betano-Linien eines oder mehrerer NBA-Spiele in das Analyse-Format bringen */
+export function betanoItems(events: BetanoEventLite[]): Item[] {
+  const map = new Map<string, Item>();
+  for (const e of events.filter((x) => (x.league ?? "nba") === "nba")) for (const p of e.props) {
+    const game = p.type === "game";
+    // Gesamtpunkte haben kein Team – Spiel als Name, damit jedes Spiel eine eigene Gruppe bekommt
+    const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
+    const k = `${e.id}|${p.market}|${name}`;
+    const it: Item = map.get(k) ?? { type: game ? "game" : "player", market: p.market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
+    if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind, value: p.value, odds: p.odds });
+    map.set(k, it);
+  }
+  return [...map.values()];
+}
+
+/** Alle bewerteten Linien + je Spieler/Markt die beste (lohnende Quote bevorzugt) */
+export function rateBetano(events: BetanoEventLite[], data: Pick<DashboardData, "games" | "forecasts" | "teamStats">) {
+  const { rows, missing } = rateItems(betanoItems(events), data as DashboardData);
+  const ok = rows.filter((r) => r.chance > 0 && !r.suspect);
+  const all = [...ok].sort((a, b) => b.chance - a.chance);
+  const byKey = new Map<string, Row[]>();
+  for (const r of ok) byKey.set(r.itemKey, [...(byKey.get(r.itemKey) ?? []), r]);
+  const best = [...byKey.values()]
+    .map((list) => list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...list].sort((a, b) => b.chance - a.chance)[0])
+    .filter((r): r is Row => !!r)
+    .sort((a, b) => b.chance - a.chance);
+  return { best, all, missing };
+}
+
+/** Beste Tipps für ein Spiel: nur Linien mit mind. 60 % und lohnender Quote, höchstens 8 */
+export function betanoGameTips(event: BetanoEventLite, game: NbaGame, forecasts: GameForecast[], teamStats: TeamSeasonStat[]) {
+  return rateBetano([event], { games: [game], forecasts, teamStats }).best
+    .filter((r) => r.game.id === game.id && r.chance >= 0.6 && r.value >= 0)
+    .slice(0, 8);
+}

@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { normName } from "./odds";
 
 export type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
-export type BetanoEvent = { id: string; home: string; away: string; start: string; props: BetanoProp[] };
+export type BetanoEvent = { league?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] };
 type BetanoData = { at: number; error?: string; events: BetanoEvent[] };
 
 const MAX_AGE = 30 * 3600e3;
@@ -26,10 +26,41 @@ function load(): Promise<BetanoData | null> {
   return cache;
 }
 
+const listeners = new Set<() => void>();
+/** Nach einem neuen Abruf: gespeicherten Stand sofort neu lesen */
+export function reloadBetano() { cache = null; listeners.forEach((f) => f()); }
+
 export function useBetano(): BetanoData | null {
   const [data, setData] = useState<BetanoData | null>(null);
-  useEffect(() => { let alive = true; load().then((d) => alive && setData(d)); return () => { alive = false; }; }, []);
+  useEffect(() => {
+    let alive = true;
+    const read = () => load().then((d) => alive && setData(d));
+    read();
+    listeners.add(read);
+    return () => { alive = false; listeners.delete(read); };
+  }, []);
   return data;
+}
+
+/** Nur dieses eine NBA-Spiel bei Betano laden (ca. 1,2 Cent). Gibt eine Meldung zurück. */
+export async function loadBetanoGame(game: { date?: string; homeTeam: { name: string; city?: string }; awayTeam: { name: string; city?: string } }): Promise<string> {
+  const full = (t: { name: string; city?: string }) => `${t.city ? `${t.city} ` : ""}${t.name}`;
+  const before = (await fetch("/api/betano-props", { cache: "no-store" }).then((r) => r.json()).catch(() => null))?.data?.at ?? 0;
+  const res = await fetch("/api/betano-props", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game: { league: "nba", home: full(game.homeTeam), away: full(game.awayTeam), date: game.date ?? "" } }) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) return j?.error ?? "Laden ging nicht.";
+  // warten, bis der neue Stand gespeichert ist (meist unter 1 Minute)
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 6000));
+    const d = (await fetch("/api/betano-props", { cache: "no-store" }).then((r) => r.json()).catch(() => null))?.data;
+    if (d && d.at > before) {
+      reloadBetano();
+      if (d.error) return `Fehler bei Betano: ${d.error}`;
+      return d.gameLoaded && !d.gameLoaded.found ? "Betano hat dieses Spiel (noch) nicht im Angebot." : "";
+    }
+  }
+  return "Dauert länger als sonst – schau gleich nochmal rein.";
 }
 
 /** Teamname passt? „Washington Wizards“ ↔ NbaGame-Team (Name, Stadt oder Kürzel) */
