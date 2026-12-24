@@ -457,6 +457,63 @@ function TableView({ comp, rows }: { comp: Comp; rows: TableRow[] }) {
   );
 }
 
+
+/** Live: laufende Spiele (NBL über ESPN, Euroleague/Eurocup offiziell), dazu heutige Ergebnisse */
+function LiveView({ comp, compId }: { comp: Comp; compId: string }) {
+  type LG = { key: string; home: string; away: string; hs?: number; as?: number; state: "pre" | "in" | "post"; clock?: string };
+  const [live, setLive] = useState<LG[] | null>(null);
+  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 14 } as const;
+  const started = comp.upcoming.filter((g) => Date.parse(g.date) < Date.now() && Date.parse(g.date) > Date.now() - 4 * 3600e3);
+  const next = comp.upcoming.filter((g) => Date.parse(g.date) >= Date.now()).slice(0, 4);
+  useEffect(() => {
+    let alive = true;
+    const url = compId === "N" ? "/api/bbint-live?comp=N"
+      : (compId === "E" || compId === "U") && started.length ? `/api/bbint-live?comp=${compId}&season=${comp.season}&gc=${started.map((g) => g.gc).join(",")}` : null;
+    if (!url) { setLive([]); return; }
+    const read = () => fetch(url, { cache: "no-store" }).then((r) => r.json()).then((d) => alive && setLive(d.games ?? [])).catch(() => alive && setLive([]));
+    read();
+    const t = setInterval(read, 30000);
+    return () => { alive = false; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compId, comp.season, started.map((g) => g.gc).join(",")]);
+  const running = (live ?? []).filter((g) => g.state === "in");
+  const today = new Date().toISOString().slice(0, 10);
+  const doneToday = [...(live ?? []).filter((g) => g.state === "post"), ...comp.recent.filter((r) => r.date.slice(0, 10) === today && !(live ?? []).some((l) => l.key === r.id)).map((r) => ({ key: r.id, home: r.home, away: r.away, hs: r.hs, as: r.as, state: "post" as const, clock: "Ende" }))];
+  const Row = ({ g }: { g: LG }) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800 }}><Crest comp={comp} code={g.away} /> {comp.teams[g.away]?.name ?? g.away}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, marginTop: 4 }}><Crest comp={comp} code={g.home} /> {comp.teams[g.home]?.name ?? g.home}</div>
+      </div>
+      <div style={{ textAlign: "right" }}>
+        <div style={{ fontWeight: 900, fontSize: 18 }}>{Number.isFinite(g.as) ? g.as : "–"} : {Number.isFinite(g.hs) ? g.hs : "–"}</div>
+        <div style={{ fontSize: 12, color: g.state === "in" ? C.red : C.muted, fontWeight: 800 }}>{g.state === "in" ? `● ${g.clock ?? "Live"}` : g.clock}</div>
+      </div>
+    </div>
+  );
+  return <>
+    <section style={card}>
+      <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Gerade live</h2>
+      {compId === "B" && <p style={{ margin: 0, color: C.muted, fontSize: 13 }}>Für die BBL gibt es keine offene Live-Quelle. Ergebnisse kommen mit dem nächsten Abruf (alle 2 Stunden).</p>}
+      {compId !== "B" && live === null && <div style={{ color: C.muted }}>Lade …</div>}
+      {compId !== "B" && live && running.length === 0 && <div style={{ color: C.muted }}>Gerade läuft kein {comp.name}-Spiel.</div>}
+      {running.map((g) => <Row key={g.key} g={g} />)}
+    </section>
+    {doneToday.length > 0 && (
+      <section style={card}>
+        <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Heute beendet</h2>
+        {doneToday.map((g) => <Row key={g.key} g={g} />)}
+      </section>
+    )}
+    {next.length > 0 && (
+      <section style={card}>
+        <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Als Nächstes</h2>
+        {next.map((g) => <Row key={g.id} g={{ key: g.id, home: g.home, away: g.away, state: "pre", clock: when(g.date) }} />)}
+      </section>
+    )}
+  </>;
+}
+
 /** Eine Spielerzeile: Prognose, letzte Spiele, Linie eintragen → Chance, in die Kombi */
 function PlayerRow({ p, market, betano, inSlip, onAdd }: { p: Player; market: Market; betano?: { line: number; over: number; under: number }; inSlip: (line: number, dir: "OVER" | "UNDER") => boolean; onAdd: (line: number, dir: "OVER" | "UNDER", r: ReturnType<typeof rate>, odds?: number) => void }) {
   const mean = p.proj[market];
