@@ -14,14 +14,21 @@ jobs:
                   r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=40)
                   return r.status, r.read().decode("utf-8", "ignore")
               except Exception as e: return str(e), ""
-          st, g = raw("https://www.easycredit-bbl.de/spiele/2006802")
-          pp = json.loads(re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S).group(1))["props"]["pageProps"]
-          print("GD", json.dumps(pp.get("initialGameData"))[:1500])
-          gs = pp.get("initialGameStats")
-          print("GS", json.dumps(gs)[:2500])
-          print("RG", json.dumps(pp.get("initialRecentGames"))[:600])
-          B = "https://api.basketball-bundesliga.de"
-          for path in ["/seasons", "/games/2006802", "/games/2006802/stats", "/games/recent", "/games?seasonId=2026", "/teams", "/competitions"]:
-              st, t = raw(B + path)
-              print("API", path, st, len(t), t[:700].replace("\n", " "))
+          def nd(u):
+              st, g = raw(u)
+              m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S)
+              return st, (json.loads(m.group(1))["props"]["pageProps"] if m else None)
+          st, pp = nd("https://www.easycredit-bbl.de/saison/spielplaene_liga-pokalspiele")
+          print("SP", st, list((pp or {}).keys()))
+          txt = json.dumps(pp or {})
+          ids = sorted(set(re.findall(r'"id": "(20\d{5})"', txt)))
+          print("SPIDS", len(ids), ids[:5], ids[-5:])
+          print("SPPRE", json.dumps((pp or {}).get("preloadedWidgetData"))[:1500])
+          for gid in ["2006790", "2006700", "2006600"]:
+              st, pp = nd(f"https://www.easycredit-bbl.de/spiele/{gid}")
+              if not pp: print("G", gid, st); continue
+              gd = pp.get("initialGameData") or {}
+              print("G", gid, gd.get("status"), gd.get("scheduledTime"), (gd.get("homeTeam") or {}).get("tlc"), (gd.get("guestTeam") or {}).get("tlc"), json.dumps(gd.get("result"))[:200])
+              gs = pp.get("initialGameStats")
+              if gs: print("GS", gid, json.dumps(gs)[:2500]); break
           PY
