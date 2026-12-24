@@ -20,10 +20,10 @@ jobs:
               return st, (json.loads(m.group(1))["props"]["pageProps"] if m else None)
           st, pp = nd("https://www.easycredit-bbl.de/spiele/2006820")
           gs = pp.get("initialGameStats") or {}
-          print("GSKEYS", list(gs.keys()))
-          for k, v in gs.items():
-              if k != "actions": print("K", k, json.dumps(v)[:1500])
-          print("ACTTYPES", sorted(set(a["type"] for a in gs.get("actions", []))))
+          ht = gs["homeTeam"]
+          print("HTKEYS", list(ht.keys()))
+          for k, v in ht.items():
+              if isinstance(v, list): print("LIST", k, len(v), json.dumps(v[0])[:1500])
           gd = pp.get("initialGameData") or {}
-          print("GDKEYS", list(gd.keys()))
+          print("HOMETEAM", json.dumps(gd.get("homeTeam"))[:300])
           PY
