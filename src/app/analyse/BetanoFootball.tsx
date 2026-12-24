@@ -163,7 +163,9 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
         }
       }
     }
-    return out.sort((a, b) => b.chance - a.chance);
+    // Betano schickt manche Linien doppelt – gleiche Schlüssel würden beim Umschalten alte Zeilen stehen lassen
+    const seen = new Set<string>();
+    return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
   }, [events, fixtures]);
 
   const leaguesIn = FOOT_LEAGUES.filter((l) => events.some((e) => e.league === l.id));
@@ -178,7 +180,7 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
   if (!events.length) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <FoldHead open={open} onToggle={toggleOpen} title={`⚽ Fußball`} extra={`${events.length} Spiele`} />
+      <FoldHead open={open} onToggle={toggleOpen} title={`⚽ Fußball`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {leaguesIn.length > 1 && (
         <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>

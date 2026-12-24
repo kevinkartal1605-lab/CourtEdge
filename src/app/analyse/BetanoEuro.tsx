@@ -125,7 +125,7 @@ export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} Spiele`} />
+      <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>

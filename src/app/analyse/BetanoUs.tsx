@@ -116,7 +116,9 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
           hockey ? "Torschütze" : "Touchdown", "Ja", pl ? `${pl.g} ${hockey ? "Tore" : "TDs"} in ${pl.gp} Sp.` : hockey ? "Torschütze" : "Touchdown");
       }
     }
-    return out.sort((a, b) => b.chance - a.chance);
+    // Betano schickt manche Linien doppelt – gleiche Schlüssel würden beim Umschalten alte Zeilen stehen lassen
+    const seen = new Set<string>();
+    return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
   }, [events, fixtures, hockey]);
 
   if (!events.length) return null;
@@ -132,7 +134,7 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <FoldHead open={open} onToggle={toggleOpen} title={hockey ? "🏒 Eishockey" : "🏈 NFL"} extra={`${events.length} Spiele`} />
+      <FoldHead open={open} onToggle={toggleOpen} title={hockey ? "🏒 Eishockey" : "🏈 NFL"} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {leaguesIn.length > 1 && (
         <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>

@@ -27,7 +27,9 @@ export function betanoItems(events: BetanoEventLite[]): Item[] {
 /** Alle bewerteten Linien + je Spieler/Markt die beste (lohnende Quote bevorzugt) */
 export function rateBetano(events: BetanoEventLite[], data: Pick<DashboardData, "games" | "forecasts" | "teamStats">) {
   const { rows, missing } = rateItems(betanoItems(events), data as DashboardData);
-  const ok = rows.filter((r) => r.chance > 0 && !r.suspect);
+  const seen = new Set<string>();
+  // doppelte Linien raus (gleicher Schlüssel → React ließe beim Umschalten alte Zeilen stehen)
+  const ok = rows.filter((r) => r.chance > 0 && !r.suspect && (seen.has(r.key) ? false : (seen.add(r.key), true)));
   const all = [...ok].sort((a, b) => b.chance - a.chance);
   return { best: bestOf(ok), all, missing };
 }

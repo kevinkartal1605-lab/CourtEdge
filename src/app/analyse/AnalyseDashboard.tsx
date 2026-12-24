@@ -530,7 +530,7 @@ function Analyse() {
             {betano && !betano.error && betano.events.length > 0 && <MinOddsChips value={minOdds} onChange={setMinOdds} />}
             {betano && !betano.error && minOdds > 1 && betanoRows.best.length === 0 && <div style={{ color: C.muted, fontSize: 13 }}>NBA: keine Linien ab Quote {String(minOdds).replace(".", ",")}.</div>}
             {betanoRows.best.length > 0 && <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
-              <FoldHead open={folds.nba[0]} onToggle={folds.nba[1]} title="🏀 NBA" extra={`${new Set(betanoRows.all.map((r) => r.game.id)).size} Spiele`} />
+              <FoldHead open={folds.nba[0]} onToggle={folds.nba[1]} title="🏀 NBA" extra={(() => { const n = new Set(betanoRows.all.map((r) => r.game.id)).size; return `${n} ${n === 1 ? "Spiel" : "Spiele"}`; })()} />
             </div>}
             {betanoRows.best.length > 0 && folds.nba[0] && <>
               <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
