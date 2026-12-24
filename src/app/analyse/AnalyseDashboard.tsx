@@ -185,7 +185,8 @@ function Analyse() {
     // Spiele der nächsten 24 h in Euroleague/Eurocup (kostenlos) – nur für die Kostenschätzung
     fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => {
       if (!d?.comps) return;
-      const soon = (list: { date: string }[] = []) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length;
+      const within = (list: { date: string }[], h: number) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length;
+      const soon = (list: { date: string }[] = []) => within(list, 24) || within(list, 48);
       setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming) });
       const list = (cid: string, lg: string): OneGame[] => (d.comps[cid]?.upcoming ?? []).map((g: { home: string; away: string; date: string }) => ({
         league: lg, home: d.comps[cid].teams[g.home]?.name ?? g.home, away: d.comps[cid].teams[g.away]?.name ?? g.away, date: g.date }));
@@ -448,7 +449,9 @@ function Analyse() {
             </div>
             {(() => {
               // Spiele in den nächsten 24 h je Liga → geschätzte Abfragen
-              const nbaSoon = nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + 24 * 3600e3; }).length : undefined;
+              const nbaIn = (h: number) => (nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length : undefined);
+              // heute keine Spiele → Betano nimmt den nächsten Tag mit
+              const nbaSoon = nbaIn(24) === 0 ? nbaIn(48) : nbaIn(24);
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
               const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);

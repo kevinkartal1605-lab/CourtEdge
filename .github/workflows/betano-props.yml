@@ -179,6 +179,9 @@ jobs:
                       out["gameLoaded"]["found"] = True
               else:
                   data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=1 if lg in BASKET else 5, markets="all")
+                  # heute keine Spiele (z. B. Heiligabend)? Dann den nächsten Tag mitnehmen – kostet nur 1 Abfrage extra
+                  if lg in BASKET and not [e for e in data.get("events", []) if not e.get("isLive")]:
+                      data = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=2, markets="all")
                   out["leagueAt"][lg] = now
               for e in data.get("events", []):
                   if e.get("isLive"): continue
