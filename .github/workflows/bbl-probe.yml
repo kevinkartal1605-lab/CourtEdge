@@ -14,23 +14,14 @@ jobs:
                   r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=40)
                   return r.status, r.read().decode("utf-8", "ignore")
               except Exception as e: return str(e), ""
-          st, h = raw("https://www.easycredit-bbl.de/")
-          pre = json.loads(re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', h, re.S).group(1))["props"]["pageProps"].get("preloadedWidgetData")
-          print("PRE", json.dumps(pre)[:1200])
-          paths = sorted(set(re.findall(r'api\.basketball-bundesliga\.de/([a-zA-Z/_{}-]+)', h)))
-          print("PATHS", paths[:40])
           st, g = raw("https://www.easycredit-bbl.de/spiele/2006802")
-          print("GAME", st, len(g))
-          m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S)
-          if m:
-              pp = json.loads(m.group(1))["props"]["pageProps"]
-              print("GKEYS", list(pp.keys()))
-              print("GSAMPLE", json.dumps(pp)[:3000])
-          js = sorted(set(re.findall(r'/_next/static/chunks/[^"]+\.js', h)))
-          hits = set()
-          for u in js[:60]:
-              s2, c = raw("https://www.easycredit-bbl.de" + u)
-              for x in re.findall(r'["`](/[a-zA-Z0-9_/${}.-]*(?:games|matches|stats|boxscore|competition|seasons|teams|players)[a-zA-Z0-9_/${}.?=-]*)["`]', c): hits.add(x)
-              for x in re.findall(r'https?://api[a-zA-Z0-9.-]*\.de[a-zA-Z0-9_/${}.?=-]*', c): hits.add(x)
-          print("JSPATHS", sorted(hits)[:80])
+          pp = json.loads(re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', g, re.S).group(1))["props"]["pageProps"]
+          print("GD", json.dumps(pp.get("initialGameData"))[:1500])
+          gs = pp.get("initialGameStats")
+          print("GS", json.dumps(gs)[:2500])
+          print("RG", json.dumps(pp.get("initialRecentGames"))[:600])
+          B = "https://api.basketball-bundesliga.de"
+          for path in ["/seasons", "/games/2006802", "/games/2006802/stats", "/games/recent", "/games?seasonId=2026", "/teams", "/competitions"]:
+              st, t = raw(B + path)
+              print("API", path, st, len(t), t[:700].replace("\n", " "))
           PY
