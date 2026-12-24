@@ -4,7 +4,7 @@
  * die beste Linie übrig. Ohne geladene Betano-Linien gibt es keine Tipps.
  */
 import type { DashboardData, NbaGame, GameForecast, TeamSeasonStat } from "./types";
-import { rateItems, type Item, type Row } from "../analyse/nba";
+import { rateItems, type Item, type Row, type LineKind } from "../analyse/nba";
 
 export type BetanoPropLite = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
 export type BetanoEventLite = { league?: string; id: string; home: string; away: string; start: string; props: BetanoPropLite[] };
@@ -18,7 +18,7 @@ export function betanoItems(events: BetanoEventLite[]): Item[] {
     const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
     const k = `${e.id}|${p.market}|${name}`;
     const it: Item = map.get(k) ?? { type: game ? "game" : "player", market: p.market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
-    if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind, value: p.value, odds: p.odds });
+    if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind as LineKind, value: p.value, odds: p.odds });
     map.set(k, it);
   }
   return [...map.values()];
