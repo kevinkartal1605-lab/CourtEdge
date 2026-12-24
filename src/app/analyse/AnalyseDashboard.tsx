@@ -138,6 +138,8 @@ const BASKET_LEAGUES = [
   { id: "nba", label: "NBA" },
   { id: "el", label: "Euroleague" },
   { id: "ec", label: "Eurocup" },
+  { id: "bbl", label: "BBL" },
+  { id: "nbl", label: "NBL (AUS)" },
 ];
 const US_LEAGUES = [
   { id: "nhl", label: "NHL" },
@@ -187,10 +189,10 @@ function Analyse() {
       if (!d?.comps) return;
       const within = (list: { date: string }[], h: number) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length;
       const soon = (list: { date: string }[] = []) => within(list, 48);
-      setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming) });
+      setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming), bbl: soon(d.comps.B?.upcoming), nbl: soon(d.comps.N?.upcoming) });
       const list = (cid: string, lg: string): OneGame[] => (d.comps[cid]?.upcoming ?? []).map((g: { home: string; away: string; date: string }) => ({
         league: lg, home: d.comps[cid].teams[g.home]?.name ?? g.home, away: d.comps[cid].teams[g.away]?.name ?? g.away, date: g.date }));
-      setEuroGames({ el: list("E", "el"), ec: list("U", "ec") });
+      setEuroGames({ el: list("E", "el"), ec: list("U", "ec"), bbl: list("B", "bbl"), nbl: list("N", "nbl") });
     }).catch(() => {});
   }, []);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
@@ -242,7 +244,7 @@ function Analyse() {
     const now = Date.now();
     const out: OneGame[] = [];
     if (nba && nba !== "error") for (const g of nba.games ?? []) if (g.status !== "completed" && g.date) out.push({ league: "nba", home: `${g.homeTeam.city} ${g.homeTeam.name}`, away: `${g.awayTeam.city} ${g.awayTeam.name}`, date: g.date });
-    for (const lg of ["el", "ec"]) out.push(...(euroGames[lg] ?? []));
+    for (const lg of ["el", "ec", "bbl", "nbl"]) out.push(...(euroGames[lg] ?? []));
     for (const [lg, f] of [["nhl", usFix.nhl], ["nfl", usFix.nfl]] as const) for (const g of f?.games ?? []) out.push({ league: lg, home: g.h, away: g.a, date: g.d });
     for (const l of FOOT_LEAGUES) for (const g of fixtures?.games ?? []) if (g.l === l.espn) out.push({ league: l.id, home: g.h, away: g.a, date: g.d });
     return out.filter((g) => { const t = Date.parse(g.date); return t > now - 2 * 3600e3 && t < now + 6 * 86400e3; }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
@@ -347,7 +349,7 @@ function Analyse() {
       await Promise.all([worker(), worker(), worker()]);
       setItems(all);
       if (files.length > MAX_FILES) problems.push(`nur die ersten ${MAX_FILES} Bilder gelesen`);
-      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht (nur Basketball: NBA, Euroleague, Eurocup)`);
+      if (otherSports.size) problems.push(`${[...otherSports].map((x) => SPORT_TEXT[x] ?? x).join(", ")} kann die Analyse noch nicht (nur Basketball: NBA, Euroleague, Eurocup, BBL, NBL)`);
       if (all.length) store(all);
       const added = all.length - before;
       const head = all.length ? (before ? `${added} neue Märkte · insgesamt ${all.length}.` : `${all.length} Märkte erkannt.`) : chunks.length ? "Nichts erkannt." : "Kein Bild lesbar.";
@@ -453,7 +455,7 @@ function Analyse() {
               // heute keine Spiele → Betano nimmt den nächsten Tag mit
               // geladen werden alle Spiele, für die Betano schon Spielerwetten hat – meist heute und morgen
               const nbaSoon = nbaIn(48);
-              const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec };
+              const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec, bbl: euroCounts.bbl, nbl: euroCounts.nbl };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
               const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);
               games.nhl = soonUs(usFix.nhl, 120); games.nfl = soonUs(usFix.nfl, 120);
@@ -521,7 +523,7 @@ function Analyse() {
               </>;
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
-              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen – alle Spiele, für die Betano schon Spielerwetten hat · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague/Eurocup auch im Bereich BB EU)
+              Lädt nur auf Knopfdruck und nur die angekreuzten Ligen – alle Spiele, für die Betano schon Spielerwetten hat · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague, Eurocup, BBL, NBL auch im Bereich BB Int.)
               {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
@@ -588,7 +590,7 @@ function Analyse() {
               {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
             </>}
             {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
-            {betano && !betano.error && <BetanoEuro minOdds={minOdds} events={betano.events.filter((e) => e.league === "el" || e.league === "ec") as unknown as BEvent[]} has={slip.has} add={slip.add} />}
+            {betano && !betano.error && <BetanoEuro minOdds={minOdds} events={betano.events.filter((e) => ["el", "ec", "bbl", "nbl"].includes(e.league ?? "")) as unknown as BEvent[]} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoUs sport="hockey" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "hockey") as unknown as FootEvent[]} fixtures={usFix.nhl ?? null} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoUs sport="nfl" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "nfl") as unknown as FootEvent[]} fixtures={usFix.nfl ?? null} has={slip.has} add={slip.add} />}
             {betano && !betano.error && <BetanoFootball minOdds={minOdds} events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} />}
@@ -600,7 +602,7 @@ function Analyse() {
               style={{ minHeight: 56, borderRadius: 14, border: `1px solid ${C.gold}`, background: busy ? "transparent" : C.gold, color: busy ? C.gold : C.bg, fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: busy ? "wait" : "pointer" }}>
               <Upload size={20} /> {busy ? "Wird ausgelesen …" : items.length ? "Weitere Screenshots hinzufügen" : "Screenshot auswählen"}
             </button>
-            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · NBA, Euroleague und Eurocup</span>
+            <span style={{ color: C.muted, fontSize: 13 }}>Bis zu {MAX_FILES} Bilder auf einmal · weitere Screenshots kommen dazu · NBA, Euroleague, Eurocup, BBL und NBL</span>
             {savedAt && !busy && items.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: C.muted, fontSize: 13 }}>
                 <span>Gespeichert: {new Date(savedAt).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {items.length} Märkte{marketCount > 1 ? ` (${marketCount} Arten)` : ""}</span>

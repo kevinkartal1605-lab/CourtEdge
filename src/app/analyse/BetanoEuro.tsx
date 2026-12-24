@@ -43,7 +43,7 @@ export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?
     const out: Row[] = [];
     if (!data) return out;
     for (const [cid, comp] of Object.entries(data.comps) as [string, Comp][]) {
-      const lg = cid === "E" ? "el" : "ec";
+      const lg = ({ E: "el", U: "ec", B: "bbl", N: "nbl" } as Record<string, string>)[cid] ?? "el";
       for (const g of comp.upcoming as Game[]) {
         const name = (c: string) => comp.teams[c]?.name ?? c;
         const ev = betanoEvent(events.filter((e) => e.league === lg), name(g.home), name(g.away), g.date);
@@ -125,11 +125,11 @@ export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-      <FoldHead open={open} onToggle={toggleOpen} title={`🏀 Euroleague / Eurocup`} extra={`${events.length} Spiele`} />
+      <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} Spiele`} />
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
-        {[["alle", "Beide"], ["el", "Euroleague"], ["ec", "Eurocup"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
+        {[["alle", "Alle"], ["el", "Euroleague"], ["ec", "Eurocup"], ["bbl", "BBL"], ["nbl", "NBL"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
           <button key={id} type="button" style={chip(league === id, true)} onClick={() => { setLeague(id); setGame("alle"); }}>{l}</button>
         ))}
       </div>

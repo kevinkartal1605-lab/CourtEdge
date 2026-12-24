@@ -53,7 +53,7 @@ export default function ScreenshotEuro({ items, has, add, onFound }: {
   if (!found.length) return null;
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ fontWeight: 800, fontSize: 20 }}>🏀 Euroleague / Eurocup</div>
+      <div style={{ fontWeight: 800, fontSize: 20 }}>🏀 BB Int. (Euroleague, Eurocup, BBL, NBL)</div>
       {found.map(({ item, comp, cid, pid, game }) => {
         const p = comp.players[pid];
         const mk = MAP[item.market];
@@ -65,7 +65,7 @@ export default function ScreenshotEuro({ items, has, add, onFound }: {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
               <strong style={{ fontSize: 22 }}>{p.n}</strong>
               <span style={{ color: C.muted, fontSize: 13 }}>
-                {cid === "E" ? "Euroleague" : "Eurocup"}{game ? ` · ${name(game.away)} @ ${name(game.home)} · ${new Date(game.date).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : " · kein anstehendes Spiel"}
+                {comp.name}{game ? ` · ${name(game.away)} @ ${name(game.home)} · ${new Date(game.date).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : " · kein anstehendes Spiel"}
               </span>
             </div>
             <div style={{ color: C.muted, fontSize: 13 }}>{mk.label} · Prognose {de(p.proj[mk.m])} · ~{Math.round(p.proj.min)} Min. erwartet</div>

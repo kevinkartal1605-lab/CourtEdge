@@ -141,7 +141,7 @@ export function tiktokCaption(picks: Pick[], handle: string, record?: TipRecord)
 }
 
 const SPORT_META: Record<"Fußball" | "Eishockey" | "NFL" | "BB EU", { emoji: string; title: string; tags: string }> = {
-  "BB EU": { emoji: "🏀", title: "Euroleague", tags: "#euroleague #basketball #eurocup #sportwetten" },
+  "BB EU": { emoji: "🏀", title: "Basketball International", tags: "#euroleague #bbl #nbl #basketball #sportwetten" },
   "Fußball": { emoji: "⚽", title: "Fußball", tags: "#fussball #bundesliga #fussballtipps #sportwetten" },
   "Eishockey": { emoji: "🏒", title: "NHL", tags: "#nhl #eishockey #hockey #sportwetten" },
   "NFL": { emoji: "🏈", title: "NFL", tags: "#nfl #americanfootball #footballdeutschland #sportwetten" },
