@@ -79,8 +79,8 @@ type Row = {
 const de = (n: number) => String(n).replace(".", ",");
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 
-export default function BetanoFootball({ events, fixtures, has, add }: {
-  events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add }: {
+  minOdds?: number; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
 }) {
   const [market, setMarket] = useState("scorer");
   const [open, toggleOpen] = useOpen("res-foot");
@@ -168,7 +168,7 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
 
   const leaguesIn = FOOT_LEAGUES.filter((l) => events.some((e) => e.league === l.id));
   const evs = events.filter((e) => league === "alle" || e.league === league).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-  const shown = rows.filter((r) => r.market === market && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game));
+  const shown = rows.filter((r) => r.odds >= minOdds && r.market === market && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game));
   const chip = (on: boolean, gold = false) => ({
     flex: "0 0 auto", whiteSpace: "nowrap" as const, minHeight: 36, padding: "0 13px", borderRadius: 999, cursor: "pointer", fontWeight: 700,
     border: `1px solid ${on ? (gold ? C.gold : "#ff5a00") : C.border}`, background: on ? (gold ? "rgba(232,179,57,.15)" : "#ff5a00") : "transparent", color: on ? (gold ? C.gold : "#fff") : C.text,
@@ -188,7 +188,7 @@ export default function BetanoFootball({ events, fixtures, has, add }: {
       )}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
         {MARKETS.map((m) => {
-          const n = rows.filter((r) => r.market === m.id && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game)).length;
+          const n = rows.filter((r) => r.odds >= minOdds && r.market === m.id && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game)).length;
           return n ? <button key={m.id} type="button" style={chip(market === m.id)} onClick={() => setMarket(m.id)}>{m.label} ({n})</button> : null;
         })}
       </div>

@@ -29,13 +29,17 @@ export function rateBetano(events: BetanoEventLite[], data: Pick<DashboardData, 
   const { rows, missing } = rateItems(betanoItems(events), data as DashboardData);
   const ok = rows.filter((r) => r.chance > 0 && !r.suspect);
   const all = [...ok].sort((a, b) => b.chance - a.chance);
+  return { best: bestOf(ok), all, missing };
+}
+
+/** Je Spieler/Markt die beste Linie (lohnende Quote bevorzugt) */
+export function bestOf(rows: Row[]) {
   const byKey = new Map<string, Row[]>();
-  for (const r of ok) byKey.set(r.itemKey, [...(byKey.get(r.itemKey) ?? []), r]);
-  const best = [...byKey.values()]
+  for (const r of rows) byKey.set(r.itemKey, [...(byKey.get(r.itemKey) ?? []), r]);
+  return [...byKey.values()]
     .map((list) => list.filter((r) => r.value >= 0).sort((a, b) => b.chance - a.chance)[0] ?? [...list].sort((a, b) => b.chance - a.chance)[0])
     .filter((r): r is Row => !!r)
     .sort((a, b) => b.chance - a.chance);
-  return { best, all, missing };
 }
 
 /** Beste Tipps für ein Spiel: nur Linien mit mind. 60 % und lohnender Quote, höchstens 8 */

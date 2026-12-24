@@ -30,8 +30,8 @@ function pDiffOver(lh: number, la: number, x: number) {
 
 type Row = { key: string; ev: FootEvent; label: string; sub: string; odds: number; chance: number; model?: number; market: string; leg: Omit<SlipLeg, "rate" | "odds"> };
 
-export default function BetanoUs({ sport, events, fixtures, has, add }: {
-  sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, add }: {
+  minOdds?: number; sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
 }) {
   const hockey = sport === "hockey";
   const MARKETS = [
@@ -121,7 +121,7 @@ export default function BetanoUs({ sport, events, fixtures, has, add }: {
 
   if (!events.length) return null;
   const leaguesIn = [...new Set(events.map((e) => e.league ?? ""))];
-  const filt = (r: Row) => (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
+  const filt = (r: Row) => r.odds >= minOdds && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
   const shown = rows.filter((r) => r.market === market && filt(r));
   const evs = events.filter((e) => league === "alle" || e.league === league).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const chip = (on: boolean, gold = false) => ({

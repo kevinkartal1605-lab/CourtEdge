@@ -27,7 +27,7 @@ const MARKETS = [
   { id: "team_total", label: "Teampunkte" },
 ];
 
-export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
+export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?: number; events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [open, toggleOpen] = useOpen("res-euro");
   const [market, setMarket] = useState("points");
@@ -105,7 +105,7 @@ export default function BetanoEuro({ events, has, add }: { events: BEvent[]; has
   }, [data, events]);
 
   if (!events.length) return null;
-  const filt = (r: Row) => (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
+  const filt = (r: Row) => r.odds >= minOdds && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
   let shown = rows.filter((r) => r.market === market && filt(r));
   if (best && market === "points") {
     // je Spieler die höchste Stufe mit mind. 75 % – sonst die sicherste

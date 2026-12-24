@@ -25,3 +25,28 @@ export function FoldHead({ open, onToggle, title, extra, size = 20 }: { open: bo
     </button>
   );
 }
+
+/** Mindestquote – gilt für alle Listen, wird gemerkt */
+export const ODDS_STEPS = [1, 1.3, 1.5, 1.8, 2, 2.5];
+export function useMinOdds(): [number, (v: number) => void] {
+  const [v, setV] = useState(1);
+  useEffect(() => { try { const x = Number(localStorage.getItem("courtedge-min-odds")); if (x >= 1) setV(x); } catch { /* egal */ } }, []);
+  return [v, (x: number) => { setV(x); try { localStorage.setItem("courtedge-min-odds", String(x)); } catch { /* egal */ } }];
+}
+export function MinOddsChips({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "center", overflowX: "auto", paddingBottom: 2 }}>
+      <span style={{ color: "#a59c90", fontSize: 12, fontWeight: 700, flex: "0 0 auto" }}>Quote ab</span>
+      {ODDS_STEPS.map((o) => {
+        const on = value === o;
+        return (
+          <button key={o} type="button" onClick={() => onChange(o)}
+            style={{ flex: "0 0 auto", minHeight: 34, padding: "0 12px", borderRadius: 999, fontWeight: 800, cursor: "pointer",
+              border: `1px solid ${on ? "#4fca83" : "#322a1e"}`, background: on ? "rgba(79,202,131,.15)" : "transparent", color: on ? "#4fca83" : "#f5f2ee" }}>
+            {o === 1 ? "Alle" : o.toFixed(o * 10 % 1 ? 2 : 1).replace(".", ",")}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
