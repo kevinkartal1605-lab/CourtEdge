@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LayoutDashboard, Radio, Swords, Users, BarChart3, Layers3, Ticket, Plus, Check } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
@@ -130,6 +131,10 @@ function BbEu() {
   const [data, setData] = useState<Data | null | "error">(null);
   const [compId, setCompIdRaw] = useState("E");
   const [gameId, setGameId] = useState<string | null>(null);
+  // Zurück-Taste: Liga, Reiter und gewähltes Spiel
+  useBackNavigation("bbint-comp", compId, setCompIdRaw, "E");
+  useBackNavigation("bbint-view", view, setView, "overview");
+  useBackNavigation("bbint-game", gameId, setGameId, null);
   const [market, setMarket] = useState<Market>("pts");
   const slip = useSportSlip("bbeu");
   const [betano, setBetano] = useState<BEvent[]>([]);
@@ -141,7 +146,7 @@ function BbEu() {
   }).catch(() => null);
   useEffect(() => { readBetano(); }, []);
   useEffect(() => {
-    try { const c = localStorage.getItem("courtedge-bbint-comp"); if (c && COMPS.some((x) => x.id === c)) setCompIdRaw(c); } catch { /* egal */ }
+    try { const c = localStorage.getItem("courtedge-bbint-comp"); if (c && COMPS.some((x) => x.id === c)) { setCompIdRaw(c); window.history.replaceState({ ...window.history.state, "cv:bbint-comp": c }, ""); } } catch { /* egal */ }
     fetch("/api/bbeu").then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => setData("error"));
   }, []);
   const setCompId = (c: string) => { setCompIdRaw(c); setGameId(null); try { localStorage.setItem("courtedge-bbint-comp", c); } catch { /* egal */ } };

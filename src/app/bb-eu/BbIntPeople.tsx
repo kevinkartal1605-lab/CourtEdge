@@ -50,7 +50,7 @@ export function BbPlayers({ comp, nextGame, onAdd, focus, onTeam }: {
   const [team, setTeam] = useState("Alle");
   const [sel, setSel] = useState<string | null>(null);
   const back = useBackNavigation("bbint-player", sel, setSel, null);
-  useEffect(() => { setSel(null); setTeam("Alle"); }, [comp.name]);
+  useEffect(() => { setSel((s) => (s && comp.players[s] ? s : null)); setTeam("Alle"); }, [comp.name]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (focus && comp.players[focus.pid]) setSel(focus.pid); }, [focus?.k]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const entries = useMemo(() => Object.entries(comp.players)
@@ -366,7 +366,7 @@ export function BbTeams({ comp, nextGame, onAddTeam, onPlayer, focus }: {
 }) {
   const [sel, setSel] = useState("");
   const back = useBackNavigation("bbint-team", sel, setSel, "");
-  useEffect(() => { setSel(""); }, [comp.name]);
+  useEffect(() => { setSel((s) => (s && comp.teams[s] ? s : "")); }, [comp.name]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (focus && comp.teams[focus.code]) setSel(focus.code); }, [focus?.k]); // eslint-disable-line react-hooks/exhaustive-deps
   const [period, setPeriod] = useState<5 | 10 | 15>(10);
   const [venue, setVenue] = useState<"all" | "H" | "A">("all");

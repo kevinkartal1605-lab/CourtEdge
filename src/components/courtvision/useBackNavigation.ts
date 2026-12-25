@@ -20,6 +20,27 @@ type CvState = Record<string, unknown>;
 
 const LAST = "cv:last";
 
+/*
+ * Ein Tipp kann mehrere Werte gleichzeitig ändern (z. B. Reiter „Spieler“ + Profil öffnen).
+ * Änderungen kurz hintereinander bilden EINEN Verlaufseintrag – sonst landet „Zurück“
+ * in einer Zwischenansicht statt dort, wo man vorher war.
+ */
+const MERGE_MS = 450;
+let lastPushAt = 0;
+let lastPopAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", (event) => {
+    lastPopAt = Date.now();
+    // Scrollposition dieser Station wiederherstellen, sobald die Ansicht steht
+    const y = event.state && typeof event.state === "object" ? (event.state as CvState)["cv:y"] : undefined;
+    if (typeof y === "number") {
+      const go = () => window.scrollTo(0, y);
+      requestAnimationFrame(() => requestAnimationFrame(go));
+      setTimeout(go, 250);
+    }
+  });
+}
+
 /** Nur unsere eigenen Einträge aus dem aktuellen Verlaufseintrag. */
 function ownState(): CvState {
   const raw = window.history.state;
@@ -46,6 +67,17 @@ export function useBackNavigation<T>(name: string, value: T, setValue: (value: T
   valueRef.current = value;
   setRef.current = setValue;
 
+  // Ansicht wird gerade durch „Zurück“ neu aufgebaut (z. B. Spielerbereich nach Wechsel
+  // zurück): gespeicherten Wert (offenes Profil, gewähltes Spiel) wiederherstellen
+  useEffect(() => {
+    if (Date.now() - lastPopAt > 1000) return;
+    const state = ownState();
+    if (key in state && !same(state[key], valueRef.current)) {
+      fromHistory.current = true;
+      setRef.current(state[key] as T);
+    }
+  }, [key]);
+
   // Zurück/Vor im Browser: Wert aus dem Verlaufseintrag übernehmen
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
@@ -69,7 +101,21 @@ export function useBackNavigation<T>(name: string, value: T, setValue: (value: T
     const state = ownState();
     const current = key in state ? state[key] : initialRef.current;
     if (same(current, value)) return;
-    window.history.pushState({ ...state, [key]: value, [LAST]: key }, "");
+    const now = Date.now();
+    // Direkt nach einem „Zurück“ bauen sich Ansichten neu auf – das ist keine neue Station
+    if (now - lastPopAt < 600) {
+      window.history.replaceState({ ...window.history.state, ...state, [key]: value }, "");
+      return;
+    }
+    if (now - lastPushAt < MERGE_MS) {
+      window.history.replaceState({ ...window.history.state, ...state, [key]: value, [LAST]: key }, "");
+    } else {
+      // Scrollposition der bisherigen Station merken, dann neue Station anlegen
+      window.history.replaceState({ ...window.history.state, "cv:y": window.scrollY }, "");
+      const { "cv:y": _y, ...rest } = state; // eslint-disable-line @typescript-eslint/no-unused-vars
+      window.history.pushState({ ...rest, [key]: value, [LAST]: key }, "");
+    }
+    lastPushAt = now;
   }, [key, value]);
 
   return useCallback(() => {

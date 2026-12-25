@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScanLine, Layers3, Ticket, Plus, Check, Upload } from "lucide-react";
 import SportShell from "@/components/sport/SportShell";
@@ -156,6 +157,7 @@ export default function AnalyseDashboard() {
 
 function Analyse() {
   const [view, setView] = useState<View>("analyse");
+  useBackNavigation("analyse-view", view, setView, "analyse");
   const slip = useSportSlip("alle");
   const [nba, setNba] = useState<DashboardData | null | "error">(null);
   const [status, setStatus] = useState<string>("");

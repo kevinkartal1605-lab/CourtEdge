@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { GameStar } from "../sport/FavButtons";
 import { Plus, Check } from "lucide-react";
@@ -245,6 +246,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
     [games]
   );
   const [selectedId, setSelectedId] = useState<string>("");
+  useBackNavigation("nba-game", selectedId, setSelectedId, "");
   const [showAllDays, setShowAllDays] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<{ added: number; games: number; skipped: number } | null>(null);
   const game = sorted.find((g) => g.id === selectedId) ?? sorted[0];

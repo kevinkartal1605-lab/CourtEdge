@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackNavigation } from "@/components/courtvision/useBackNavigation";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import MarketBoard, { type BoardGroup, type MatchMeta } from "./MarketBoard";
 import { AddToSlip } from "./SportSlip";
@@ -260,6 +261,8 @@ export default function SportMatchups({ games, sport, favSport, unit, leagues, o
   const [league, setLeague] = useState("alle");
   const list = useMemo(() => games.filter((g) => league === "alle" || g.league === league).sort((a, b) => Date.parse(a.date) - Date.parse(b.date)), [games, league]);
   const [selected, setSelected] = useState<string | null>(null);
+  useBackNavigation("sport-game", selected, setSelected, null);
+  useBackNavigation("sport-league", league, setLeague, "alle");
   const game = list.find((g) => g.eventId === selected) ?? list[0];
 
   return (
