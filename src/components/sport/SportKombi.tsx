@@ -65,10 +65,13 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
   if (leg.nbaPick) return { ...leg.nbaPick, id: leg.id, odds: leg.odds ?? leg.nbaPick.odds };
   const values = leg.values ?? [];
   const n = values.length;
-  const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) ? "Spieler" : "Team";
+  const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) || /^(Torschütze|Touchdown|2\+ Tore)$/.test(leg.market ?? "") ? "Spieler" : "Team";
   // Ältere Tipps ohne getrennten Markt: „Markt: Auswahl“ aufteilen
   const cut = leg.label.lastIndexOf(": ");
-  const market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
+  let market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
+  // Torschütze/Touchdown aus der Analyse: Markt allein sagt nicht, welcher Spieler – Bezeichnung mit Namen zeigen
+  const scorer = /^(Torschütze|Touchdown|2\+ Tore)$/.test(market) && leg.label !== market;
+  if (scorer) market = leg.label;
   const choice = leg.pick ?? (cut > 0 ? leg.label.slice(cut + 2) : leg.label);
   const ou = choice.match(/^(Über|Unter)\s+([\d.,]+)/);
   const hc = choice.match(/([+\-−]\s*[\d.,]+)$/);
