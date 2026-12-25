@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
+import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { over, under, both, negate, homeWins, awayWins, draw, atLeast, playerLineSpec, type Spec } from "@/lib/sport/settle";
@@ -79,8 +80,8 @@ type Row = {
 const de = (n: number) => String(n).replace(".", ",");
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 
-export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add }: {
-  minOdds?: number; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add, onCands }: {
+  onCands?: (c: KombiCand[]) => void; minOdds?: number; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
 }) {
   const [market, setMarket] = useState("scorer");
   const [open, toggleOpen] = useOpen("res-foot");
@@ -167,6 +168,10 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
   }, [events, fixtures]);
+  // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
+  useEffect(() => {
+    onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg!.eventId, sport: r.leg!.sport, label: r.label, match: r.leg!.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg!, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const leaguesIn = FOOT_LEAGUES.filter((l) => events.some((e) => e.league === l.id));
   const evs = events.filter((e) => league === "alle" || e.league === league).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

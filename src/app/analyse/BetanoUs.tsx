@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
+import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { over, under, playerLineSpec, type Spec } from "@/lib/sport/settle";
@@ -30,8 +31,8 @@ function pDiffOver(lh: number, la: number, x: number) {
 
 type Row = { key: string; ev: FootEvent; label: string; sub: string; odds: number; chance: number; model?: number; market: string; leg: Omit<SlipLeg, "rate" | "odds"> };
 
-export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, add }: {
-  minOdds?: number; sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, add, onCands }: {
+  onCands?: (c: KombiCand[]) => void; minOdds?: number; sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
 }) {
   const hockey = sport === "hockey";
   const MARKETS = [
@@ -120,6 +121,10 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
   }, [events, fixtures, hockey]);
+  // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
+  useEffect(() => {
+    onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg.eventId, sport: r.leg!.sport, label: r.label, match: r.leg.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!events.length) return null;
   const leaguesIn = [...new Set(events.map((e) => e.league ?? ""))];

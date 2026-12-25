@@ -1,0 +1,132 @@
+"use client";
+
+/**
+ * Kombi-Vorschlag: baut aus allen geladenen Betano-Tipps (alle Sportarten) die Kombi
+ * mit der höchsten Gesamtchance, die eine Zielquote erreicht. Höchstens ein Tipp pro Spiel,
+ * damit sich die Tipps nicht gegenseitig beeinflussen und Betano sie annimmt.
+ */
+import { useMemo, useState } from "react";
+import { Check, Plus } from "lucide-react";
+import type { SlipLeg } from "@/components/sport/useSportSlip";
+import { useOpen, FoldHead } from "./Fold";
+
+export type KombiCand = { key: string; eventId: string; sport: string; label: string; match: string; odds: number; chance: number; leg: SlipLeg };
+
+const C = { card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", green: "#4fca83", red: "#e05a5a", orange: "#ff5f00" };
+const SPORT_LABEL: Record<string, string> = { NBA: "🏀 NBA", "BB EU": "🏀 BB Int.", Eishockey: "🏒 Eishockey", NFL: "🏈 NFL", Fußball: "⚽ Fußball" };
+const group = (sport: string) => (SPORT_LABEL[sport] ?? sport);
+const odd = (n: number) => n.toFixed(2).replace(".", ",");
+const pct = (n: number) => `${Math.round(n * 100)} %`;
+const TARGETS = [2, 3, 5, 10];
+
+type Combo = { legs: KombiCand[]; odds: number; chance: number };
+
+function build(cands: KombiCand[], n: number, target: number): Combo[] {
+  // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
+  const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
+  // je Spiel nur die 3 stärksten Tipps
+  const perEvent = new Map<string, KombiCand[]>();
+  for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
+  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, 3))
+    .sort((a, b) => b.chance - a.chance).slice(0, n >= 4 ? 30 : 40);
+  const lo = target * 0.85, hi = target * 1.4;
+  const found: Combo[] = [];
+  const pick: KombiCand[] = [];
+  const walk = (start: number, o: number, p: number) => {
+    if (pick.length === n) {
+      if (o >= lo && o <= hi) found.push({ legs: [...pick], odds: o, chance: p });
+      return;
+    }
+    for (let i = start; i < pool.length; i++) {
+      const c = pool[i];
+      if (pick.some((x) => x.eventId === c.eventId)) continue;
+      const no = o * c.odds;
+      if (no > hi) continue;
+      pick.push(c); walk(i + 1, no, p * c.chance); pick.pop();
+    }
+  };
+  walk(0, 1, 1);
+  found.sort((a, b) => b.chance - a.chance || b.chance * b.odds - a.chance * a.odds);
+  // drei unterschiedliche Vorschläge: jeder neue teilt höchstens n-1 Tipps mit den vorigen
+  const out: Combo[] = [];
+  for (const f of found) {
+    if (out.every((o) => f.legs.filter((l) => o.legs.some((x) => x.key === l.key)).length <= Math.max(0, n - 2))) out.push(f);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
+  const [open, toggle] = useOpen("kombi-suggest", true);
+  const [n, setN] = useState(3);
+  const [target, setTarget] = useState(3);
+  const [sport, setSport] = useState("Alle");
+  const sports = useMemo(() => Array.from(new Set(cands.map((c) => group(c.sport)))), [cands]);
+  const pool = useMemo(() => cands.filter((c) => sport === "Alle" || group(c.sport) === sport), [cands, sport]);
+  const combos = useMemo(() => (open ? build(pool, n, target) : []), [pool, n, target, open]);
+  if (!cands.length) return null;
+
+  const chip = (on: boolean) => ({ padding: "7px 12px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? "rgba(232,179,57,.15)" : "transparent", color: on ? C.gold : C.text, fontWeight: 800, fontSize: 14, cursor: "pointer" } as const);
+
+  return (
+    <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
+      <FoldHead open={open} onToggle={toggle} title="🎯 Kombi-Vorschlag" extra={`aus ${cands.length} Tipps`} />
+      {open && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Tipps</span>
+            {[2, 3, 4].map((v) => <button key={v} type="button" style={chip(n === v)} onClick={() => setN(v)}>{v}er</button>)}
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Zielquote</span>
+            {TARGETS.map((v) => <button key={v} type="button" style={chip(target === v)} onClick={() => setTarget(v)}>um {String(v).replace(".", ",")}</button>)}
+          </div>
+          {sports.length > 1 && (
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Sport</span>
+              {["Alle", ...sports].map((s) => <button key={s} type="button" style={chip(sport === s)} onClick={() => setSport(s)}>{s}</button>)}
+            </div>
+          )}
+
+          {combos.length === 0 ? (
+            <div style={{ color: C.muted, fontSize: 13 }}>
+              Mit {n} Tipps aus verschiedenen Spielen kommt keine Kombi um Quote {String(target).replace(".", ",")} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
+            </div>
+          ) : combos.map((c, i) => {
+            const missing = c.legs.filter((l) => !has(l.leg.id));
+            const ev = c.chance * c.odds - 1;
+            return (
+              <div key={c.legs.map((l) => l.key).join("|")} style={{ background: C.soft, border: `1px solid ${i === 0 ? C.gold : C.border}`, borderRadius: 14, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ color: i === 0 ? C.gold : C.text, fontSize: 15 }}>{i === 0 ? "Bester Vorschlag" : `Alternative ${i}`}</strong>
+                  <span style={{ marginLeft: "auto", fontWeight: 900, fontSize: 20, color: C.gold }}>{odd(c.odds)}</span>
+                </div>
+                <div style={{ fontSize: 13, color: C.muted }}>
+                  Chance laut Modell <b style={{ color: c.chance >= 0.4 ? C.green : C.text }}>{pct(c.chance)}</b>
+                  {" · "}<span style={{ color: ev >= 0 ? C.green : C.red }}>{ev >= 0 ? `Wert +${Math.round(ev * 100)} %` : `Wert ${Math.round(ev * 100)} %`}</span>
+                </div>
+                {c.legs.map((l) => (
+                  <div key={l.key} style={{ display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
+                    <div style={{ width: 42, textAlign: "center", fontWeight: 800, color: l.chance >= 0.75 ? C.green : C.gold }}>{Math.round(l.chance * 100)}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800 }}>{l.label}</div>
+                      <div style={{ fontSize: 12, color: C.muted }}>{group(l.sport)} · {l.match}</div>
+                    </div>
+                    <div style={{ fontWeight: 800 }}>{odd(l.odds)}</div>
+                  </div>
+                ))}
+                <button type="button" disabled={!missing.length} onClick={() => missing.forEach((l) => add(l.leg))}
+                  style={{ marginTop: 2, padding: "10px 12px", borderRadius: 12, border: 0, background: missing.length ? C.orange : "rgba(79,202,131,.15)", color: missing.length ? "#fff" : C.green, fontWeight: 900, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: missing.length ? "pointer" : "default" }}>
+                  {missing.length ? <><Plus size={17} /> Alle {c.legs.length} in den Schein</> : <><Check size={17} /> Im Schein</>}
+                </button>
+              </div>
+            );
+          })}
+          <div style={{ fontSize: 11, color: C.muted }}>
+            Nur ein Tipp pro Spiel. Die Gesamtchance ist das Produkt der Einzelchancen – eine Orientierung, keine Garantie.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Check } from "lucide-react";
+import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { atLeast, over, under } from "@/lib/sport/settle";
@@ -27,7 +28,7 @@ const MARKETS = [
   { id: "team_total", label: "Teampunkte" },
 ];
 
-export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?: number; events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
+export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: { onCands?: (c: KombiCand[]) => void; minOdds?: number; events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [open, toggleOpen] = useOpen("res-euro");
   const [market, setMarket] = useState("points");
@@ -103,6 +104,10 @@ export default function BetanoEuro({ minOdds = 1, events, has, add }: { minOdds?
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
   }, [data, events]);
+  // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
+  useEffect(() => {
+    onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg!.eventId, sport: r.leg!.sport, label: r.label, match: r.leg!.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: r.leg! })));
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!events.length) return null;
   const filt = (r: Row) => r.odds >= minOdds && (league === "alle" || r.ev.league === league) && (game === "alle" || r.ev.id === game);
