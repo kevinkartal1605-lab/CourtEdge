@@ -25,7 +25,7 @@ import { teamLineSpec, playerLineSpec, type Spec, over, under, atLeast, equals, 
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import type { NflPlayer, NflPlayerGame, NflProjection, NflTeamGame, NflLeader as Leader, NflMarketKey as MarketKey, NflRate as Rate, NflSnapshot, NflTeamForm as TeamForm, NflUpcomingGame as UpcomingMatch } from "@/lib/nfl/types";
-import { ScorerContext, ScorerPicks, AllScorerPicks, anytime, type ScorerPick } from "@/components/sport/ScorerPicks";
+import { ScorerContext, ScorerPicks, AllScorerPicks, PickRow, anytime, type ScorerPick } from "@/components/sport/ScorerPicks";
 
 const C = {
   bg: "#110607", card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90",
@@ -128,7 +128,7 @@ function ProjectionLine({ match }: { match: UpcomingMatch }) {
 }
 
 /** Touchdown-Prognose (Anytime TD, ohne Pass-TDs): nur Spieler ab 40 % */
-function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
+function nflScorers(data: NflSnapshot, minPct = 40, limit = 4): Record<string, ScorerPick[]> {
   const all = Object.values(data.teamGames ?? {}).flat().map((g) => g.pointsAgainst);
   const leaguePa = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 22;
   const byTeam = new Map<string, NflPlayer[]>();
@@ -145,7 +145,7 @@ function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
         const recent = last.length ? last.reduce((a, g) => a + td(g), 0) / last.length : 0;
         const lambda = (0.55 * recent + 0.45 * ((p.rushTd + p.recTd) / p.gamesPlayed)) * factor;
         const pct = anytime(lambda);
-        if (pct < 40) continue;
+        if (pct < minPct) continue;
         const hits = last.filter((g) => td(g) > 0).length;
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
@@ -155,7 +155,7 @@ function nflScorers(data: NflSnapshot): Record<string, ScorerPick[]> {
       }
     }
     picks.sort((a, b) => b.pct - a.pct);
-    if (picks.length) out[m.eventId] = picks.slice(0, 4);
+    if (picks.length) out[m.eventId] = picks.slice(0, limit);
   }
   return out;
 }
@@ -364,7 +364,13 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
   const next = nextGameOf(data, team.team.id);
   const w = games.filter((g) => g.pointsFor > g.pointsAgainst).length;
   const st = data.standings?.find((x) => x.team.id === team.team.id);
-  const roster = (data.players ?? []).filter((p) => p.teamId === team.team.id).slice(0, 6);
+  // Touchdown-Scorer fürs nächste Spiel (tippbar) – statt Yards, die man nicht tippen kann
+  const tdPicks = useMemo(() => {
+    if (!next) return [];
+    return (nflScorers(data, 0, 99)[next.eventId] ?? []).filter((p) => p.team === team.team.abbreviation).slice(0, 8);
+  }, [data, next, team.team.abbreviation]);
+  const tdSeason = (data.players ?? []).filter((p) => p.teamId === team.team.id && p.rushTd + p.recTd > 0)
+    .sort((a, b) => (b.rushTd + b.recTd) / Math.max(1, b.gamesPlayed) - (a.rushTd + a.recTd) / Math.max(1, a.gamesPlayed)).slice(0, 8);
   const tiles: [string, string][] = [
     ["Spiele", `${games.length}`],
     ["Siege-Niederl.", `${w}-${games.length - w}`],
@@ -415,18 +421,24 @@ function TeamProfile({ data, team, onBack, onOpenPlayer }: { data: NflSnapshot; 
           `${["for", "against"].includes(m.key) ? `${team.team.name} ` : ""}${m.label}: ${dir === "OVER" ? "Über" : "Unter"} ${line.toLocaleString("de-DE")}`, rate, teamLineSpec(m.key, next.home.team.id === team.team.id, dir, line)) : undefined}
       />
       {next && (<section style={{ display: "flex", flexDirection: "column", gap: 6 }}><div style={eyebrow}>Nächstes Spiel</div><MatchCard match={next} /></section>)}
-      {roster.length > 0 && (
+      {tdPicks.length > 0 ? (
+        <section style={{ ...box, padding: "4px 14px 10px", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ ...eyebrow, padding: "10px 0 0" }}>Touchdown-Scorer · nächstes Spiel</div>
+          {tdPicks.map((p) => <PickRow key={p.playerId} pick={p} onOpenPlayer={onOpenPlayer} />)}
+        </section>
+      ) : tdSeason.length > 0 && (
         <section style={{ ...box, padding: "4px 14px" }}>
-          <div style={{ ...eyebrow, padding: "10px 0 4px" }}>Wichtigste Spieler</div>
-          {roster.map((p, i) => (
+          <div style={{ ...eyebrow, padding: "10px 0 4px" }}>Touchdown-Scorer · Saison</div>
+          {tdSeason.map((p, i) => (
             <button type="button" key={p.id} onClick={() => onOpenPlayer(p.id)}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", background: "none", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, color: C.text, cursor: "pointer", textAlign: "left" }}>
               <span style={{ width: 30, color: C.muted, fontWeight: 800, fontSize: 12 }}>{p.position}</span>
               <span style={{ flex: 1, minWidth: 0, fontWeight: 800 }}>{p.name}</span>
-              <span style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>{mainStat(p)}</span>
+              <span style={{ color: C.gold, fontWeight: 800, fontSize: 13 }}>{p.rushTd + p.recTd} TDs in {p.gamesPlayed} Sp.</span>
               <span style={{ color: C.gold }}>›</span>
             </button>
           ))}
+          <div style={{ fontSize: 11, color: C.muted, padding: "0 0 10px" }}>Kein anstehendes Spiel – Tippen geht, sobald das nächste Spiel feststeht.</div>
         </section>
       )}
       <section style={{ ...box, padding: 0, overflowX: "auto" }}>
@@ -485,12 +497,6 @@ function cardStats(p: NflPlayer): [string, string][] {
   if (isPasser(p)) return [["PASS-YDS/SP.", fmtNum(p.passYds / gp)], ["PASS-TD", `${p.passTd}`], ["LAUF-YDS/SP.", fmtNum(p.rushYds / gp)]];
   if (isRusher(p)) return [["LAUF-YDS/SP.", fmtNum(p.rushYds / gp)], ["TD", `${p.rushTd + p.recTd}`], ["FANG-YDS/SP.", fmtNum(p.recYds / gp)]];
   return [["CATCHES/SP.", fmtNum(p.receptions / gp)], ["FANG-YDS/SP.", fmtNum(p.recYds / gp)], ["TD", `${p.recTd + p.rushTd}`]];
-}
-function mainStat(p: NflPlayer) {
-  const gp = p.gamesPlayed || 1;
-  if (isPasser(p)) return `${fmtNum(p.passYds / gp)} Pass-Yds`;
-  if (isRusher(p)) return `${fmtNum(p.rushYds / gp)} Lauf-Yds`;
-  return `${fmtNum(p.recYds / gp)} Fang-Yds`;
 }
 function playerMetrics(p: NflPlayer): ChartMetric[] {
   const pts = (f: (g: PGame) => number | null) => p.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo }]; });
