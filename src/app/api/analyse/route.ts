@@ -33,6 +33,29 @@ Rules:
 - NEVER invent values. Only output buttons that are actually visible in that row. Skip cut-off buttons whose numbers you cannot read.
 - Copy player and team names exactly as written.`;
 
+/** Wettschein-Screenshot (bereits gespielte Wette): jede Auswahl = ein Eintrag mit genau einer Linie */
+const SLIP_PROMPT = `You read a screenshot of a PLACED BET SLIP from a sportsbook app (e.g. Betano "Meine Wetten" / "Wettschein", German UI).
+Each selection of the bet (single, Kombi/accumulator or Bet Builder) is one leg.
+Return ONLY JSON, no other text:
+{"stake":5,"total_odds":4.75,"items":[{"type":"player|game","market":"...","name":"player or team name","team":"team of the player if shown","match":"Home - Away if shown","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}
+
+Markets (use exactly these keys):
+- Player: points (Punkte), rebounds, assists, threes (Dreier / 3-Punkte-Würfe), pra (Punkte + Rebounds + Assists), dd (Double-Double), td (Triple-Double)
+- Game: winner (Sieger / Gewinner / Moneyline), handicap (Handicap / Spread), total (Gesamtpunkte Über/Unter), team_total (Punkte eines Teams Über/Unter)
+- Anything else: short english key like "steals", "blocks".
+
+Line kinds (exactly ONE line per leg):
+- "19+" / "19 oder mehr" -> {"kind":"plus","value":19}
+- "Über 14.5" / "Over 14.5" -> kind "over"; "Unter 14.5" -> kind "under" (value 14.5)
+- Double-Double/Triple-Double "Ja" -> kind "yes" (value 0), "Nein" -> kind "no"
+- Winner -> {"kind":"pick","value":0}, name = the picked team
+- Handicap -> {"kind":"pick","value":-4.5}, name = the picked team, value = its handicap
+- odds = the odds of that single selection. Inside a Bet Builder (no single odds shown) use 0.
+
+Rules:
+- stake = Einsatz in EUR if visible (else 0), total_odds = Gesamtquote if visible (else 0).
+- NEVER invent legs or values. Copy player and team names exactly as written.`;
+
 type AiEnv = { AI?: { run(model: string, input: unknown): Promise<any> } };
 
 async function env(): Promise<AiEnv | null> {
@@ -49,7 +72,7 @@ const SPORTS = new Set(["basketball", "football", "hockey", "american_football",
 const num = (v: unknown) => Number(String(v ?? "").replace(",", ".").replace(/[^0-9.+-]/g, ""));
 
 /** Antwort der KI säubern: nur gültige Einträge behalten. Älteres Format {teams:[{players}]} wird übernommen. */
-function cleanResult(raw: unknown) {
+function cleanResult(raw: unknown, slip = false) {
   const r = raw as { sport?: unknown; match?: unknown; market?: unknown; items?: unknown; teams?: unknown };
   let items: any[] = Array.isArray(r?.items) ? r.items : [];
   if (!items.length && Array.isArray(r?.teams)) {
@@ -64,9 +87,11 @@ function cleanResult(raw: unknown) {
       kind: KINDS.has(l?.kind) ? l.kind : "plus",
       value: num(l?.value ?? l?.min ?? 0),
       odds: num(l?.odds),
-    })).filter((l: any) => Number.isFinite(l.value) && Math.abs(l.value) < 400 && Number.isFinite(l.odds) && l.odds > 1 && l.odds < 100),
+    })).filter((l: any) => Number.isFinite(l.value) && Math.abs(l.value) < 400 && Number.isFinite(l.odds) && (slip ? l.odds === 0 || (l.odds > 1 && l.odds < 100) : l.odds > 1 && l.odds < 100)),
   })).filter((i: any) => (i.type === "game" || i.name.length > 2) && i.lines.length);
   return {
+    stake: num((r as { stake?: unknown }).stake) || 0,
+    totalOdds: num((r as { total_odds?: unknown }).total_odds) || 0,
     sport: SPORTS.has(String(r?.sport)) ? String(r.sport) : "basketball",
     match: String(r?.match ?? "").slice(0, 80),
     items: clean,
@@ -81,8 +106,8 @@ function parseJson(text: string): unknown {
 }
 
 export async function POST(request: Request) {
-  let image = "";
-  try { image = String((await request.json())?.image ?? ""); } catch { /* leer */ }
+  let image = "", slip = false;
+  try { const b = await request.json(); image = String(b?.image ?? ""); slip = b?.mode === "slip"; } catch { /* leer */ }
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > MAX_IMAGE) {
     return NextResponse.json({ error: "Bitte ein Bild (JPG/PNG) schicken." }, { status: 400 });
   }
@@ -91,14 +116,14 @@ export async function POST(request: Request) {
   try {
     const out = await e.AI.run(MODEL, {
       max_tokens: 5000, temperature: 0,
-      messages: [{ role: "user", content: [{ type: "text", text: PROMPT }, { type: "image_url", image_url: { url: image } }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: slip ? SLIP_PROMPT : PROMPT }, { type: "image_url", image_url: { url: image } }] }],
     });
     const text = typeof out?.response === "string" ? out.response
       : typeof out?.choices?.[0]?.message?.content === "string" ? out.choices[0].message.content
       : out?.response ? JSON.stringify(out.response) : "";
     const parsed = parseJson(text);
     if (!parsed) return NextResponse.json({ error: "Das Bild konnte nicht gelesen werden." }, { status: 422 });
-    return NextResponse.json(cleanResult(parsed));
+    return NextResponse.json(cleanResult(parsed, slip));
   } catch (err) {
     const msg = String(err);
     const limit = /4006|daily free allocation|neurons/i.test(msg);

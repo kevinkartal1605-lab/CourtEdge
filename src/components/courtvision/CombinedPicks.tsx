@@ -66,6 +66,8 @@ type Props = {
   onManualOddsChange?: (id: string, odds: number | undefined) => void;
   restoredPicks?: Pick[];
   onSaveSlip?: (picks: Pick[], stake: number) => void;
+  /** Einsatz von außen setzen (z. B. aus einem Schein-Screenshot) */
+  externalStake?: { value: number; key: number } | null;
   /** Meldet die aktuell gewählten Tipps (vollständige Kopien), damit sie gespeichert werden können */
   onChosenChange?: (picks: Pick[]) => void;
   /** Öffnet das Spielerprofil im Player Center */
@@ -242,6 +244,7 @@ export default function CombinedPicks({
   onManualOddsChange,
   restoredPicks = [],
   onSaveSlip,
+  externalStake,
   onChosenChange,
   onOpenPlayer,
   onOpenTeam,
@@ -301,6 +304,7 @@ export default function CombinedPicks({
   const [isAnalysisOpen, setIsAnalysisOpen] = useState(false);
   const [analysisDetailId, setAnalysisDetailId] = useState<string | null>(null);
   const [stake, setStake] = useState("10");
+  useEffect(() => { if (externalStake && externalStake.value > 0) setStake(String(externalStake.value).replace(".", ",")); }, [externalStake?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [oddsInput, setOddsInput] = useState<Record<string, string>>({});
   const [handicapDrafts, setHandicapDrafts] = useState<Record<string, string>>({});
   // Eigene Gesamtpunkte-Linien je Spiel (z. B. die Betano-Linie 228,5)

@@ -1,6 +1,7 @@
 
 "use client";
 
+import SlipScreenshot from "./SlipScreenshot";
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { useDeepLink } from "../sport/deepLink";
 import {
@@ -133,6 +134,7 @@ export default function CourtVisionDashboard({
   const [manualSlipPicks, setManualSlipPicks] = useState<Array<{ id: string; gameId: string; playerId: string; playerName: string; market: "PTS" | "REB" | "AST" | "3PM" | "DD" | "TD"; direction: "OVER" | "UNDER"; line: number; venue?: "all" | "home" | "away" }>>([]);
   const [manualTeamSlipPicks, setManualTeamSlipPicks] = useState<Array<{ id: string; gameId: string; teamAbbreviation: string; teamName: string; direction: "OVER" | "UNDER"; line: number; recentValues: number[]; venue?: "all" | "home" | "away" }>>([]);
   const [manualOdds, setManualOdds] = useState<Record<string, number>>({});
+  const [screenshotStake, setScreenshotStake] = useState<{ value: number; key: number } | null>(null);
   const [restoredSlipPicks, setRestoredSlipPicks] = useState<Pick[]>([]);
 
   // Kombi-Builder überlebt ein Neuladen: Auswahl, eigene Tipps, Quoten und eine
@@ -463,7 +465,17 @@ export default function CourtVisionDashboard({
                 defaultOpen={false}
                 onAdopt={(ids) => setSlipSelectedIds(ids)}
               />
+              <SlipScreenshot
+                data={data}
+                onAdd={(pick, odds) => {
+                  setRestoredSlipPicks((current) => [...current.filter((item) => item.id !== pick.id), pick]);
+                  setSlipSelectedIds((current) => current.includes(pick.id) ? current : [...current, pick.id]);
+                  if (odds) setManualOdds((current) => ({ ...current, [pick.id]: odds }));
+                }}
+                onStake={(value) => setScreenshotStake({ value, key: Date.now() })}
+              />
               <CombinedPicks
+                externalStake={screenshotStake}
                 games={data.games}
                 forecasts={data.forecasts}
                 teamStats={data.teamStats}
