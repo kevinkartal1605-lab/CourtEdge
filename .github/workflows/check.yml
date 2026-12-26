@@ -1,0 +1,17 @@
+name: Check (Test)
+on: workflow_dispatch
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s https://courtedge.kevinkartal1605.workers.dev/api/bbeu > d.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("d.json"))
+          print("Stand", d.get("at") or d.get("updated"))
+          b=d["comps"]["B"]
+          for u in b.get("upcoming",[]): 
+              if any(x in (u["home"]+u["away"]) for x in ("MUC","HAG","TRI","ULM")) or True: print("UP", u.get("id"), u.get("date"), u["away"],"@",u["home"])
+          for r in b.get("recent",[])[:12]: print("RES", r.get("id"), r.get("date"), r)
+          PY
