@@ -470,7 +470,7 @@ export default function CourtVisionDashboard({
                 onAdd={(pick, odds) => {
                   setRestoredSlipPicks((current) => [...current.filter((item) => item.id !== pick.id), pick]);
                   setSlipSelectedIds((current) => current.includes(pick.id) ? current : [...current, pick.id]);
-                  if (odds) setManualOdds((current) => ({ ...current, [pick.id]: odds }));
+                  setManualOdds((current) => { const next = { ...current }; if (odds) next[pick.id] = odds; else delete next[pick.id]; return next; });
                 }}
                 onStake={(value) => setScreenshotStake({ value, key: Date.now() })}
               />

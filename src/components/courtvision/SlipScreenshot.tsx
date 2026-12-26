@@ -37,7 +37,7 @@ export default function SlipScreenshot({ data, onAdd, onStake }: {
           const d = res ? await res.json().catch(() => ({})) : {};
           if (!res?.ok) { problems.push(d?.error ?? "Bild konnte nicht gelesen werden"); if (res?.status === 429) break; continue; }
           if (d.stake > 0) found.stake = d.stake;
-          if (d.totalOdds > 1) found.totalOdds = d.totalOdds;
+          if (d.totalOdds > 1 && d.totalOdds < 1000) found.totalOdds = d.totalOdds;
           if (d.sport && d.sport !== "basketball") problems.push("Tipps anderer Sportarten bitte im jeweiligen Bereich einfügen");
           for (const i of (d.items ?? []) as Item[]) {
             const k = `${itemKey(i)}|${i.lines.map((l) => `${l.kind}${l.value}`).join(",")}`;
@@ -50,15 +50,23 @@ export default function SlipScreenshot({ data, onAdd, onStake }: {
       // Bet Builder ohne Einzelquoten: Quote 0 → Modell rechnet ohne Quote
       const items = found.items.map((i) => ({ ...i, lines: i.lines.map((l) => ({ ...l, odds: l.odds > 1 ? l.odds : 1.01 })) }));
       const { rows, missing } = rateItems(items, data);
+      const uniq = rows.filter((r, i) => rows.findIndex((x) => x.pick.id === r.pick.id) === i);
+      // Bet Builder: keine Einzelquoten → Gesamtquote gleichmäßig verteilen, sodass das Produkt wieder die Gesamtquote ergibt
+      // (z. B. 4,545 bei 3 Tipps → je 1,66; 1,66 × 1,66 × 1,66 = 4,545)
+      const withOdds = uniq.filter((r) => r.odds > 1.01);
+      const without = uniq.filter((r) => !(r.odds > 1.01));
+      const known = withOdds.reduce((x, r) => x * r.odds, 1);
+      const share = found.totalOdds > 1 && without.length && found.totalOdds / known > 1
+        ? Math.round(Math.pow(found.totalOdds / known, 1 / without.length) * 1000) / 1000 : undefined;
       const done = new Set<string>();
-      for (const r of rows) {
-        if (done.has(r.pick.id)) continue;
+      for (const r of uniq) {
         done.add(r.pick.id);
-        onAdd(r.pick, r.odds > 1.01 ? r.odds : undefined);
+        const odds = r.odds > 1.01 ? r.odds : share;
+        onAdd({ ...r.pick, odds }, odds);
       }
       if (found.stake > 0) onStake?.(found.stake);
       const parts: string[] = [];
-      if (done.size) parts.push(`${done.size} ${done.size === 1 ? "Tipp" : "Tipps"} übernommen${found.totalOdds > 1 ? ` · Gesamtquote laut Schein ${found.totalOdds.toFixed(2).replace(".", ",")}` : ""}${found.stake > 0 ? ` · Einsatz ${found.stake.toLocaleString("de-DE")} €` : ""}`);
+      if (done.size) parts.push(`${done.size} ${done.size === 1 ? "Tipp" : "Tipps"} übernommen${found.totalOdds > 1 ? ` · Gesamtquote laut Schein ${found.totalOdds.toFixed(2).replace(".", ",")}${share ? ` (je Tipp ${share.toFixed(2).replace(".", ",")})` : ""}` : ""}${found.stake > 0 ? ` · Einsatz ${found.stake.toLocaleString("de-DE")} €` : ""}`);
       if (missing.length) parts.push(`Nicht gefunden: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? " …" : ""}`);
       if (!found.items.length) parts.push("Auf dem Bild wurden keine Tipps erkannt.");
       parts.push(...Array.from(new Set(problems)));
