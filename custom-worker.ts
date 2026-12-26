@@ -15,6 +15,8 @@ function jobsFor(hour: number): string[] {
   if (hour % 4 === 1) jobs.push("nhl-snapshot.yml"); // Eishockey: alle 4 Std.
   if (hour % 6 === 3) jobs.push("nfl-snapshot.yml"); // NFL: alle 6 Std.
   if (hour % 8 === 5) jobs.push("football-snapshot.yml"); // Fußball: alle 8 Std. (dauert am längsten)
+  // BB Int. (Euroleague, Eurocup, BBL, NBL): 9–23 Uhr UTC stündlich (Spielzeiten, Ergebnisse für die Auswertung), nachts alle 3 Std.
+  if (hour >= 9 || hour % 3 === 0) jobs.push("bbeu-snapshot.yml");
   return jobs;
 }
 

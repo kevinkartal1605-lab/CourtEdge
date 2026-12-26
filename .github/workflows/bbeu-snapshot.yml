@@ -1,9 +1,7 @@
 name: BB Int. Daten (Euroleague, Eurocup, NBL, BBL)
 
-# Kostenlos: Euroleague-Schnittstelle, ESPN (NBL), Spielseiten easycredit-bbl.de (BBL). Alle 2 Stunden und von Hand.
+# Kostenlos: Euroleague-Schnittstelle, ESPN (NBL), Spielseiten easycredit-bbl.de (BBL). Angestoßen vom Cloudflare-Cron (custom-worker.ts) und von Hand.
 on:
-  schedule:
-    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 concurrency:
