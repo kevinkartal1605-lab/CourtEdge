@@ -191,7 +191,7 @@ function BbEu() {
       id, sport: "BB EU", eventId: g.id, date: g.date, matchLabel: `${name(g.away)} @ ${name(g.home)}`,
       label: `${p.n} ${pickText} ${label}`,
       rate: pct(r.chance), values: r.hist, line, dir, market: label, pick: pickText,
-      playerId: pid, projection: r.mean, odds,
+      playerId: pid, projection: r.mean, odds, image: comp.teams[p.t]?.crest,
       spec: dir === "OVER" ? atLeast(`P:${num}:${m}`, line) : { all: [{ e: `P:${num}:${m}`, op: "<=", v: line }] },
     });
   };

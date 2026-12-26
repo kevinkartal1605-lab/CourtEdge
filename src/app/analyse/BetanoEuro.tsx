@@ -67,7 +67,7 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
           out.push({
             key, ev, label: `${pl.n} ${pick} Punkte`, sub: `${r.hits}/${r.games} zuletzt · Prognose ${de(r.mean)} · ~${Math.round(pl.proj.min)} Min.`,
             odds: p.odds, chance: r.chance, market: "points", player: pid,
-            leg: { ...base, id: key, label: `${pl.n} ${pick} Punkte`, rate: Math.round(r.chance * 100), values: r.hist, line: p.value, dir, market: "Punkte", pick, playerId: pid, projection: r.mean, odds: p.odds,
+            leg: { ...base, id: key, label: `${pl.n} ${pick} Punkte`, rate: Math.round(r.chance * 100), values: r.hist, line: p.value, dir, market: "Punkte", pick, playerId: pid, projection: r.mean, odds: p.odds, image: comp.teams[pl.t]?.crest,
               spec: dir === "OVER" ? atLeast(`P:${num}:pts`, p.kind === "plus" ? p.value : Math.ceil(p.value)) : { all: [{ e: `P:${num}:pts`, op: "<=", v: p.value }] } },
           });
         }

@@ -36,7 +36,7 @@ const HEADSHOT: Record<string, string> = { Eishockey: "nhl", NFL: "nfl", "Fußba
 /** Bild für einen Tipp: Spielerfoto oder Team-Logo (Team aus Markt/Auswahl, sonst Heimteam) */
 function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
   const pid = leg.playerId ?? leg.id.match(/:(?:scorer|td|player):(\d+)/)?.[1];
-  const playerImage = leg.image ?? (pid ? `https://a.espncdn.com/i/headshots/${HEADSHOT[leg.sport]}/players/full/${pid}.png` : undefined);
+  const playerImage = leg.image ?? (pid && HEADSHOT[leg.sport] ? `https://a.espncdn.com/i/headshots/${HEADSHOT[leg.sport]}/players/full/${pid}.png` : undefined);
   const soccer = leg.sport === "Fußball";
   const [a, b] = soccer ? leg.matchLabel.split(" – ") : leg.matchLabel.split(" @ ");
   const home = soccer ? a : b, away = soccer ? b : a;
@@ -56,7 +56,7 @@ function imagesFor(leg: SlipLeg, teams: TeamLogo[]) {
     : abbrHit(A) || /^2( ·|$)/.test(leg.pick ?? "") ? A
     : abbrHit(H) || /^1( ·|$)/.test(leg.pick ?? "") ? H
     : H ?? A;
-  return { playerImage: pid ? playerImage : undefined, teamLogo: team?.logo };
+  return { playerImage: pid || leg.image ? playerImage : undefined, teamLogo: team?.logo };
 }
 
 export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
