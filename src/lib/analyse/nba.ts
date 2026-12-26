@@ -64,8 +64,11 @@ export function factorText(a: ProjectionAdjustment): string {
   return `${a.label}${v}`;
 }
 
+/** „Nesmith, Aaron“ (so schreibt Betano auf dem Wettschein) → „Aaron Nesmith“ */
+export const flipName = (name: string) => { const m = name.match(/^\s*([^,]+?)\s*,\s*([^,]+?)\s*$/); return m ? `${m[2]} ${m[1]}` : name; };
+
 function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame; f: GameForecast }[]) {
-  const n = norm(name);
+  const n = norm(flipName(name));
   const exact = pool.find((x) => norm(x.p.playerName) === n);
   if (exact) return exact;
   const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];

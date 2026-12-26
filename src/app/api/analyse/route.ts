@@ -81,7 +81,8 @@ function cleanResult(raw: unknown, slip = false) {
   const clean = items.slice(0, 80).map((i: any) => ({
     type: i?.type === "game" ? "game" : "player",
     market: String(i?.market ?? "").toLowerCase().replace(/[^a-z_]/g, "").slice(0, 30) || "points",
-    name: String(i?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+    // „Nachname, Vorname“ (Betano-Wettschein) → „Vorname Nachname“
+    name: String(i?.name ?? "").replace(/\s+/g, " ").trim().replace(/^([^,]+?)\s*,\s*([^,]+)$/, "$2 $1").slice(0, 60),
     team: String(i?.team ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
     lines: (Array.isArray(i?.lines) ? i.lines : []).slice(0, 12).map((l: any) => ({
       kind: KINDS.has(l?.kind) ? l.kind : "plus",
