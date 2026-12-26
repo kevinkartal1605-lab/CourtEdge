@@ -175,7 +175,7 @@ function PickHistoryChart({ pick }: { pick: Pick }) {
   const linePercent = Math.min(100, Math.max(0, (pick.line / maxValue) * 100));
   const hits = chartValues.filter((value) => pickHit(pick, value)).length;
   const sample = chartValues.length;
-  const marketLabel = pick.sport ? `${pick.name}${pick.binary ? " · Ja / Nein" : pick.unitLabel ? ` · ${pick.unitLabel}` : ""}` : isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
+  const marketLabel = pick.sport ? `${pick.statLabel ?? pick.name}${pick.binary ? " · Ja / Nein" : pick.unitLabel ? ` · ${pick.unitLabel}` : ""}` : isWinner ? "Siege / Niederlagen" : isHandicap ? `Punktedifferenz (Sieg + / Niederlage −) · Treffer, wenn Differenz ${pick.line > 0 ? "+" : ""}${pick.line.toFixed(1).replace(".", ",")} über 0 liegt` : pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "3PM" ? "Dreier" : pick.market === "AST" ? "Assists" : pick.market === "DD" ? "Double-Doubles" : pick.market === "TD" ? "Triple-Doubles" : pick.type === "Team" ? "Team-Punkte" : "Gesamtpunkte";
 
   return (
     <div style={{ marginTop: 16, padding: 13, borderRadius: 12, background: "#1f080a", border: "1px solid #3f372c" }}>
@@ -634,7 +634,7 @@ export default function CombinedPicks({
             }}
           >
             {pick.sport
-              ? `${pick.name}${pick.binary ? "" : ` · Linie ${pick.line.toFixed(1).replace(".", ",")}${pick.unitLabel ? ` ${pick.unitLabel}` : ""}`}`
+              ? `${pick.statLabel ?? pick.name}${pick.binary ? "" : ` · Linie ${pick.line.toFixed(1).replace(".", ",")}${pick.unitLabel ? ` ${pick.unitLabel}` : ""}`}`
               : pick.market === "DD"
               ? "Double-Double"
               : pick.market === "TD"
@@ -768,7 +768,7 @@ export default function CombinedPicks({
                       {renderDirection(pick)}
                       <div style={{ color: "#d9a66b", fontSize: 12, marginTop: 5 }}>
                         {pick.sport
-                          ? (pick.binary ? pick.name : `Linie ${pick.line.toFixed(1)}`)
+                          ? (pick.binary ? (pick.statLabel ?? pick.name) : `${pick.statLabel ? `${pick.statLabel} · ` : ""}Linie ${pick.line.toFixed(1)}`)
                           : pick.market === "DD"
                           ? "Double-Double"
                           : pick.market === "TD"

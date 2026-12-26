@@ -33,6 +33,8 @@ export type BookmakerPlayerProp = {
 
 export type Pick = {
   id: string;
+  /** Andere Sportarten: Markt („Punkte“, „Touchdown“), wenn name der Spielername ist */
+  statLabel?: string;
   gameId: string;
   playerId?: string;
   teamAbbreviation?: string;

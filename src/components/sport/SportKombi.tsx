@@ -68,11 +68,16 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
   const type: Pick["type"] = leg.playerId || /:(?:scorer|td):\d+/.test(leg.id) || /^(Torschütze|Touchdown|2\+ Tore)$/.test(leg.market ?? "") ? "Spieler" : "Team";
   // Ältere Tipps ohne getrennten Markt: „Markt: Auswahl“ aufteilen
   const cut = leg.label.lastIndexOf(": ");
-  let market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
-  // Torschütze/Touchdown aus der Analyse: Markt allein sagt nicht, welcher Spieler – Bezeichnung mit Namen zeigen
-  const scorer = /^(Torschütze|Touchdown|2\+ Tore)$/.test(market) && leg.label !== market;
-  if (scorer) market = leg.label;
+  const market = leg.market ?? (cut > 0 ? leg.label.slice(0, cut) : leg.label);
   const choice = leg.pick ?? (cut > 0 ? leg.label.slice(cut + 2) : leg.label);
+  // Spieler-Tipps: Titel = Spielername (aus „Name 13+ Punkte“ / „Name Touchdown“), Markt darunter
+  let player: string | undefined;
+  if (type === "Spieler" && leg.market && leg.label !== leg.market) {
+    let rest = leg.label.trim();
+    if (rest.endsWith(` ${leg.market}`)) rest = rest.slice(0, -leg.market.length - 1).trim();
+    if (leg.pick && rest.endsWith(` ${leg.pick}`)) rest = rest.slice(0, -leg.pick.length - 1).trim();
+    if (rest && rest !== leg.label) player = rest;
+  }
   const ou = choice.match(/^(Über|Unter)\s+([\d.,]+)/);
   const hc = choice.match(/([+\-−]\s*[\d.,]+)$/);
   const parsedLine = ou ? Number(ou[2].replace(",", ".")) : hc ? Number(hc[1].replace(/\s/g, "").replace("−", "-").replace(",", ".")) : undefined;
@@ -81,7 +86,8 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
     gameId: leg.eventId,
     gameLabel: leg.matchLabel,
     type,
-    name: market,
+    name: player ?? market,
+    statLabel: player ? market : undefined,
     label: choice,
     value: leg.projection ?? Number.NaN,
     line: leg.line ?? parsedLine ?? 0.5,
