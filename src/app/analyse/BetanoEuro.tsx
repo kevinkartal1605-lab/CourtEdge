@@ -18,7 +18,7 @@ const C = { border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 const de = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
-type Row = { key: string; ev: BEvent; label: string; sub: string; odds: number; chance: number; market: string; player?: string; leg?: SlipLeg };
+export type Row = { key: string; ev: BEvent; label: string; sub: string; odds: number; chance: number; market: string; player?: string; leg?: SlipLeg };
 
 const MARKETS = [
   { id: "points", label: "Punkte" },
@@ -28,19 +28,8 @@ const MARKETS = [
   { id: "team_total", label: "Teampunkte" },
 ];
 
-export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: { onCands?: (c: KombiCand[]) => void; minOdds?: number; events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
-  const [data, setData] = useState<Data | null>(null);
-  const [open, toggleOpen] = useOpen("res-euro");
-  const [market, setMarket] = useState("points");
-  const [best, setBest] = useState(true);
-  const [league, setLeague] = useState("alle");
-  const [game, setGame] = useState("alle");
-  useEffect(() => {
-    if (!events.length) return;
-    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => d?.comps && setData(d)).catch(() => {});
-  }, [events.length]);
-
-  const rows = useMemo(() => {
+/** Bewertete Tipps aus Betano-Ereignissen – auch für den Schein-Screenshot genutzt */
+export function euroRows(data: Data | null, events: BEvent[]): Row[] {
     const out: Row[] = [];
     if (!data) return out;
     for (const [cid, comp] of Object.entries(data.comps) as [string, Comp][]) {
@@ -103,7 +92,21 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
     }
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
-  }, [data, events]);
+}
+
+export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: { onCands?: (c: KombiCand[]) => void; minOdds?: number; events: BEvent[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [open, toggleOpen] = useOpen("res-euro");
+  const [market, setMarket] = useState("points");
+  const [best, setBest] = useState(true);
+  const [league, setLeague] = useState("alle");
+  const [game, setGame] = useState("alle");
+  useEffect(() => {
+    if (!events.length) return;
+    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => d?.comps && setData(d)).catch(() => {});
+  }, [events.length]);
+
+  const rows = useMemo(() => euroRows(data, events), [data, events]);
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
   useEffect(() => {
     onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg!.eventId, sport: r.leg!.sport, label: r.label, match: r.leg!.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: r.leg! })));

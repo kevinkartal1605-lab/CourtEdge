@@ -29,26 +29,10 @@ function pDiffOver(lh: number, la: number, x: number) {
   return p;
 }
 
-type Row = { key: string; ev: FootEvent; label: string; sub: string; odds: number; chance: number; model?: number; market: string; leg: Omit<SlipLeg, "rate" | "odds"> };
+export type Row = { key: string; ev: FootEvent; label: string; sub: string; odds: number; chance: number; model?: number; market: string; leg: Omit<SlipLeg, "rate" | "odds"> };
 
-export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, add, onCands }: {
-  onCands?: (c: KombiCand[]) => void; minOdds?: number; sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
-}) {
-  const hockey = sport === "hockey";
-  const MARKETS = [
-    { id: "scorer", label: hockey ? "Torschütze" : "Touchdown" },
-    { id: "winner", label: hockey ? "Sieger inkl. OT" : "Sieger" },
-    { id: "1x2", label: "1X2 (60 Min.)" },
-    { id: "handicap", label: hockey ? "Puck Line" : "Handicap" },
-    { id: "total", label: hockey ? "Tore gesamt" : "Punkte gesamt" },
-    { id: "team_total", label: hockey ? "Teamtore" : "Teampunkte" },
-  ];
-  const [market, setMarket] = useState("scorer");
-  const [open, toggleOpen] = useOpen(`res-us-${sport}`);
-  const [league, setLeague] = useState("alle");
-  const [game, setGame] = useState("alle");
-
-  const rows = useMemo(() => {
+/** Bewertete Tipps aus Betano-Ereignissen – auch für den Schein-Screenshot genutzt */
+export function usRows(events: FootEvent[], fixtures: Fixtures | null, hockey: boolean): Row[] {
     const out: Row[] = [];
     for (const ev of events) {
       const fx = ev.league === "del" ? undefined : fixtures?.games.find((g) => sameTeam(g.h, ev.home) && sameTeam(g.a, ev.away));
@@ -120,7 +104,26 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
     // Betano schickt manche Linien doppelt – gleiche Schlüssel würden beim Umschalten alte Zeilen stehen lassen
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
-  }, [events, fixtures, hockey]);
+}
+
+export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, add, onCands }: {
+  onCands?: (c: KombiCand[]) => void; minOdds?: number; sport: "hockey" | "nfl"; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+}) {
+  const hockey = sport === "hockey";
+  const MARKETS = [
+    { id: "scorer", label: hockey ? "Torschütze" : "Touchdown" },
+    { id: "winner", label: hockey ? "Sieger inkl. OT" : "Sieger" },
+    { id: "1x2", label: "1X2 (60 Min.)" },
+    { id: "handicap", label: hockey ? "Puck Line" : "Handicap" },
+    { id: "total", label: hockey ? "Tore gesamt" : "Punkte gesamt" },
+    { id: "team_total", label: hockey ? "Teamtore" : "Teampunkte" },
+  ];
+  const [market, setMarket] = useState("scorer");
+  const [open, toggleOpen] = useOpen(`res-us-${sport}`);
+  const [league, setLeague] = useState("alle");
+  const [game, setGame] = useState("alle");
+
+  const rows = useMemo(() => usRows(events, fixtures, hockey), [events, fixtures, hockey]);
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
   useEffect(() => {
     onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg.eventId, sport: r.leg!.sport, label: r.label, match: r.leg.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));

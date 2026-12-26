@@ -72,7 +72,7 @@ function outcome(lh: number, la: number) {
   return { h, d, a };
 }
 
-type Row = {
+export type Row = {
   key: string; ev: FootEvent; label: string; sub: string; odds: number; chance: number; fair: number; model?: number;
   market: string; leg?: Omit<SlipLeg, "rate" | "odds">;
 };
@@ -80,15 +80,8 @@ type Row = {
 const de = (n: number) => String(n).replace(".", ",");
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 
-export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add, onCands }: {
-  onCands?: (c: KombiCand[]) => void; minOdds?: number; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
-}) {
-  const [market, setMarket] = useState("scorer");
-  const [open, toggleOpen] = useOpen("res-foot");
-  const [league, setLeague] = useState("alle");
-  const [game, setGame] = useState("alle");
-
-  const rows = useMemo(() => {
+/** Bewertete Tipps aus Betano-Ereignissen – auch für den Schein-Screenshot genutzt */
+export function footRows(events: FootEvent[], fixtures: Fixtures | null): Row[] {
     const out: Row[] = [];
     for (const ev of events) {
       const fx = fixtures?.games.find((g) => sameTeam(g.h, ev.home) && sameTeam(g.a, ev.away));
@@ -167,7 +160,17 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
     // Betano schickt manche Linien doppelt – gleiche Schlüssel würden beim Umschalten alte Zeilen stehen lassen
     const seen = new Set<string>();
     return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => b.chance - a.chance);
-  }, [events, fixtures]);
+}
+
+export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add, onCands }: {
+  onCands?: (c: KombiCand[]) => void; minOdds?: number; events: FootEvent[]; fixtures: Fixtures | null; has: (id: string) => boolean; add: (leg: SlipLeg) => void;
+}) {
+  const [market, setMarket] = useState("scorer");
+  const [open, toggleOpen] = useOpen("res-foot");
+  const [league, setLeague] = useState("alle");
+  const [game, setGame] = useState("alle");
+
+  const rows = useMemo(() => footRows(events, fixtures), [events, fixtures]);
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
   useEffect(() => {
     onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg!.eventId, sport: r.leg!.sport, label: r.label, match: r.leg!.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg!, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));

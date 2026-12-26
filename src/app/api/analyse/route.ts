@@ -35,26 +35,37 @@ Rules:
 
 /** Wettschein-Screenshot (bereits gespielte Wette): jede Auswahl = ein Eintrag mit genau einer Linie */
 const SLIP_PROMPT = `You read a screenshot of a PLACED BET SLIP from a sportsbook app (e.g. Betano "Meine Wetten" / "Wettschein", German UI).
-Each selection of the bet (single, Kombi/accumulator or Bet Builder) is one leg.
+Each selection of the bet (single, Kombi/accumulator or Bet Builder) is one leg. A slip can mix sports and games.
 Return ONLY JSON, no other text:
-{"stake":5,"total_odds":4.75,"items":[{"type":"player|game","market":"...","name":"player or team name","team":"team of the player if shown","match":"Home - Away if shown","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}
+{"stake":5,"total_odds":4.75,"items":[{"sport":"basketball","match":"Utah Jazz - Indiana Pacers","date":"2026-12-26T23:00","type":"player","market":"points","name":"player or team name","team":"team of the player if shown","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}
+
+sport per leg: basketball | hockey (Eishockey) | american_football (NFL) | football (Fußball/Soccer).
+match: the game exactly as written ("Home - Away"). date: kick-off as ISO local time if shown, else "".
 
 Markets (use exactly these keys):
-- Player: points (Punkte), rebounds, assists, threes (Dreier / 3-Punkte-Würfe), pra (Punkte + Rebounds + Assists), dd (Double-Double), td (Triple-Double)
-- Game: winner (Sieger / Gewinner / Moneyline), handicap (Handicap / Spread), total (Gesamtpunkte Über/Unter), team_total (Punkte eines Teams Über/Unter)
-- Anything else: short english key like "steals", "blocks".
+- Basketball player: points (Punkte), rebounds, assists, threes (Dreier), pra (Punkte + Rebounds + Assists), dd (Double-Double), td (Triple-Double)
+- Hockey/NFL player: scorer (Torschütze jederzeit / Touchdown-Scorer jederzeit) -> kind "yes"
+- Football player: scorer (Torschütze jederzeit), scorer2 (trifft 2+ mal) -> kind "yes"
+- winner = Sieger / Gewinner inkl. Verlängerung / Moneyline (name = picked team)
+- 1x2 = Endergebnis / 3-Weg / reguläre Spielzeit (name = picked team, or "Unentschieden" for X)
+- dc = Doppelte Chance (name exactly like "Home / X", "X / Away" or "Home / Away")
+- handicap = Handicap / Spread / Puck Line (name = picked team)
+- total = Gesamtpunkte / Gesamttore Über/Unter; team_total = Punkte/Tore eines Teams Über/Unter (name = that team)
+- btts = Beide Teams treffen (kind "yes" or "no")
+- Anything else: short english key.
 
 Line kinds (exactly ONE line per leg):
 - "19+" / "19 oder mehr" -> {"kind":"plus","value":19}
-- "Über 14.5" / "Over 14.5" -> kind "over"; "Unter 14.5" -> kind "under" (value 14.5)
-- Double-Double/Triple-Double "Ja" -> kind "yes" (value 0), "Nein" -> kind "no"
-- Winner -> {"kind":"pick","value":0}, name = the picked team
-- Handicap -> {"kind":"pick","value":-4.5}, name = the picked team, value = its handicap
+- "Über 14.5" -> kind "over"; "Unter 14.5" -> kind "under" (value 14.5)
+- Ja -> kind "yes" (value 0), Nein -> kind "no"
+- winner / 1x2 / dc -> {"kind":"pick","value":0}
+- handicap -> {"kind":"pick","value":-4.5} (the handicap of the picked team)
 - odds = the odds of that single selection. Inside a Bet Builder (no single odds shown) use 0.
 
 Rules:
 - stake = Einsatz in EUR if visible (else 0), total_odds = Gesamtquote if visible (else 0).
-- NEVER invent legs or values. Copy player and team names exactly as written.`;
+- Betano writes players as "Lastname, Firstname" – return "Firstname Lastname".
+- NEVER invent legs or values. Copy team names exactly as written.`;
 
 type AiEnv = { AI?: { run(model: string, input: unknown): Promise<any> } };
 
@@ -84,6 +95,11 @@ function cleanResult(raw: unknown, slip = false) {
     // „Nachname, Vorname“ (Betano-Wettschein) → „Vorname Nachname“
     name: String(i?.name ?? "").replace(/\s+/g, " ").trim().replace(/^([^,]+?)\s*,\s*([^,]+)$/, "$2 $1").slice(0, 60),
     team: String(i?.team ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+    ...(slip ? {
+      sport: SPORTS.has(String(i?.sport)) ? String(i.sport) : "basketball",
+      match: String(i?.match ?? "").replace(/\s+/g, " ").trim().slice(0, 90),
+      date: String(i?.date ?? "").slice(0, 25),
+    } : {}),
     lines: (Array.isArray(i?.lines) ? i.lines : []).slice(0, 12).map((l: any) => ({
       kind: KINDS.has(l?.kind) ? l.kind : "plus",
       value: num(l?.value ?? l?.min ?? 0),

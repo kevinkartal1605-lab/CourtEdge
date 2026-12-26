@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import SportSlipScreenshot from "./SportSlipScreenshot";
+import { useMemo, useState } from "react";
 import CombinedPicks, { type Pick } from "@/components/courtvision/CombinedPicks";
 import { useSportSlip, type SlipLeg } from "./useSportSlip";
 import { fixedTeamLogo } from "@/lib/sport/teamLogos";
@@ -111,8 +112,16 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
   const picks = useMemo(() => slip.legs.map((leg) => legToPick(leg, allTeams)), [slip.legs, allTeams]);
   const odds = useMemo(() => Object.fromEntries(slip.legs.filter((l) => l.odds).map((l) => [l.id, l.odds as number])), [slip.legs]);
 
+  const [shotStake, setShotStake] = useState<{ value: number; key: number } | null>(null);
+
   return (
+    <>
+    <SportSlipScreenshot
+      add={(leg) => { if (slip.has(leg.id)) { if (leg.odds) slip.setOdds(leg.id, leg.odds); } else slip.add(leg); }}
+      onStake={(value) => setShotStake({ value, key: Date.now() })}
+    />
     <CombinedPicks
+      externalStake={shotStake}
       games={[]}
       forecasts={[]}
       sportPicks={picks}
@@ -124,6 +133,7 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
       onOpenPlayer={onOpenPlayer ? (p) => { if (p.id) onOpenPlayer(p.id); } : undefined}
       introText={introText ?? "Alle Märkte, Team-, Spieler- und Torschützen-Auswahlen – hinzufügen mit „+“ in den Begegnungen, bei Teams oder Spielern."}
     />
+    </>
   );
 }
 
