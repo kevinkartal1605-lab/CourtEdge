@@ -11,6 +11,7 @@
  * Der Account-Name wird als Wasserzeichen eingeblendet.
  */
 
+import { sportPickText } from "../../lib/nba/picks";
 import { nativeShareFiles } from "./nativeShare";
 import type { Pick } from "./CombinedPicks";
 import { TEAM_COLORS, buildRow, isHit, isMilestone, type Row } from "./AnalysisBoard";
@@ -76,7 +77,7 @@ function unit(pick: Pick): string {
 /** „Über 24,5 Punkte“, „Unter 9 Rebounds“, „Double-Double“, „gewinnt das Spiel“ … */
 export function targetText(pick: Pick): string {
   // Andere Sportarten: nur die Auswahl („Ja“, „Über 4,5“) – der Markt steht daneben
-  if (pick.sport && pick.label) return pick.label;
+  if (pick.sport && pick.label) return sportPickText(pick);
   if (pick.market === "DD") return pick.direction === "UNDER" ? "kein Double-Double" : "Double-Double";
   if (pick.market === "TD") return pick.direction === "UNDER" ? "kein Triple-Double" : "Triple-Double";
   if (pick.market === "WINNER" || pick.direction === "SIEG") return "gewinnt das Spiel";
@@ -380,7 +381,7 @@ function drawPickSlide(ctx: CanvasRenderingContext2D, fonts: Fonts, row: Row, ha
   const nameX = cx + r + 36, nameW = W - PAD - nameX;
   const parts = pick.name.split(" ");
   const first = pick.sport ? pick.name : parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
-  const last = pick.sport ? (pick.label ?? "") : parts[parts.length - 1] ?? pick.name;
+  const last = pick.sport ? sportPickText(pick) : parts[parts.length - 1] ?? pick.name;
   ctx.fillStyle = C.muted;
   ctx.font = `500 44px ${fonts.body}`;
   if (first) ctx.fillText(fit(ctx, first, nameW), nameX, cy - 30);

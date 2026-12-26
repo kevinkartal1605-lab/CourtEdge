@@ -8,7 +8,7 @@ import { nativeShareFiles, nativeShareText } from "./nativeShare";
  * Canvas "verunreinigen" und den Export blockieren.
  */
 
-import { describePick } from "../../lib/nba/picks";
+import { describePick, sportPickText } from "../../lib/nba/picks";
 import type { SavedPick, SavedSlip } from "./useSavedSlips";
 
 const money = (v: number) => v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
@@ -16,7 +16,7 @@ const odds = (v: number) => v.toFixed(2).replace(".", ",");
 const validOdds = (o: unknown): o is number => typeof o === "number" && Number.isFinite(o) && o >= 1;
 
 function legText(pick: SavedPick): string {
-  if (pick.sport && pick.label) return `${pick.gameLabel}: ${pick.name} – ${pick.label}`;
+  if (pick.sport && pick.label) return `${pick.gameLabel}: ${pick.name} – ${sportPickText(pick)}`;
   if (pick.market === "HANDICAP") return `${pick.name} Handicap ${pick.line > 0 ? "+" : ""}${String(pick.line).replace(".", ",")}`;
   if (pick.market === "TD") return `${pick.name} Triple-Double`;
   return describePick(pick);

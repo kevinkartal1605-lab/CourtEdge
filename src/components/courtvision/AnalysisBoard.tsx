@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Pick } from "./CombinedPicks";
 import KombiVideo from "./KombiVideo";
-import { pickHit } from "../../lib/nba/picks";
+import { pickHit, sportPickText } from "../../lib/nba/picks";
 
 /* Teamfarben (Primärfarbe) für den Kartenverlauf */
 export const TEAM_COLORS: Record<string, string> = {
@@ -91,7 +91,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const de = (x: number) => x.toFixed(2).replace(".", ",");
 
 export function pickLabel(pick: Pick) {
-  if (pick.sport && pick.label) return pick.binary ? `${pick.name}: ${pick.label}` : pick.label;
+  if (pick.sport && pick.label) return pick.statLabel ? sportPickText(pick) : pick.binary ? `${pick.name}: ${pick.label}` : pick.label;
   if (pick.market === "DD") return "Double-Double";
   if (pick.market === "TD") return "Triple-Double";
   if (pick.market === "WINNER") return "Sieg";

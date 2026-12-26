@@ -29,7 +29,7 @@ function directionWord(pick: Pick) {
 /* ---------- Text ---------- */
 
 const sportEmoji = (sport?: string) => (sport === "Fußball" ? "⚽" : sport === "Eishockey" ? "🏒" : sport === "NFL" ? "🏈" : "🏀");
-const sportTitle = (sport?: string) => (sport === "Fußball" ? "FUSSBALL" : sport === "Eishockey" ? "EISHOCKEY" : sport === "NFL" ? "NFL" : "NBA");
+const sportTitle = (sport?: string) => (sport === "BB EU" ? "BB INT." : sport === "Fußball" ? "FUSSBALL" : sport === "Eishockey" ? "EISHOCKEY" : sport === "NFL" ? "NFL" : "NBA");
 
 export function analysisAsText(picks: Pick[]): string {
   const rows = picks.map(buildRow);

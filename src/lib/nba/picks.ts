@@ -892,3 +892,25 @@ export function describePick(pick: Pick): string {
   const subject = pick.type === "Gesamtpunkte" ? pick.gameLabel : pick.name;
   return `${subject} ${dir} ${pick.line.toFixed(1).replace(".", ",")} ${market}`;
 }
+
+
+/** Anzeigename der Sportart (intern „BB EU“ → „BB Int.“) */
+export function sportName(sport?: string): string {
+  if (!sport) return "";
+  return sport === "BB EU" ? "BB Int." : sport;
+}
+
+/**
+ * Vollständiger Tipp-Text für Tipps anderer Sportarten – überall gleich:
+ * „13+ Punkte“, „Über 2,5 Tore“, „Touchdown“, „Touchdown: Nein“, „Bayern -3,5“.
+ * Bei Spieler-Tipps steht der Spieler in name, der Markt in statLabel, die Auswahl in label.
+ */
+export function sportPickText(pick: Pick): string {
+  const label = (pick.label ?? "").trim();
+  const st = pick.statLabel?.trim();
+  if (!st) return label;
+  if (!label || /^(ja|yes)$/i.test(label)) return st;
+  if (/^(nein|no)$/i.test(label)) return `${st}: Nein`;
+  if (label.toLowerCase().includes(st.toLowerCase())) return label;
+  return `${label} ${st}`;
+}

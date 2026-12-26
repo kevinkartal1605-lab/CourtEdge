@@ -26,6 +26,7 @@ import {
   buildAutoCandidates,
   projectedValue,
   pickHit,
+  sportName,
 } from "../../lib/nba/picks";
 
 export type { Pick };
@@ -760,7 +761,7 @@ export default function CombinedPicks({
                         </div>
                         {playerName(pick, 16)}
                         <div style={styles.muted}>
-                          {pick.sport ? pick.sport : pick.market ?? "MARKT"} · {pick.gameLabel}
+                          {pick.sport ? sportName(pick.sport) : pick.market ?? "MARKT"} · {pick.gameLabel}
                         </div>
                       </div>
                     </div>
