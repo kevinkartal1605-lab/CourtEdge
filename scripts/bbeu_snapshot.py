@@ -600,9 +600,15 @@ def greek_latin(txt):
     return " ".join(w if len(w) <= 3 else w.title() for w in words)
 
 
-def gbl_get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CourtEdge)", "Accept": "text/html"})
-    return urllib.request.urlopen(req, timeout=40).read().decode("utf-8", "ignore")
+def gbl_get(url, tries=4):
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CourtEdge)", "Accept": "text/html"})
+            return urllib.request.urlopen(req, timeout=60).read().decode("utf-8", "ignore")
+        except Exception:  # noqa: BLE001
+            if i == tries - 1:
+                raise
+            time.sleep(3 * (i + 1))
 
 
 def gbl_when(txt, year):
@@ -673,11 +679,24 @@ def build_gbl(now):
     import concurrent.futures as cf
     year = season_year(now)
     rounds = int(os.environ.get("GBL_ROUNDS", "26"))
-    with cf.ThreadPoolExecutor(6) as ex:
-        games = [g for lst in ex.map(lambda r: gbl_round(r, year), range(1, rounds + 1)) for g in lst]
+    def safe_round(r):
+        try:
+            return gbl_round(r, year)
+        except Exception as e:  # noqa: BLE001
+            print("GBL Runde", r, "Fehler", e)
+            return []
+
+    def safe_box(g):
+        try:
+            return gbl_box(g["gid"])
+        except Exception as e:  # noqa: BLE001
+            print("GBL Spiel", g["gid"], "Fehler", e)
+            return []
+    with cf.ThreadPoolExecutor(3) as ex:
+        games = [g for lst in ex.map(safe_round, range(1, rounds + 1)) for g in lst]
     played = [g for g in games if g["hs"] is not None and g["date"] and g["date"] < now.strftime("%Y-%m-%dT%H:%M:%SZ")]
-    with cf.ThreadPoolExecutor(6) as ex:
-        boxes = dict(zip([g["gid"] for g in played], ex.map(lambda g: gbl_box(g["gid"]), played)))
+    with cf.ThreadPoolExecutor(3) as ex:
+        boxes = dict(zip([g["gid"] for g in played], ex.map(safe_box, played)))
     teams, players, team_log, recent = {}, {}, {}, []
     for g in games:
         for side in ("home", "away"):
