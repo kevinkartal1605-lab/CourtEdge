@@ -15,6 +15,7 @@ damit nur neue Spiele abgerufen werden.
 """
 import datetime as dt
 import json
+import re
 import os
 import statistics
 import time
@@ -583,6 +584,124 @@ def build_lba(now):
                   to_utc, lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"LBA_{g['id']}", lambda g: g["id"])
 
 
+GBL_SITE = "https://www.esake.gr/en/action"
+GBL_CHAMP = os.environ.get("GBL_CHAMP", "184645B9")
+GREEK = str.maketrans({"Α": "A", "Β": "V", "Γ": "G", "Δ": "D", "Ε": "E", "Ζ": "Z", "Η": "I", "Θ": "TH", "Ι": "I", "Κ": "K", "Λ": "L", "Μ": "M",
+                       "Ν": "N", "Ξ": "X", "Ο": "O", "Π": "P", "Ρ": "R", "Σ": "S", "Τ": "T", "Υ": "Y", "Φ": "F", "Χ": "CH", "Ψ": "PS", "Ω": "O",
+                       "Ά": "A", "Έ": "E", "Ή": "I", "Ί": "I", "Ό": "O", "Ύ": "Y", "Ώ": "O"})
+GREEK_LOOK = str.maketrans({"Α": "A", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P",
+                            "Τ": "T", "Υ": "Y", "Χ": "X"})
+
+
+def greek_latin(txt):
+    """Griechische Teamnamen lateinisch schreiben (ΗΡΑΚΛΗΣ → Iraklis, ΑΕΚ → AEK); Diphthonge zuerst"""
+    t = str(txt or "").upper().replace("ΟΥ", "OU").replace("ΑΥ", "AV").replace("ΕΥ", "EV").replace("ΜΠ", "B").replace("ΝΤ", "D").translate(GREEK)
+    words = re.sub(r"\s+", " ", t).strip().split(" ")
+    return " ".join(w if len(w) <= 3 else w.title() for w in words)
+
+
+def gbl_get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CourtEdge)", "Accept": "text/html"})
+    return urllib.request.urlopen(req, timeout=40).read().decode("utf-8", "ignore")
+
+
+def gbl_when(txt, year):
+    """„Sun 3 Jan - 13:00“ (Ortszeit Athen) → UTC-ISO"""
+    from zoneinfo import ZoneInfo
+    m = re.search(r"(\d{1,2}) ([A-Z][a-z]{2})\D+(\d{1,2}):(\d{2})", txt or "")
+    if not m:
+        return None
+    mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].index(m.group(2)) + 1
+    y = year if mon >= 8 else year + 1
+    local = dt.datetime(y, mon, int(m.group(1)), int(m.group(3)), int(m.group(4)), tzinfo=ZoneInfo("Europe/Athens"))
+    return local.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def gbl_round(series, year):
+    """Spiele einer Runde: ID, Termin, Teams, Ergebnis"""
+    h = gbl_get(f"{GBL_SITE}/EsakeResults?idchampionship={GBL_CHAMP}&idteam=&idseason=00000001&series={series:02d}")
+    out = []
+    for block in h.split('class="esake-program-game"')[1:]:
+        gid = re.search(r"idgame=([0-9A-F]{8})", block)
+        teams = re.findall(r"esaketeam/([0-9A-F]{8})/", block)
+        sc = re.search(r'final-score row equal">(.*?)</div>\s*</div>\s*</div>', block, re.S)
+        if not gid or len(teams) < 2 or not sc:
+            continue
+        spans = [re.sub(r"<[^>]+>", " ", x).strip() for x in re.findall(r"<span>(.*?)</span>(?!\s*&nbsp;)", sc.group(1).replace("<br/>", " "))]
+        names = [x for x in spans if x and not re.search(r"\d|&nbsp;|vs", x)]
+        score = re.search(r"(\d+)&nbsp;(?:-|<span>vs</span>)&nbsp;(\d+)", block)
+        when = re.search(r"clock2?\.svg[^>]*>(?:<span>)?([^<]+)(?:</span>)?\s*([0-9:]*)", block)
+        out.append({"gid": gid.group(1), "date": gbl_when(" ".join(when.groups()) if when else "", year),
+                    "home": {"tlc": f"G{teams[0]}", "name": greek_latin(names[0]) if names else teams[0], "logo": f"https://www.esake.gr" + re.search(r'(/dat/esaketeam/' + teams[0] + r'/[^"]+)', block).group(1)},
+                    "away": {"tlc": f"G{teams[1]}", "name": greek_latin(names[-1]) if len(names) > 1 else teams[1], "logo": f"https://www.esake.gr" + re.search(r'(/dat/esaketeam/' + teams[1] + r'/[^"]+)', block).group(1)},
+                    "hs": int(score.group(1)) if score else None, "as": int(score.group(2)) if score else None})
+    return out
+
+
+def gbl_box(gid):
+    """Tabellen „Analytic stats“ eines Spiels → Spielerzeilen (gecacht)"""
+    path = f"{CACHE}/gbl_{gid}.json"
+    if os.path.exists(path):
+        return json.load(open(path))
+    h = gbl_get(f"{GBL_SITE}/EsakegameView?idgame={gid}&mode=3")
+    rows = []
+    for m in re.finditer(r'idplayer=([0-9A-F]{8})&mode=1&idteam=([0-9A-F]{8})[^"]*">#?\d*.*?<SPAN>(.*?)</SPAN>(.*?)</a></td>(.*?)</tr>', h, re.S):
+        tds = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", m.group(5), re.S)]
+        if len(tds) < 15 or not re.match(r"\d\d:\d\d:\d\d", tds[14]) or tds[14] == "00:00:00":
+            continue
+        hh, mm, ss = (int(x) for x in tds[14].split(":"))
+        mins = round(hh * 60 + mm + ss / 60, 1)
+
+        def ma(x):
+            try:
+                a, b = x.split("-")
+                return int(a), int(b)
+            except ValueError:
+                return 0, 0
+        t2m, t2a = ma(tds[1]); t3m, t3a = ma(tds[2]); ftm, fta = ma(tds[3])
+        last = m.group(3).translate(GREEK_LOOK).strip().title()
+        first = re.sub(r"<[^>]+>", "", m.group(4)).translate(GREEK_LOOK).strip().title()
+        rows.append([str(int(m.group(1), 16)), f"{first} {last}".strip(), f"G{m.group(2)}", mins, int(tds[0] or 0), int(tds[4] or 0), int(tds[7] or 0), t3m,
+                     t2m + t3m, t2a + t3a, t3a, ftm, fta])
+    if rows:
+        json.dump(rows, open(path, "w"))
+    return rows
+
+
+def build_gbl(now):
+    """Stoiximan GBL von esake.gr: Rundenseiten (Termine, Ergebnisse) + Statistikseite je beendetem Spiel"""
+    import concurrent.futures as cf
+    year = season_year(now)
+    rounds = int(os.environ.get("GBL_ROUNDS", "26"))
+    with cf.ThreadPoolExecutor(6) as ex:
+        games = [g for lst in ex.map(lambda r: gbl_round(r, year), range(1, rounds + 1)) for g in lst]
+    played = [g for g in games if g["hs"] is not None and g["date"] and g["date"] < now.strftime("%Y-%m-%dT%H:%M:%SZ")]
+    with cf.ThreadPoolExecutor(6) as ex:
+        boxes = dict(zip([g["gid"] for g in played], ex.map(lambda g: gbl_box(g["gid"]), played)))
+    teams, players, team_log, recent = {}, {}, {}, []
+    for g in games:
+        for side in ("home", "away"):
+            teams[g[side]["tlc"]] = {"name": g[side]["name"], "crest": g[side]["logo"]}
+    for g in sorted(played, key=lambda g: g["date"]):
+        rows = boxes.get(g["gid"]) or []
+        if not rows:
+            continue
+        date, home, away, key = g["date"][:10], g["home"]["tlc"], g["away"]["tlc"], f"GBL_{int(g['gid'], 16)}"
+        team_log.setdefault(home, []).append([date, away, g["hs"], g["as"], "H"])
+        team_log.setdefault(away, []).append([date, home, g["as"], g["hs"], "A"])
+        recent.append({"id": key, "gc": g["gid"], "date": g["date"], "home": home, "away": away, "hs": g["hs"], "as": g["as"]})
+        for pid, name, team, mins, pts, reb, ast, tpm, *shots in rows:
+            opp = away if team == home else home
+            pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
+            pl["t"] = team
+            pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
+        keep_result(key, g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in rows], now)
+    print("GBL Spiele", len(games), "gespielt", len(played), "Spieler", len(players))
+    open_games = [g for g in games if g["hs"] is None and g["date"]]
+    return finish("Stoiximan GBL", "GBL", teams, players, team_log, recent, open_games, now,
+                  lambda g: g["date"], lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"GBL_{int(g['gid'], 16)}", lambda g: g["gid"])
+
+
 def main():
     now = dt.datetime.now(dt.timezone.utc)
     year = season_year(now)
@@ -592,7 +711,7 @@ def main():
             out["comps"][comp] = build(comp, year, now)
         except Exception as e:  # noqa: BLE001
             print("Fehler", comp, e)
-    for key, fn in (("N", build_nbl), ("B", build_bbl), ("I", build_lba)):
+    for key, fn in (("N", build_nbl), ("B", build_bbl), ("I", build_lba), ("G", build_gbl)):
         try:
             out["comps"][key] = fn(now)
         except Exception as e:  # noqa: BLE001
