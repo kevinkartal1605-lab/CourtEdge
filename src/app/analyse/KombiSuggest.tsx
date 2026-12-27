@@ -2,8 +2,8 @@
 
 /**
  * Kombi-Vorschlag: baut aus allen geladenen Betano-Tipps (alle Sportarten) die Kombi
- * mit der höchsten Gesamtchance, die eine Zielquote erreicht. Höchstens ein Tipp pro Spiel,
- * damit sich die Tipps nicht gegenseitig beeinflussen und Betano sie annimmt.
+ * mit der höchsten Gesamtchance, die eine Zielquote erreicht. Ohne Spielauswahl höchstens ein Tipp
+ * pro Spiel; mit gewählten Spielen auch mehrere (Bet Builder), aber nie zwei zum selben Markt.
  */
 import { useMemo, useState } from "react";
 import { Check, Plus } from "lucide-react";
@@ -21,13 +21,20 @@ const TARGETS = [2, 3, 5, 10];
 
 type Combo = { legs: KombiCand[]; odds: number; chance: number };
 
-function build(cands: KombiCand[], n: number, target: number): Combo[] {
+// Gleiches Spiel: Tipps zum selben Markt (z. B. Über und Unter, beide Handicaps) schließen sich aus
+const marketKey = (c: KombiCand) => {
+  const l = c.label.toLowerCase();
+  if (/handicap|sieg|gewinnt|siegwette|moneyline|1x2/.test(l)) return `${c.eventId}|side`;
+  return `${c.eventId}|${l.replace(/über|unter|[+-]?\d+([.,]\d+)?/g, "").replace(/\s+/g, " ").trim()}`;
+};
+
+function build(cands: KombiCand[], n: number, target: number, sameGame = false): Combo[] {
   // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
   const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
   // je Spiel nur die 3 stärksten Tipps
   const perEvent = new Map<string, KombiCand[]>();
   for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
-  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, 3))
+  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, sameGame ? 14 : 3))
     .sort((a, b) => b.chance - a.chance).slice(0, n >= 4 ? 30 : 40);
   const lo = target * 0.85, hi = target * 1.4;
   const found: Combo[] = [];
@@ -39,7 +46,7 @@ function build(cands: KombiCand[], n: number, target: number): Combo[] {
     }
     for (let i = start; i < pool.length; i++) {
       const c = pool[i];
-      if (pick.some((x) => x.eventId === c.eventId)) continue;
+      if (sameGame ? pick.some((x) => marketKey(x) === marketKey(c)) : pick.some((x) => x.eventId === c.eventId)) continue;
       const no = o * c.odds;
       if (no > hi) continue;
       pick.push(c); walk(i + 1, no, p * c.chance); pick.pop();
@@ -62,8 +69,21 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const [target, setTarget] = useState(3);
   const [sport, setSport] = useState("Alle");
   const sports = useMemo(() => Array.from(new Set(cands.map((c) => group(c.sport)))), [cands]);
-  const pool = useMemo(() => cands.filter((c) => sport === "Alle" || group(c.sport) === sport), [cands, sport]);
-  const combos = useMemo(() => (open ? build(pool, n, target) : []), [pool, n, target, open]);
+  const [games, setGames] = useState<string[]>([]);
+  const sportPool = useMemo(() => cands.filter((c) => sport === "Alle" || group(c.sport) === sport), [cands, sport]);
+  const gameList = useMemo(() => {
+    const m = new Map<string, { id: string; match: string; sport: string; count: number }>();
+    for (const c of sportPool) {
+      const g = m.get(c.eventId);
+      if (g) g.count++; else m.set(c.eventId, { id: c.eventId, match: c.match, sport: c.sport, count: 1 });
+    }
+    return [...m.values()];
+  }, [sportPool]);
+  const chosen = useMemo(() => games.filter((g) => gameList.some((x) => x.id === g)), [games, gameList]);
+  const pool = useMemo(() => (chosen.length ? sportPool.filter((c) => chosen.includes(c.eventId)) : sportPool), [sportPool, chosen]);
+  const sameGame = chosen.length > 0;
+  const combos = useMemo(() => (open ? build(pool, n, target, sameGame) : []), [pool, n, target, open, sameGame]);
+  const toggleGame = (id: string) => setGames((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
   if (!cands.length) return null;
 
   const chip = (on: boolean) => ({ padding: "7px 12px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? "rgba(232,179,57,.15)" : "transparent", color: on ? C.gold : C.text, fontWeight: 800, fontSize: 14, cursor: "pointer" } as const);
@@ -84,13 +104,26 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
           {sports.length > 1 && (
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Sport</span>
-              {["Alle", ...sports].map((s) => <button key={s} type="button" style={chip(sport === s)} onClick={() => setSport(s)}>{s}</button>)}
+              {["Alle", ...sports].map((s) => <button key={s} type="button" style={chip(sport === s)} onClick={() => { setSport(s); setGames([]); }}>{s}</button>)}
+            </div>
+          )}
+          {gameList.length > 1 && (
+            <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+              <span style={{ color: C.muted, fontSize: 13, width: 70, flexShrink: 0, paddingTop: 8 }}>Spiele</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" style={chip(!sameGame)} onClick={() => setGames([])}>Alle</button>
+                {gameList.map((g) => (
+                  <button key={g.id} type="button" style={chip(chosen.includes(g.id))} onClick={() => toggleGame(g.id)}>
+                    {sport === "Alle" ? `${group(g.sport).split(" ")[0]} ` : ""}{g.match}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {combos.length === 0 ? (
             <div style={{ color: C.muted, fontSize: 13 }}>
-              Mit {n} Tipps aus verschiedenen Spielen kommt keine Kombi um Quote {String(target).replace(".", ",")} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
+              Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : "aus den gewählten Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi um Quote {String(target).replace(".", ",")} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
             </div>
           ) : combos.map((c, i) => {
             const missing = c.legs.filter((l) => !has(l.leg.id));
@@ -123,7 +156,10 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
             );
           })}
           <div style={{ fontSize: 11, color: C.muted }}>
-            Nur ein Tipp pro Spiel. Die Gesamtchance ist das Produkt der Einzelchancen – eine Orientierung, keine Garantie.
+            {sameGame
+              ? "Mehrere Tipps aus einem Spiel gibt's bei Betano als Bet Builder – die Quote dort ist meist etwas niedriger als hier, weil die Tipps zusammenhängen. "
+              : "Nur ein Tipp pro Spiel. Tipp oben auf Spiele, um eine Kombi nur aus bestimmten Spielen zu bauen. "}
+            Die Gesamtchance ist das Produkt der Einzelchancen – eine Orientierung, keine Garantie.
           </div>
         </div>
       )}
