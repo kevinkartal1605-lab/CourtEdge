@@ -12,7 +12,8 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=30); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          H["Accept"]="application/json"; H["Origin"]="https://live.acb.com"; H["Referer"]="https://live.acb.com/"
-          for u in ["https://api2.acb.com/api/matchdata/Result/boxscores?matchId=105410","https://api2.acb.com/api/matchdata/Menu/competition-data","https://api2.acb.com/api/matchdata/Menu/matchlist?competitionId=1"]:
-              s,b=get(u); print("API",u,s,len(b)); print(" B",b[:2500].replace("\n"," "))
+          for u in ["https://www.acb.com/partido/estadisticas/id/105410","https://acb.com/partido/estadisticas/id/105410","https://www.acb.com/es/partido/estadisticas/id/105410","https://www.acb.com/club/estadisticas/id/4"]:
+              s,b=get(u); print("PG",u,s,len(b), "Ellenson" in b, "Vives" in b)
+              j=b.find("Vives"); 
+              if j>=0: print(" C",re.sub(r"\s+"," ",re.sub(r"<[^>]+>","|",b[max(0,j-1500):j+800]))[:1800])
           PY
