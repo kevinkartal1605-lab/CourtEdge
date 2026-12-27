@@ -6,17 +6,19 @@ jobs:
     steps:
       - run: |
           python3 - <<'PY'
-          import urllib.request, re, json
-          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Accept":"text/html"}
+          import urllib.request, re
+          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36","Origin":"https://www.lnb.fr","Referer":"https://www.lnb.fr/"}
           def get(u):
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          for u in ["https://www.lnb.fr/elite/calendrier","https://www.lnb.fr/elite/","https://www.lnb.fr/"]:
-              s,h=get(u); print("PAGE",u,s,len(h))
-              if s==200:
-                  print(" LINKS",sorted(set(re.findall(r'href="(/[^"]*(?:match|game|rencontre|calendrier)[^"]*)"',h)))[:25])
-                  print(" APIS",sorted(set(re.findall(r'https?://[a-z0-9.-]*(?:api|data|stats)[a-z0-9.-]*\.[a-z]+[^"\' <>]{0,60}',h)))[:25])
-                  m=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',h,re.S); print(" NEXT",bool(m), (list(json.loads(m.group(1))["props"]["pageProps"].keys())[:20] if m else ""))
-                  print(" NUXT", "window.__NUXT__" in h, "__NEXT_F" in h or "self.__next_f" in h)
+          s,h=get("https://www.lnb.fr/elite/calendrier")
+          for m in sorted(set(re.findall(r'api-prod\.lnb\.fr[^"\'\\ ]{0,120}',h)))[:30]: print("H",m)
+          js=sorted(set(re.findall(r'(/_next/static/chunks/[^"\'\\ ]+\.js)',h)))
+          print("JS",len(js))
+          seen=set()
+          for j in js:
+              s2,c=get("https://www.lnb.fr"+j)
+              for m in re.findall(r'["`\'](/(?:altrstat|stats|match|common|event|competition|game)[A-Za-z0-9_/\-{}$.?=&]{2,90})["`\']',c):
+                  if m not in seen: seen.add(m); print("P",m)
           PY
