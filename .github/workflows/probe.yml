@@ -16,13 +16,11 @@ jobs:
               try: return d["doc"][0]["data"]
               except Exception: return d
           d=data("match_squads/74750552")
-          print("KEYS",list(d.keys()))
-          for side in ("home","away"):
-              sq=d.get(side) or d.get("teams",{}).get(side)
-              print("SIDE",side,type(sq).__name__, json.dumps(sq)[:300] if sq else None)
-          s=json.dumps(d)
-          i=s.find('"points"'); print("POINTS@",i, s[max(0,i-900):i+500] if i>0 else s[2000:3500])
-          e=data("match_detailsextended/74750552"); print("DET",json.dumps(e)[:1200])
-          f=data("stats_season_fixtures2/144998"); ms=f.get("matches",[]); print("IT matches",len(ms)); 
-          up=[m for m in ms if m.get("result",{}).get("home") is None][:2]; print("UP",json.dumps(up)[:900])
+          pl=d.get("players"); print("PLAYERS",type(pl).__name__, json.dumps(pl)[:1500])
+          tl=data("match_timeline/74750552"); ev=tl.get("events",[]); print("TL keys",list(tl.keys()), "n",len(ev))
+          import collections; c=collections.Counter(e.get("type") for e in ev); print("TYPES",c.most_common(40))
+          for typ in [t for t,_ in c.most_common(12)]:
+              e=next(x for x in ev if x.get("type")==typ); print("EV",typ,json.dumps(e)[:500])
+          for ep in ["stats_team_playerstats/83321/144360","stats_season_teamplayerstats/144360/83321","stats_team_squad/83321","stats_season_playerstats/144360","stats_team_info/83321","stats_season_players2/144360"]:
+              x=get(ep); print("EP",ep,len(json.dumps(x)),json.dumps(x)[:400])
           PY
