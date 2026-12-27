@@ -6,7 +6,7 @@
  * pro Spiel; mit gewählten Spielen auch mehrere (Bet Builder), aber nie zwei zum selben Markt.
  */
 import { useMemo, useState } from "react";
-import { Check, Plus, Shuffle } from "lucide-react";
+import { Check, Pin, Plus, Shuffle } from "lucide-react";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { useOpen, FoldHead } from "./Fold";
 
@@ -29,7 +29,12 @@ const marketKey = (c: KombiCand) => {
   return `${c.eventId}|${l.replace(/über|unter|[+-]?\d+([.,]\d+)?/g, "").replace(/\s+/g, " ").trim()}`;
 };
 
-function build(cands: KombiCand[], n: number, target: number, sameGame = false): Combo[] {
+function build(cands: KombiCand[], n: number, target: number, sameGame = false, pinned: KombiCand[] = []): Combo[] {
+  // Festgehaltene Tipps sind immer drin, gesucht werden nur die übrigen
+  const pinOdds = pinned.reduce((o, c) => o * c.odds, 1), pinChance = pinned.reduce((p, c) => p * c.chance, 1);
+  if (pinned.length >= n) return pinned.length ? [{ legs: [...pinned], odds: pinOdds, chance: pinChance }] : [];
+  const pinKeys = new Set(pinned.map((c) => c.key));
+  cands = cands.filter((c) => !pinKeys.has(c.key));
   // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
   const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
   // Rangfolge nach "Chance-Verlust pro Quote": wie viel Chance kostet ein Tipp für das, was er zur
@@ -46,26 +51,29 @@ function build(cands: KombiCand[], n: number, target: number, sameGame = false):
   // Bei vielen Tipps liegt schon die sicherste Kombi höher – dann nach oben mehr Luft lassen
   const lo = target, hi = Math.max(target * 1.6, Math.pow(1.4, n));
   const found: Combo[] = [];
-  const pick: KombiCand[] = [];
+  const pick: KombiCand[] = [...pinned];
+  let loB = lo, hiB = hi;
   const walk = (start: number, o: number, p: number) => {
     if (pick.length === n) {
-      if (o >= lo && o <= hi) found.push({ legs: [...pick], odds: o, chance: p });
+      if (o >= loB && o <= hiB) found.push({ legs: [...pick], odds: o, chance: p });
       return;
     }
     for (let i = start; i < pool.length; i++) {
       const c = pool[i];
       if (sameGame ? pick.some((x) => marketKey(x) === marketKey(c)) : pick.some((x) => x.eventId === c.eventId)) continue;
       const no = o * c.odds;
-      if (no > hi) continue;
+      if (no > hiB) continue;
       pick.push(c); walk(i + 1, no, p * c.chance); pick.pop();
     }
   };
-  walk(0, 1, 1);
+  walk(0, pinOdds, pinChance);
+  // Festgehaltene Tipps sprengen den Quotenrahmen? Dann ohne Rahmen die sicherste Ergänzung
+  if (!found.length && pinned.length) { loB = 0; hiB = Infinity; walk(0, pinOdds, pinChance); }
   found.sort((a, b) => b.chance - a.chance || b.chance * b.odds - a.chance * a.odds);
   // drei unterschiedliche Vorschläge: jeder neue teilt höchstens n-1 Tipps mit den vorigen
   const out: Combo[] = [];
   for (const f of found) {
-    if (out.every((o) => f.legs.filter((l) => o.legs.some((x) => x.key === l.key)).length <= Math.max(0, n - 2))) out.push(f);
+    if (out.every((o) => f.legs.filter((l) => !pinKeys.has(l.key) && o.legs.some((x) => x.key === l.key)).length <= Math.max(0, n - pinned.length - 2))) out.push(f);
     if (out.length === 3) break;
   }
   return out;
@@ -95,16 +103,20 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const filterKey = `${n}|${target}|${sport}|${chosen.join(",")}`;
   const [bannedFor, setBannedFor] = useState(filterKey);
   if (bannedFor !== filterKey) { setBannedFor(filterKey); setBanned([]); }
+  // Angetippte Tipps bleiben beim Neu-Mischen drin
+  const [pins, setPins] = useState<string[]>([]);
+  const pinned = useMemo(() => pins.map((k) => cands.find((c) => c.key === k)).filter((c): c is KombiCand => !!c), [pins, cands]);
+  const togglePin = (k: string) => setPins((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const combos = useMemo(() => {
     if (!open) return [];
-    const fresh = build(pool.filter((c) => !banned.includes(c.key)), n, target, sameGame);
-    return fresh.length ? fresh : build(pool, n, target, sameGame);
-  }, [pool, n, target, open, sameGame, banned]);
+    const fresh = build(pool.filter((c) => !banned.includes(c.key)), n, target, sameGame, pinned);
+    return fresh.length ? fresh : build(pool, n, target, sameGame, pinned);
+  }, [pool, n, target, open, sameGame, banned, pinned]);
   const shuffle = () => {
-    const shown = combos.flatMap((c) => c.legs.map((l) => l.key));
+    const shown = combos.flatMap((c) => c.legs.map((l) => l.key)).filter((k) => !pins.includes(k));
     const next = [...banned, ...shown];
     const left = pool.filter((c) => !next.includes(c.key));
-    setBanned(build(left, n, target, sameGame).length ? next : []);
+    setBanned(build(left, n, target, sameGame, pinned).length ? next : []);
   };
   const toggleGame = (id: string) => setGames((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
   if (!cands.length) return null;
@@ -150,6 +162,12 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
               <Shuffle size={16} /> Neu mischen{banned.length ? ` · ${banned.length} Tipps ausgeblendet` : ""}
             </button>
           )}
+          {combos.length > 0 && (
+            <div style={{ fontSize: 12, color: C.muted, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <Pin size={13} /> {pinned.length ? `${pinned.length} Tipp${pinned.length > 1 ? "s" : ""} festgehalten – bleib${pinned.length > 1 ? "en" : "t"} beim Neu-Mischen drin.` : "Tipp antippen = festhalten, beim Neu-Mischen kommen nur die anderen neu."}
+              {pinned.length > 0 && <button type="button" onClick={() => setPins([])} style={{ border: 0, background: "transparent", color: C.gold, fontWeight: 800, fontSize: 12, cursor: "pointer", padding: 0 }}>Alle lösen</button>}
+            </div>
+          )}
           {combos.length === 0 ? (
             <div style={{ color: C.muted, fontSize: 13 }}>
               Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : "aus den gewählten Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi ab Quote {fmt(target)} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
@@ -167,16 +185,20 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
                   Chance laut Modell <b style={{ color: c.chance >= 0.4 ? C.green : C.text }}>{pct(c.chance)}</b>
                   {" · "}<span style={{ color: ev >= 0 ? C.green : C.red }}>{ev >= 0 ? `Wert +${Math.round(ev * 100)} %` : `Wert ${Math.round(ev * 100)} %`}</span>
                 </div>
-                {c.legs.map((l) => (
-                  <div key={l.key} style={{ display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
+                {c.legs.map((l) => {
+                  const on = pins.includes(l.key);
+                  return (
+                  <div key={l.key} role="button" onClick={() => togglePin(l.key)}
+                    style={{ display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 8, paddingBottom: on ? 6 : 0, cursor: "pointer", background: on ? "rgba(232,179,57,.12)" : "transparent", borderRadius: on ? 8 : 0 }}>
                     <div style={{ width: 42, textAlign: "center", fontWeight: 800, color: l.chance >= 0.75 ? C.green : C.gold }}>{Math.round(l.chance * 100)}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 800 }}>{l.label}</div>
+                      <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6 }}>{on && <Pin size={15} color={C.gold} fill={C.gold} />}{l.label}</div>
                       <div style={{ fontSize: 12, color: C.muted }}>{group(l.sport)} · {l.match}</div>
                     </div>
                     <div style={{ fontWeight: 800 }}>{odd(l.odds)}</div>
                   </div>
-                ))}
+                  );
+                })}
                 <button type="button" disabled={!missing.length} onClick={() => missing.forEach((l) => add(l.leg))}
                   style={{ marginTop: 2, padding: "10px 12px", borderRadius: 12, border: 0, background: missing.length ? C.orange : "rgba(79,202,131,.15)", color: missing.length ? "#fff" : C.green, fontWeight: 900, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: missing.length ? "pointer" : "default" }}>
                   {missing.length ? <><Plus size={17} /> Alle {c.legs.length} in den Schein</> : <><Check size={17} /> Im Schein</>}
