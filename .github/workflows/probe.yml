@@ -6,33 +6,22 @@ jobs:
     steps:
       - run: |
           python3 - <<'PY'
-          import urllib.request, json
+          import urllib.request, re
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-          def req(u,h=None,body=None):
-              hh={"User-Agent":UA,"Accept":"application/json"}; hh.update(h or {})
-              d=None
-              if body is not None: d=json.dumps(body).encode(); hh["Content-Type"]="application/json"
+          def get(u):
               try:
-                  r=urllib.request.urlopen(urllib.request.Request(u,data=d,headers=hh),timeout=25); return r.status, r.read().decode("utf-8","ignore")
+                  r=urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":UA,"Accept":"text/html,*/*"}),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          tok=None
-          for u in ["https://lnb.fr/api/token","https://www.lnb.fr/api/token"]:
-              s,t=req(u); print("TOK",u,s,len(t))
-              if s==200:
-                  try: tok=json.loads(t)["token"]; break
-                  except Exception as e: print("tokparse",t[:100])
-          if not tok: raise SystemExit
-          A={"Authorization":"Bearer "+tok,"device_type":"web","language_code":"fr","Origin":"https://www.lnb.fr","Referer":"https://www.lnb.fr/"}
-          B="https://api-prod.lnb.fr/"
-          s,t=req(B+"competition/getMainCompetition?year=2026",A); print("COMP",s,t[:1200])
-          s,t=req(B+"match/v3/getCalendar",A,{"year":2026,"competition_abbrev":"PROA","division_external_id":0,"phase_id":0,"tournament_number":0,"round_number":0,"team_external_id":0})
-          print("CAL",s,len(t))
-          d=json.loads(t)["data"]; games=[g for r in d for g in r.get("data",[])]
-          print("NG",len(games)); print("G0",json.dumps(games[0])[:1800] if games else "")
-          print("STAT",sorted(set(str(g.get("match_status")) for g in games)))
-          done=[g for g in games if g.get("teams") and g["teams"][0].get("score_string")]
-          g=done[-1] if done else games[0]; mid=g.get("external_id"); mid2=g.get("match_id"); print("MID",mid,mid2)
-          for p in ["altrstats/getMatchBoxscore?match_external_id=%s","altrstats/getMatchStats?match_external_id=%s","match/getMatchBoxscore?match_external_id=%s","stats/getMatchBoxscore?match_external_id=%s","altrstats/getBoxscore?match_external_id=%s","match/getMatchDetails?match_external_id=%s","altrstats/getPersonMatchStats?match_external_id=%s","match/getMatchStats?match_external_id=%s","altrstats/getMatchPlayersStats?match_external_id=%s","altrstats/getMatchPersonsStats?match_external_id=%s"]:
-              for m in (mid,mid2):
-                  s,t=req(B+(p%m),A); print("TRY",p%m,s,t[:400].replace("\n"," "))
+          srcs=set()
+          for u in ["https://www.lnb.fr/elite/","https://www.lnb.fr/elite/calendrier","https://lnb.fr/"]:
+              s,h=get(u); print("PAGE",u,s,len(h))
+              srcs|=set(re.findall(r'(?:src|href)="([^"]+\.js)"',h))
+              srcs|=set(re.findall(r'(/_next/static/chunks/[A-Za-z0-9_/.\-\[\]]+\.js)',h))
+          print("NSRC",len(srcs))
+          seen=set()
+          for j in sorted(srcs):
+              u=j if j.startswith("http") else "https://www.lnb.fr"+j
+              s,c=get(u)
+              for m in re.findall(r'["`\']((?:altrstats|match|stats|person|teams|competition)/[A-Za-z0-9_/]{3,60})',c):
+                  if m not in seen: seen.add(m); print("R",m)
           PY
