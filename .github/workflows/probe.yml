@@ -9,25 +9,28 @@ jobs:
           import urllib.request, json
           B="https://stats.fn.sportradar.com/sportradar/en/Europe:Berlin/gismo/"
           def get(p):
-              try:
-                  return json.loads(urllib.request.urlopen(urllib.request.Request(B+p,headers={"User-Agent":"Mozilla/5.0"}),timeout=20).read())
+              try: return json.loads(urllib.request.urlopen(urllib.request.Request(B+p,headers={"User-Agent":"Mozilla/5.0"}),timeout=20).read())
               except Exception as e: return {"err":str(e)}
           def data(p):
-              d=get(p); 
+              d=get(p)
               try: return d["doc"][0]["data"]
               except Exception: return d
-          t=data("config_tree_mini/41/0/2")
-          # walk tree
-          def walk(n,depth=0,path=""):
-              if isinstance(n,dict):
-                  doc=n.get("_doc")
-                  if doc in ("category","realcategory"): path=n.get("name","")
-                  if doc=="tournament" and any(k in path for k in ("Italy","Greece","France","Spain","Turkey","Germany")):
-                      print("T",path,"|",n.get("name"),"tid",n.get("_id"),"utid",n.get("_utid"),"season",n.get("currentseason") or n.get("seasonid"))
-                  for k,v in n.items():
-                      if isinstance(v,(list,dict)): walk(v,depth+1,path)
-              elif isinstance(n,list):
-                  for x in n: walk(x,depth+1,path)
-          walk(t)
-          print(json.dumps(t)[:1500])
+          t=data("config_tree_mini/41/0/2")[0]
+          found={}
+          for rc in t["realcategories"]:
+              if rc["name"] in ("Italy","Greece","France","Spain","Turkey","Germany","Turkiye","Türkiye"):
+                  for tm in rc["tournaments"]:
+                      print("T",rc["name"],"|",tm["name"],"tid",tm["_tid"],"utid",tm["_utid"],"season",tm["currentseason"])
+                      if rc["name"]=="Greece" and "found" not in found: found["found"]=tm["currentseason"]
+          sid=found.get("found")
+          fx=data(f"stats_season_fixtures2/{sid}")
+          s=json.dumps(fx); print("FIX",sid,len(s),s[:400])
+          ms=[m for m in (fx.get("matches",[]) if isinstance(fx,dict) else []) if m.get("result",{}).get("home") is not None]
+          print("played",len(ms))
+          if ms:
+              m=ms[-1]; mid=m["_id"]; print("MATCH",mid,m.get("teams",{}).get("home",{}).get("name"),m.get("teams",{}).get("away",{}).get("name"),m.get("result"))
+              for ep in [f"match_detailsextended/{mid}",f"match_info/{mid}",f"stats_match_get/{mid}",f"match_squads/{mid}",f"stats_match_playerstats/{mid}",f"match_playerstats/{mid}",f"match_lineups/{mid}",f"match_timeline/{mid}"]:
+                  d=get(ep); s=json.dumps(d); print("EP",ep,len(s),s[:350])
+          for ep in [f"stats_season_teams2/{sid}",f"stats_season_players/{sid}",f"stats_season_topgoals/{sid}",f"stats_season_uniqueteamstats/{sid}"]:
+              d=get(ep); s=json.dumps(d); print("EP",ep,len(s),s[:300])
           PY
