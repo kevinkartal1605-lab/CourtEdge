@@ -12,7 +12,8 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,h=get("https://www.lnb.fr/elite/calendrier")
+          H.pop("Origin");H.pop("Referer");H["Accept"]="text/html"
+          s,h=get("https://www.lnb.fr/elite/calendrier"); print("ST",s,len(h)); print("HEAD",h[:600].replace("\n"," "))
           for m in sorted(set(re.findall(r'api-prod\.lnb\.fr[^"\'\\ ]{0,120}',h)))[:30]: print("H",m)
           print("SCRIPTS",re.findall(r'<script[^>]{0,200}>',h)[:15])
           for k in ["altrstat","getMatch","matchId","match_id","external_id","/stats/","competition_external"]:
