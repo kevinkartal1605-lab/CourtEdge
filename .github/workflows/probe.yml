@@ -15,12 +15,8 @@ jobs:
               d=get(p)
               try: return d["doc"][0]["data"]
               except Exception: return d
-          d=data("match_squads/74750552")
-          pl=d.get("players"); print("PLAYERS",type(pl).__name__, json.dumps(pl)[:1500])
-          tl=data("match_timeline/74750552"); ev=tl.get("events",[]); print("TL keys",list(tl.keys()), "n",len(ev))
-          import collections; c=collections.Counter(e.get("type") for e in ev); print("TYPES",c.most_common(40))
-          for typ in [t for t,_ in c.most_common(12)]:
-              e=next(x for x in ev if x.get("type")==typ); print("EV",typ,json.dumps(e)[:500])
-          for ep in ["stats_team_playerstats/83321/144360","stats_season_teamplayerstats/144360/83321","stats_team_squad/83321","stats_season_playerstats/144360","stats_team_info/83321","stats_season_players2/144360"]:
-              x=get(ep); print("EP",ep,len(json.dumps(x)),json.dumps(x)[:400])
+          for ep in ["stats_season_playerstats/144360/points","stats_season_playerstats/144360/total","stats_season_playerstats/144360/0","stats_season_playerstats/144360/1","stats_season_playerstats/144360/pts",
+                     "stats_season_teamplayerstats/144360/3503","stats_team_playerstats/3503/144360","stats_season_uniqueteamplayers/144360/3503","stats_season_teamplayers/144360/3503",
+                     "stats_season_topplayers/144360","stats_season_leaders/144360","stats_season_playerstatsranking/144360","stats_match_situation/74750552","match_playerstatistics/74750552","match_boxscore/74750552","stats_match_boxscore/74750552","match_details/74750552"]:
+              x=get(ep); j=json.dumps(x); print("EP",ep,len(j),j[:300])
           PY
