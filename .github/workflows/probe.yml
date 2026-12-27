@@ -14,11 +14,8 @@ jobs:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
           s,h=get("https://statshub.sportradar.com/sportradar/en/match/74750552/statistics"); print("PAGE",s,len(h))
-          js=re.findall(r'src="([^"]+\.js[^"]*)"',h); print("JS",js[:12])
-          names=set()
-          for j in js[:15]:
-              u=j if j.startswith("http") else "https://statshub.sportradar.com"+("" if j.startswith("/") else "/")+j
-              s2,c=get(u)
-              for m in re.findall(r'["\'`/]((?:stats|match|season|team|player)_[a-z0-9_]{3,40})["\'`/]',c): names.add(m)
-          print("NAMES",sorted(names))
+          for k in ["__NEXT_DATA__","Nichols","Finch","playerstats","gismo","seasonplayer","teamplayer","points"]:
+              i=h.find(k); print("FIND",k,i, re.sub(r"\s+"," ",h[max(0,i-300):i+500]) if i>=0 else "")
+          print("SRC",re.findall(r'<script[^>]*src="([^"]+)"',h)[:15])
+          print("APIS",sorted(set(re.findall(r'(https?://[a-z0-9.-]+/[a-zA-Z0-9_/:.-]{0,60})',h)))[:40])
           PY
