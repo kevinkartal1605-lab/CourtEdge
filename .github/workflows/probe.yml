@@ -7,29 +7,27 @@ jobs:
       - run: |
           python3 - <<'PY'
           import urllib.request, json
-          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Accept":"application/json","Referer":"https://www.sofascore.com/","Origin":"https://www.sofascore.com"}
-          def get(u):
+          B="https://stats.fn.sportradar.com/sportradar/en/Europe:Berlin/gismo/"
+          def get(p):
               try:
-                  r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=20); b=r.read()
-                  return r.status,b
-              except Exception as e:
-                  return getattr(e,'code',str(e)),b''
-          for q in ["lega basket serie a","stoiximan","betclic elite","liga endesa","basketbol super ligi"]:
-              s,b=get("https://api.sofascore.com/api/v1/search/unique-tournaments?q="+urllib.parse.quote(q) if False else "https://api.sofascore.com/api/v1/search/all?q="+q.replace(" ","%20"))
-              print("SEARCH",q,s)
-              if s==200:
-                  d=json.loads(b)
-                  for r in d.get("results",[])[:8]:
-                      e=r.get("entity",{});
-                      if r.get("type")=="uniqueTournament": print("  UT",e.get("id"),e.get("name"),e.get("category",{}).get("name"),e.get("category",{}).get("sport",{}).get("slug"))
-          s,b=get("https://api.sofascore.com/api/v1/unique-tournament/304/seasons"); print("GR seasons",s,b[:300])
-          if s==200:
-              sid=json.loads(b)["seasons"][0]["id"]
-              s,b=get(f"https://api.sofascore.com/api/v1/unique-tournament/304/season/{sid}/events/last/0"); print("GR last",s,len(b))
-              if s==200:
-                  ev=json.loads(b)["events"][-1]; print(" ev",ev["id"],ev["homeTeam"]["name"],ev["awayTeam"]["name"],ev.get("homeScore",{}).get("current"))
-                  s,b=get(f"https://api.sofascore.com/api/v1/event/{ev['id']}/lineups"); print(" lineups",s,b[:600])
-          # Sportradar gismo
-          for u in ["https://stats.fn.sportradar.com/sportradar/en/Europe:Berlin/gismo/config_tree_mini/41/0/2","https://stats.fn.sportradar.com/betradar/en/Europe:Berlin/gismo/stats_season_meta/0"]:
-              s,b=get(u); print("SR",u,s,b[:200])
+                  return json.loads(urllib.request.urlopen(urllib.request.Request(B+p,headers={"User-Agent":"Mozilla/5.0"}),timeout=20).read())
+              except Exception as e: return {"err":str(e)}
+          def data(p):
+              d=get(p); 
+              try: return d["doc"][0]["data"]
+              except Exception: return d
+          t=data("config_tree_mini/41/0/2")
+          # walk tree
+          def walk(n,depth=0,path=""):
+              if isinstance(n,dict):
+                  doc=n.get("_doc")
+                  if doc in ("category","realcategory"): path=n.get("name","")
+                  if doc=="tournament" and any(k in path for k in ("Italy","Greece","France","Spain","Turkey","Germany")):
+                      print("T",path,"|",n.get("name"),"tid",n.get("_id"),"utid",n.get("_utid"),"season",n.get("currentseason") or n.get("seasonid"))
+                  for k,v in n.items():
+                      if isinstance(v,(list,dict)): walk(v,depth+1,path)
+              elif isinstance(n,list):
+                  for x in n: walk(x,depth+1,path)
+          walk(t)
+          print(json.dumps(t)[:1500])
           PY
