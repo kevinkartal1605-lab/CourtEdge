@@ -6,7 +6,7 @@
  * pro Spiel; mit gewählten Spielen auch mehrere (Bet Builder), aber nie zwei zum selben Markt.
  */
 import { useMemo, useState } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, Shuffle } from "lucide-react";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { useOpen, FoldHead } from "./Fold";
 
@@ -17,7 +17,8 @@ const SPORT_LABEL: Record<string, string> = { NBA: "🏀 NBA", "BB EU": "🏀 BB
 const group = (sport: string) => (SPORT_LABEL[sport] ?? sport);
 const odd = (n: number) => n.toFixed(2).replace(".", ",");
 const pct = (n: number) => `${Math.round(n * 100)} %`;
-const TARGETS = [2, 3, 5, 10];
+const TARGETS = [1.5, 2, 3, 5, 10];
+const fmt = (v: number) => String(v).replace(".", ",");
 
 type Combo = { legs: KombiCand[]; odds: number; chance: number };
 
@@ -36,7 +37,8 @@ function build(cands: KombiCand[], n: number, target: number, sameGame = false):
   for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
   const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, sameGame ? 14 : 3))
     .sort((a, b) => b.chance - a.chance).slice(0, n >= 4 ? 30 : 40);
-  const lo = target * 0.85, hi = target * 1.4;
+  // Gesamtquote mindestens die Zielquote, aber nicht weit darüber
+  const lo = target, hi = target * 1.6;
   const found: Combo[] = [];
   const pick: KombiCand[] = [];
   const walk = (start: number, o: number, p: number) => {
@@ -82,7 +84,22 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const chosen = useMemo(() => games.filter((g) => gameList.some((x) => x.id === g)), [games, gameList]);
   const pool = useMemo(() => (chosen.length ? sportPool.filter((c) => chosen.includes(c.eventId)) : sportPool), [sportPool, chosen]);
   const sameGame = chosen.length > 0;
-  const combos = useMemo(() => (open ? build(pool, n, target, sameGame) : []), [pool, n, target, open, sameGame]);
+  // Durchmischen: Tipps aus den angezeigten Vorschlägen werden ausgeblendet, es kommen neue
+  const [banned, setBanned] = useState<string[]>([]);
+  const filterKey = `${n}|${target}|${sport}|${chosen.join(",")}`;
+  const [bannedFor, setBannedFor] = useState(filterKey);
+  if (bannedFor !== filterKey) { setBannedFor(filterKey); setBanned([]); }
+  const combos = useMemo(() => {
+    if (!open) return [];
+    const fresh = build(pool.filter((c) => !banned.includes(c.key)), n, target, sameGame);
+    return fresh.length ? fresh : build(pool, n, target, sameGame);
+  }, [pool, n, target, open, sameGame, banned]);
+  const shuffle = () => {
+    const shown = combos.flatMap((c) => c.legs.map((l) => l.key));
+    const next = [...banned, ...shown];
+    const left = pool.filter((c) => !next.includes(c.key));
+    setBanned(build(left, n, target, sameGame).length ? next : []);
+  };
   const toggleGame = (id: string) => setGames((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
   if (!cands.length) return null;
 
@@ -99,7 +116,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Zielquote</span>
-            {TARGETS.map((v) => <button key={v} type="button" style={chip(target === v)} onClick={() => setTarget(v)}>um {String(v).replace(".", ",")}</button>)}
+            {TARGETS.map((v) => <button key={v} type="button" style={chip(target === v)} onClick={() => setTarget(v)}>ab {fmt(v)}</button>)}
           </div>
           {sports.length > 1 && (
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -121,9 +138,15 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
             </div>
           )}
 
+          {combos.length > 0 && (
+            <button type="button" onClick={shuffle}
+              style={{ alignSelf: "flex-start", padding: "7px 12px", borderRadius: 999, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 800, fontSize: 14, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <Shuffle size={16} /> Neu mischen{banned.length ? ` · ${banned.length} Tipps ausgeblendet` : ""}
+            </button>
+          )}
           {combos.length === 0 ? (
             <div style={{ color: C.muted, fontSize: 13 }}>
-              Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : "aus den gewählten Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi um Quote {String(target).replace(".", ",")} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
+              Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : "aus den gewählten Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi ab Quote {fmt(target)} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
             </div>
           ) : combos.map((c, i) => {
             const missing = c.legs.filter((l) => !has(l.leg.id));
