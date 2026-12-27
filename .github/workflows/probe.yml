@@ -12,10 +12,15 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,h=get("https://www.legabasket.it/game/25440/x")
-          m=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',h,re.S); d=json.loads(m.group(1)); g=d["props"]["pageProps"]["game"]
-          print("GKEYS",list(g.keys()))
-          for k,v in g.items():
-              if k!="match": print("K",k,type(v).__name__,json.dumps(v)[:900])
-          print("BUILD",d.get("buildId"))
+          def nd(gid):
+              s,h=get(f"https://www.legabasket.it/game/{gid}/x")
+              m=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',h,re.S)
+              return s, (json.loads(m.group(1))["props"]["pageProps"].get("game") if m else None)
+          s,g=nd(25440); mt=g["match"]
+          print("MKEYS",{k:v for k,v in mt.items() if not isinstance(v,(dict,list))})
+          print("SCORESKEYS",list(g["scores"].keys()))
+          for gid in [25340,25350,25355,25358,25360,25361,25365,25370,25590,25600,25601,25605,25610]:
+              s,g=nd(gid)
+              m=g["match"] if g else {}
+              print("ID",gid,s,m.get("competition_name"),m.get("number"),m.get("match_datetime"),m.get("championship_id"))
           PY
