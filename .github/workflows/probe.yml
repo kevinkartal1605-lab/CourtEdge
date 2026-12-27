@@ -8,16 +8,17 @@ jobs:
           python3 - <<'PY'
           import urllib.request, json
           import re
-          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Accept":"text/html","Accept-Language":"en"}
+          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
           def get(u):
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,h=get("https://www.proballers.com/basketball/team/194/iraklis/schedule"); print("SCHED",s,len(h))
-          games=sorted(set(re.findall(r'/basketball/game/(\d+)/[a-z0-9-]+', h))); print("GAMES",len(games),games[:5])
-          links=re.findall(r'href="(/basketball/game/\d+/[^"]+)"', h)[:3]; print("LINKS",links)
-          if links:
-              s,g=get("https://www.proballers.com"+links[0]); print("GAME",s,len(g))
-              i=g.find("<table"); print(re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",g[i:i+6000]))[:1500])
-          s,h=get("https://www.proballers.com/basketball/league/40/italy-lba-serie-a/schedule"); print("LSCHED",s,len(h), len(set(re.findall(r'/basketball/game/(\d+)/', h))))
+          s,h=get("https://statshub.sportradar.com/sportradar/en/match/74750552/statistics"); print("PAGE",s,len(h))
+          js=re.findall(r'src="([^"]+\.js[^"]*)"',h); print("JS",js[:12])
+          names=set()
+          for j in js[:15]:
+              u=j if j.startswith("http") else "https://statshub.sportradar.com"+("" if j.startswith("/") else "/")+j
+              s2,c=get(u)
+              for m in re.findall(r'["\'`/]((?:stats|match|season|team|player)_[a-z0-9_]{3,40})["\'`/]',c): names.add(m)
+          print("NAMES",sorted(names))
           PY
