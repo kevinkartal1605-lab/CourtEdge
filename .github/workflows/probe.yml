@@ -12,17 +12,7 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=30); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,b=get("https://live.acb.com/partidos/asisa-joventut-vs-barca-105410/estadisticas"); print("LIVE",s,len(b))
-          hosts=sorted(set(re.findall(r'https?://[a-zA-Z0-9.-]+',b))); print("HOSTS",hosts)
-          for k in ["105410","matchId","gameId","apiUrl","API_URL","baseUrl","endpoint"]:
-              for mm in list(re.finditer(re.escape(k),b))[:3]:
-                  print(" K",k,re.sub(r"\s+"," ",b[max(0,mm.start()-200):mm.start()+250]))
-          js=sorted(set(re.findall(r'src="(/_next/static/[^"]+\.js)"',b))); print("JS",len(js))
-          seen=set()
-          for j in js:
-              s2,c=get("https://live.acb.com"+j)
-              for mm in re.findall(r'https?://[a-zA-Z0-9.-]*(?:api|stats|data|feed)[a-zA-Z0-9.-]*[^"\'`\s]{0,80}',c):
-                  if mm not in seen: seen.add(mm); print("U",mm)
-              for mm in re.findall(r'["`\'](/[a-zA-Z0-9_-]+/[a-zA-Z0-9_/${}.-]*(?:match|game|stat|boxscore|partido)[a-zA-Z0-9_/${}.?=&-]*)["`\']',c):
-                  if mm not in seen: seen.add(mm); print("P",mm)
+          H["Accept"]="application/json"; H["Origin"]="https://live.acb.com"; H["Referer"]="https://live.acb.com/"
+          for u in ["https://api2.acb.com/api/matchdata/Result/boxscores?matchId=105410","https://api2.acb.com/api/matchdata/Menu/competition-data","https://api2.acb.com/api/matchdata/Menu/matchlist?competitionId=1"]:
+              s,b=get(u); print("API",u,s,len(b)); print(" B",b[:2500].replace("\n"," "))
           PY
