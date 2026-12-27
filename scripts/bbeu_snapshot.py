@@ -588,16 +588,18 @@ GBL_SITE = "https://www.esake.gr/en/action"
 GBL_CHAMP = os.environ.get("GBL_CHAMP", "184645B9")
 GREEK = str.maketrans({"Α": "A", "Β": "V", "Γ": "G", "Δ": "D", "Ε": "E", "Ζ": "Z", "Η": "I", "Θ": "TH", "Ι": "I", "Κ": "K", "Λ": "L", "Μ": "M",
                        "Ν": "N", "Ξ": "X", "Ο": "O", "Π": "P", "Ρ": "R", "Σ": "S", "Τ": "T", "Υ": "Y", "Φ": "F", "Χ": "CH", "Ψ": "PS", "Ω": "O",
-                       "Ά": "A", "Έ": "E", "Ή": "I", "Ί": "I", "Ό": "O", "Ύ": "Y", "Ώ": "O"})
+                       "Ά": "A", "Έ": "E", "Ή": "I", "Ί": "I", "Ό": "O", "Ύ": "Y", "Ώ": "O", "Ϊ": "I", "Ϋ": "Y"})
 GREEK_LOOK = str.maketrans({"Α": "A", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P",
                             "Τ": "T", "Υ": "Y", "Χ": "X"})
 
 
 def greek_latin(txt):
     """Griechische Teamnamen lateinisch schreiben (ΗΡΑΚΛΗΣ → Iraklis, ΑΕΚ → AEK); Diphthonge zuerst"""
-    t = str(txt or "").upper().replace("ΟΥ", "OU").replace("ΑΥ", "AV").replace("ΕΥ", "EV").replace("ΜΠ", "B").replace("ΝΤ", "D").translate(GREEK)
+    t = re.sub(r"(^|\s)ΜΠ", r"\1B", str(txt or "").upper())
+    t = re.sub(r"(^|\s)ΝΤ", r"\1D", t)
+    t = t.replace("ΟΥ", "OU").replace("ΑΥ", "AV").replace("ΕΥΚ", "EFK").replace("ΕΥ", "EV").replace("ΜΠ", "MP").replace("ΝΤ", "NT").translate(GREEK)
     words = re.sub(r"\s+", " ", t).strip().split(" ")
-    return " ".join(w if len(w) <= 3 else w.title() for w in words)
+    return " ".join(w if len(w) <= 3 or w in ("PAOK",) else w.title() for w in words)
 
 
 def gbl_get(url, tries=4):
@@ -646,29 +648,35 @@ def gbl_round(series, year):
 
 def gbl_box(gid):
     """Tabellen „Analytic stats“ eines Spiels → Spielerzeilen (gecacht)"""
-    path = f"{CACHE}/gbl_{gid}.json"
+    path = f"{CACHE}/gbl2_{gid}.json"
     if os.path.exists(path):
         return json.load(open(path))
     h = gbl_get(f"{GBL_SITE}/EsakegameView?idgame={gid}&mode=3")
     rows = []
-    for m in re.finditer(r'idplayer=([0-9A-F]{8})&mode=1&idteam=([0-9A-F]{8})[^"]*">#?\d*.*?<SPAN>(.*?)</SPAN>(.*?)</a></td>(.*?)</tr>', h, re.S):
-        tds = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", m.group(5), re.S)]
-        if len(tds) < 15 or not re.match(r"\d\d:\d\d:\d\d", tds[14]) or tds[14] == "00:00:00":
-            continue
-        hh, mm, ss = (int(x) for x in tds[14].split(":"))
-        mins = round(hh * 60 + mm + ss / 60, 1)
 
-        def ma(x):
-            try:
-                a, b = x.split("-")
-                return int(a), int(b)
-            except ValueError:
-                return 0, 0
-        t2m, t2a = ma(tds[1]); t3m, t3a = ma(tds[2]); ftm, fta = ma(tds[3])
-        last = m.group(3).translate(GREEK_LOOK).strip().title()
-        first = re.sub(r"<[^>]+>", "", m.group(4)).translate(GREEK_LOOK).strip().title()
-        rows.append([str(int(m.group(1), 16)), f"{first} {last}".strip(), f"G{m.group(2)}", mins, int(tds[0] or 0), int(tds[4] or 0), int(tds[7] or 0), t3m,
-                     t2m + t3m, t2a + t3a, t3a, ftm, fta])
+    def ma(x):
+        try:
+            a, b = x.split("-")
+            return int(a), int(b)
+        except ValueError:
+            return 0, 0
+    # Je Team ein Abschnitt „ANALYTIC STATS <Team>“ – das Team steht im Kopf (gleiche ID wie im Spielplan)
+    for sec in h.split("table-stats-title")[1:]:
+        tm = re.search(r"EsaketeamView\?idteam=([0-9A-F]{8})", sec[:400])
+        if not tm:
+            continue
+        for m in re.finditer(r'idplayer=([0-9A-F]{8})&mode=1&idteam=[0-9A-F]{8}[^"]*">#?\d*.*?<SPAN>(.*?)</SPAN>(.*?)</a></td>(.*?)</tr>', sec, re.S):
+            tds = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", m.group(4), re.S)]
+            if len(tds) < 15 or not re.match(r"\d\d:\d\d:\d\d", tds[14]) or tds[14] == "00:00:00":
+                continue
+            hh, mm, ss = (int(x) for x in tds[14].split(":"))
+            t2m, t2a = ma(tds[1])
+            t3m, t3a = ma(tds[2])
+            ftm, fta = ma(tds[3])
+            last = m.group(2).translate(GREEK_LOOK).strip().title()
+            first = re.sub(r"<[^>]+>", "", m.group(3)).translate(GREEK_LOOK).strip().title()
+            rows.append([str(int(m.group(1), 16)), f"{first} {last}".strip(), f"G{tm.group(1)}", round(hh * 60 + mm + ss / 60, 1),
+                         int(tds[0] or 0), int(tds[4] or 0), int(tds[7] or 0), t3m, t2m + t3m, t2a + t3a, t3a, ftm, fta])
     if rows:
         json.dump(rows, open(path, "w"))
     return rows
