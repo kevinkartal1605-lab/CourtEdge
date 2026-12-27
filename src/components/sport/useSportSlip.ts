@@ -182,3 +182,27 @@ export function useSportSlip(scopeArg?: SlipScope) {
     deleteSaved: (id: string) => set({ ...state, saved: state.saved.filter((s) => s.id !== id) }),
   };
 }
+
+/* ---------- Scheine aus „alle“ (Top-Tipps/Analyse) in den Bereich ihrer Sportart kopieren ---------- */
+
+/** Bereich, in den ein Schein passt – null, wenn er mehrere Sportarten mischt */
+export function slipTarget(slip: SavedSportSlip): SlipScope | "nba" | null {
+  const sports = [...new Set(slip.legs.map((l) => l.sport))];
+  if (sports.length !== 1) return null;
+  // Ohne fertigen NBA-Pick könnte der NBA-Bereich den Tipp nicht auswerten
+  if (sports[0] === "NBA") return slip.legs.every((l) => l.nbaPick) ? "nba" : null;
+  return scopeOfSport(sports[0]);
+}
+
+/** Liegt der Schein schon im Bereich? (Kopien behalten ihre ID, dadurch landet nichts doppelt) */
+export const isInScope = (scope: SlipScope, id: string) => states[scope].saved.some((s) => s.id === id);
+
+/** Kopiert einen gespeicherten Schein; das Original bleibt. true = liegt danach dauerhaft im Bereich */
+export function copySlipTo(scope: SlipScope, slip: SavedSportSlip): boolean {
+  load();
+  if (isInScope(scope, slip.id)) return true;
+  const st = states[scope];
+  const saved = [...st.saved, structuredClone(slip)].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  update(scope, { ...st, saved });
+  try { return !!parse(window.localStorage.getItem(keyOf(scope)))?.saved.some((s) => s.id === slip.id); } catch { return false; }
+}
