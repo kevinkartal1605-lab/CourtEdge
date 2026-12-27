@@ -13,11 +13,9 @@ jobs:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
           s,h=get("https://www.esake.gr/el/action/EsakeResults"); print("RES",s,len(h))
-          ids=re.findall(r"idgame=([A-F0-9]{8})",h); print("IDS",len(ids),len(set(ids)),ids[:10])
-          forms=re.findall(r'<(?:select|form|a)[^>]*(?:round|phase|game|week)[^>]*>',h,re.I)[:15]; print("FORMS",forms)
-          print("SNIP",re.sub(r"\s+"," ",re.sub(r"<script.*?</script>","",h,flags=re.S))[:2500])
-          if ids:
-              s,g=get(f"https://www.esake.gr/el/action/EsakegameView?idgame={ids[0]}&mode=3"); print("GAME",s,len(g))
-              t=re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," | ",g[g.find("<table"):g.find("<table")+8000]))
-              print("TABLE",t[:3000])
+          for m in re.finditer(r"(αγωνιστική|Αγωνιστική|idround|round|phase|idchamp|Esake\w+\?[^\"' ]+)",h):
+              pass
+          print("URLS",sorted(set(re.findall(r"/el/action/Esake\w+\?[^\"'<> ]+",h)))[:60])
+          i=h.find("01η"); print("ROUNDS",re.sub(r"\s+"," ",h[max(0,i-1500):i+1500]))
+          print("JS",sorted(set(re.findall(r"(?:ajax|load|\.get|\.post)\(\s*['\"]([^'\"]+)",h)))[:30])
           PY
