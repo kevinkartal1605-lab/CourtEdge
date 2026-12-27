@@ -14,11 +14,11 @@ jobs:
               except Exception as e: return getattr(e,"code",str(e)), ""
           s,h=get("https://www.lnb.fr/elite/calendrier")
           for m in sorted(set(re.findall(r'api-prod\.lnb\.fr[^"\'\\ ]{0,120}',h)))[:30]: print("H",m)
-          js=sorted(set(re.findall(r'(/_next/static/chunks/[^"\'\\ ]+\.js)',h)))
+          js=sorted(set(re.findall(r'src="([^"]+\.js)"',h)))[:40]; print("SRC",js[:8])
           print("JS",len(js))
           seen=set()
           for j in js:
-              s2,c=get("https://www.lnb.fr"+j)
-              for m in re.findall(r'["`\'](/(?:altrstat|stats|match|common|event|competition|game)[A-Za-z0-9_/\-{}$.?=&]{2,90})["`\']',c):
+              s2,c=get(j if j.startswith("http") else "https://www.lnb.fr"+j)
+              for m in re.findall(r'["`\'](/[a-z]+/(?:get|list)[A-Za-z0-9_/\-{}$.?=&]{2,90})["`\']',c):
                   if m not in seen: seen.add(m); print("P",m)
           PY
