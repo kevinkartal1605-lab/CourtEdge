@@ -1,0 +1,20 @@
+name: Probe (Test)
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    env:
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, json, os
+          req = urllib.request.Request("https://blackfalcondata--betano-odds-api.apify.actor/leagues?"+urllib.parse.urlencode({"country":"DE","sport":"basketball"}),
+              headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
+          d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+          print("LOOKUPS", (d.get("meta") or {}).get("lookups"))
+          for l in d.get("leagues", d.get("data", [])):
+              txt = json.dumps(l)
+              if any(k in txt for k in ("Ital","Grie","Greec","Frank","Franc","Span","Türk","Turk","Lega","Liga","LNB","Elite","ACB","Basket League","Super")):
+                  print("L", txt[:220])
+          PY
