@@ -12,20 +12,17 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=30); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,h=get("https://www.acb.com/es/calendario")
-          links=re.findall(r'https://live\.acb\.com/partidos/([a-z0-9-]+)-(\d{5,7})/(estadisticas|previa|resumen)',h)
-          ids={}
-          for sl,i,k in links: ids.setdefault(i,(sl,k))
-          print("NIDS",len(ids), sum(1 for v in ids.values() if v[1]!="previa"))
-          m=h.find("105410"); print("CTX",re.sub(r"\s+"," ",h[max(0,m-3000):m+600]))
-          print("NEXT","__NEXT_DATA__" in h, "self.__next_f" in h)
           s,b=get("https://live.acb.com/partidos/asisa-joventut-vs-barca-105410/estadisticas"); print("LIVE",s,len(b))
-          print(" NEXT","__NEXT_DATA__" in b, "self.__next_f" in b)
-          m=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',b,re.S)
-          if m:
-              d=json.loads(m.group(1))["props"]["pageProps"]; print(" PP",list(d.keys())); print(" J",json.dumps(d)[:3000])
-          else:
-              for k in ["Pts","puntos","Ellenson","player","minutes"]:
-                  j=b.find(k); print(" K",k,re.sub(r"\s+"," ",b[max(0,j-400):j+800]) if j>=0 else "-")
-          print(" APIS",sorted(set(re.findall(r'https?://[a-z0-9.-]*api[a-z0-9.-]*\.[a-z]+[^"\' <>\\]{0,80}',b)))[:15])
+          hosts=sorted(set(re.findall(r'https?://[a-zA-Z0-9.-]+',b))); print("HOSTS",hosts)
+          for k in ["105410","matchId","gameId","apiUrl","API_URL","baseUrl","endpoint"]:
+              for mm in list(re.finditer(re.escape(k),b))[:3]:
+                  print(" K",k,re.sub(r"\s+"," ",b[max(0,mm.start()-200):mm.start()+250]))
+          js=sorted(set(re.findall(r'src="(/_next/static/[^"]+\.js)"',b))); print("JS",len(js))
+          seen=set()
+          for j in js:
+              s2,c=get("https://live.acb.com"+j)
+              for mm in re.findall(r'https?://[a-zA-Z0-9.-]*(?:api|stats|data|feed)[a-zA-Z0-9.-]*[^"\'`\s]{0,80}',c):
+                  if mm not in seen: seen.add(mm); print("U",mm)
+              for mm in re.findall(r'["`\'](/[a-zA-Z0-9_-]+/[a-zA-Z0-9_/${}.-]*(?:match|game|stat|boxscore|partido)[a-zA-Z0-9_/${}.?=&-]*)["`\']',c):
+                  if mm not in seen: seen.add(mm); print("P",mm)
           PY
