@@ -474,6 +474,115 @@ def build_bbl(now):
                   lambda g: g["date"].replace(".000Z", "Z"), lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"BBL_{g['id']}", lambda g: g["id"])
 
 
+LBA_SITE = "https://www.legabasket.it"
+LBA_MEDIA = "https://lba-media.s3.eu-south-1.amazonaws.com/variants/{}/thumb"
+
+
+def lba_game(gid):
+    """Ein LBA-Spiel von legabasket.it (Next.js-Seite mit Spielstand und Tabellino). Beendete Spiele werden gecacht."""
+    path = f"{CACHE}/lba_{gid}.json"
+    if os.path.exists(path):
+        return json.load(open(path)), True
+    g = page_props(f"{LBA_SITE}/game/{gid}/x")[0].get("game") or {}
+    m = g.get("match") or {}
+    if not m.get("id"):
+        raise RuntimeError("404 kein Spiel")
+    done = str(m.get("game_status")) == "2"
+    out = {"id": gid, "comp": m.get("competition_name") or "", "date": m.get("match_datetime"),
+           "done": done, "hs": m.get("home_final_score"), "as": m.get("visitor_final_score"),
+           "home": {"tlc": f"L{m.get('h_team_id')}", "name": m.get("h_team_name"), "logo": LBA_MEDIA.format(m["home_logo_key"]) if m.get("home_logo_key") else None},
+           "away": {"tlc": f"L{m.get('v_team_id')}", "name": m.get("v_team_name"), "logo": LBA_MEDIA.format(m["v_logo_key"]) if m.get("v_logo_key") else None},
+           "players": []}
+    sc = g.get("scores") or {}
+    for side, key in (("home", "ht"), ("away", "vt")):
+        for r in (sc.get(key) or {}).get("rows") or []:
+            sec = r.get("sec") or 0
+            if not r.get("player_id") or not sec:
+                continue
+            n = lambda k: int(r.get(k) or 0)  # noqa: E731
+            name = f"{str(r.get('player_name') or '').strip()} {str(r.get('player_surname') or '').strip().title()}".strip()
+            out["players"].append([str(r["player_id"]), name, out[side]["tlc"], round(sec / 60, 1), n("pun"), n("rimbalzi_t"), n("ass"), n("t3_r"),
+                                   n("t2_r") + n("t3_r"), n("t2_t") + n("t3_t"), n("t3_t"), n("tl_r"), n("tl_t")])
+    if done and out["players"]:
+        json.dump(out, open(path, "w"))
+    return out, False
+
+
+def build_lba(now):
+    """Lega Basket Serie A: Spiel-IDs der Saison liegen in einem Block (2026/27: ca. 25360–25610)."""
+    import concurrent.futures as cf
+    lo, hi = int(os.environ.get("LBA_FROM", "25355")), int(os.environ.get("LBA_TO", "25615"))
+    bad_path = f"{CACHE}/lba_bad.json"
+    bad = set(json.load(open(bad_path))) if os.path.exists(bad_path) else set()
+    stub_path = f"{CACHE}/lba_stubs.json"
+    stubs = json.load(open(stub_path)) if os.path.exists(stub_path) else {}
+    soon = now + dt.timedelta(days=10)
+
+    def need(gid):
+        if str(gid) in bad or os.path.exists(f"{CACHE}/lba_{gid}.json"):
+            return False
+        st = stubs.get(str(gid))
+        if not st:
+            return True
+        if not str(st.get("comp", "")).startswith(("Regular Season", "Playoff")):
+            return now.timestamp() - st.get("at", 0) > 14 * 86400  # fremde Wettbewerbe selten prüfen
+        when = dt.datetime.fromisoformat(st["date"]) if st.get("date") else None
+        return not when or when < soon or now.timestamp() - st.get("at", 0) > 2 * 86400
+
+    def load(gid):
+        try:
+            return gid, lba_game(gid)[0], None
+        except Exception as e:  # noqa: BLE001
+            return gid, None, str(e)
+
+    todo = [gid for gid in range(lo, hi) if need(gid)]
+    with cf.ThreadPoolExecutor(6) as ex:
+        for gid, g, err in ex.map(load, todo):
+            if g is None:
+                if err and ("404" in err or "kein Spiel" in err):
+                    bad.add(str(gid))
+                continue
+            if not (g["done"] and g["players"]):
+                stubs[str(gid)] = {**{k: g[k] for k in ("id", "comp", "date", "home", "away", "hs", "as", "done")}, "at": now.timestamp()}
+    json.dump(sorted(bad), open(bad_path, "w"))
+    json.dump(stubs, open(stub_path, "w"))
+    year = season_year(now)
+    tag = f"{year}/{str(year + 1)[2:]}"
+    games = {}
+    for gid in range(lo, hi):
+        path = f"{CACHE}/lba_{gid}.json"
+        if os.path.exists(path):
+            games[str(gid)] = json.load(open(path))
+        elif str(gid) in stubs:
+            games[str(gid)] = {**stubs[str(gid)], "players": []}
+    def ours(g):
+        c = str(g.get("comp", ""))
+        return c == f"Regular Season {tag}" or (c.startswith("Playoff") and str(g.get("date", "")) >= f"{year + 1}-04")
+    games = {k: g for k, g in games.items() if ours(g)}
+    to_utc = lambda g: dt.datetime.fromisoformat(g["date"]).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    teams, players, team_log, recent = {}, {}, {}, []
+    for g in games.values():
+        for side in ("home", "away"):
+            t = g[side]
+            teams[t["tlc"]] = {"name": t["name"], "crest": t.get("logo")}
+    played = sorted([g for g in games.values() if g["done"] and g.get("hs") is not None], key=lambda g: g["date"])
+    for g in played:
+        date, home, away = g["date"][:10], g["home"]["tlc"], g["away"]["tlc"]
+        team_log.setdefault(home, []).append([date, away, g["hs"], g["as"], "H"])
+        team_log.setdefault(away, []).append([date, home, g["as"], g["hs"], "A"])
+        recent.append({"id": f"LBA_{g['id']}", "gc": g["id"], "date": to_utc(g), "home": home, "away": away, "hs": g["hs"], "as": g["as"]})
+        for pid, name, team, mins, pts, reb, ast, tpm, *shots in g["players"]:
+            opp = away if team == home else home
+            pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
+            pl["t"] = team
+            pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
+        keep_result(f"LBA_{g['id']}", to_utc(g), g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now)
+    print("LBA Spiele", len(games), "gespielt", len(played), "neu geladen", len(todo), "Spieler", len(players))
+    open_games = [g for g in games.values() if not g["done"] and g.get("date")]
+    return finish("Lega Basket Serie A", "LBA", teams, players, team_log, recent, open_games, now,
+                  to_utc, lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"LBA_{g['id']}", lambda g: g["id"])
+
+
 def main():
     now = dt.datetime.now(dt.timezone.utc)
     year = season_year(now)
@@ -483,7 +592,7 @@ def main():
             out["comps"][comp] = build(comp, year, now)
         except Exception as e:  # noqa: BLE001
             print("Fehler", comp, e)
-    for key, fn in (("N", build_nbl), ("B", build_bbl)):
+    for key, fn in (("N", build_nbl), ("B", build_bbl), ("I", build_lba)):
         try:
             out["comps"][key] = fn(now)
         except Exception as e:  # noqa: BLE001
