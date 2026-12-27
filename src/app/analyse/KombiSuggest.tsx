@@ -30,13 +30,26 @@ const marketKey = (c: KombiCand) => {
 };
 
 function build(cands: KombiCand[], n: number, target: number, sameGame = false): Combo[] {
-  // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
-  const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
-  // je Spiel nur die 3 stärksten Tipps
+  // Quote, die jeder Tipp im Schnitt braucht (z. B. ab 5 mit 2 Tipps → je ~2,24)
+  const per = Math.pow(target, 1 / n);
+  // Vorauswahl: Mindest-Chance passend zur nötigen Quote, keine Mini-Quoten, Quote nicht klar zu niedrig
+  const minChance = Math.min(0.5, Math.max(0.2, 0.85 / per));
+  const ok = cands.filter((c) => c.chance >= minChance && c.odds >= 1.15 && c.chance * c.odds >= 0.92
+    && c.odds >= per / 2.5 && c.odds <= per * 2.5);
+  // je Spiel nur die stärksten Tipps – getrennt nach Quoten unter und über dem Schnitt,
+  // damit auch für hohe Zielquoten genug passende Tipps im Topf sind
   const perEvent = new Map<string, KombiCand[]>();
   for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
-  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, sameGame ? 14 : 3))
-    .sort((a, b) => b.chance - a.chance).slice(0, n >= 4 ? 30 : 40);
+  const keep = sameGame ? 7 : 2;
+  const both = [...perEvent.values()].flatMap((l) => {
+    const s2 = l.sort((a, b) => b.chance - a.chance);
+    return [...s2.filter((c) => c.odds < per).slice(0, keep), ...s2.filter((c) => c.odds >= per).slice(0, keep)];
+  });
+  const half = n >= 4 ? 15 : 20;
+  const pool = [
+    ...both.filter((c) => c.odds < per).sort((a, b) => b.chance - a.chance).slice(0, half),
+    ...both.filter((c) => c.odds >= per).sort((a, b) => b.chance - a.chance).slice(0, half),
+  ].sort((a, b) => b.chance - a.chance);
   // Gesamtquote mindestens die Zielquote, aber nicht weit darüber
   const lo = target, hi = target * 1.6;
   const found: Combo[] = [];
