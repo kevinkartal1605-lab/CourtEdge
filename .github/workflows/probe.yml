@@ -7,16 +7,21 @@ jobs:
       - run: |
           python3 - <<'PY'
           import urllib.request, re
-          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Origin":"https://www.lnb.fr","Referer":"https://www.lnb.fr/"}
+          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Accept":"text/html"}
           def get(u):
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          H.pop("Origin");H.pop("Referer");H["Accept"]="text/html"
-          s,h=get("https://www.lnb.fr/elite/calendrier"); print("ST",s,len(h)); print("HEAD",h[:600].replace("\n"," "))
-          for m in sorted(set(re.findall(r'api-prod\.lnb\.fr[^"\'\\ ]{0,120}',h)))[:30]: print("H",m)
-          print("SCRIPTS",re.findall(r'<script[^>]{0,200}>',h)[:15])
-          for k in ["altrstat","getMatch","matchId","match_id","external_id","/stats/","competition_external"]:
-              for m in re.finditer(re.escape(k),h):
-                  print("K",k,h[max(0,m.start()-150):m.start()+150].replace("\n"," ")); break
+          for u in ["https://www.acb.com/resultados-clasificacion/ver/temporada_id/2026/competicion_id/1/jornada_numero/9","https://www.acb.com/es/calendario","https://www.acb.com/calendario/index/temporada_id/2026/competicion_id/1"]:
+              s,h=get(u); print("PAGE",u,s,len(h))
+              if s==200:
+                  ids=sorted(set(re.findall(r'/partido/(?:estadisticas|ver)/id/(\d+)',h))); print(" IDS",len(ids),ids[:12])
+                  print(" OTHER",sorted(set(re.findall(r'href="([^"]*partido[^"]*)"',h)))[:10])
+                  if ids:
+                      gid=ids[0]
+                      s2,b=get("https://www.acb.com/partido/estadisticas/id/"+gid); print("BOX",gid,s2,len(b))
+                      i=b.find("<table"); print(" T",re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," | ",b[i:i+7000]))[:2500])
+                      for k in ["fecha","datetime","class=\"equipo","logo"]:
+                          m=b.find(k); print(" K",k,re.sub(r"\s+"," ",b[max(0,m-200):m+300]) if m>=0 else "-")
+                      break
           PY
