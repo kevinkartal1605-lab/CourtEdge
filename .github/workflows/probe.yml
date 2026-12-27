@@ -7,16 +7,17 @@ jobs:
       - run: |
           python3 - <<'PY'
           import urllib.request, json
-          B="https://stats.fn.sportradar.com/sportradar/en/Europe:Berlin/gismo/"
-          def get(p):
-              try: return json.loads(urllib.request.urlopen(urllib.request.Request(B+p,headers={"User-Agent":"Mozilla/5.0"}),timeout=20).read())
-              except Exception as e: return {"err":str(e)}
-          def data(p):
-              d=get(p)
-              try: return d["doc"][0]["data"]
-              except Exception: return d
-          for ep in ["stats_season_playerstats/144360/points","stats_season_playerstats/144360/total","stats_season_playerstats/144360/0","stats_season_playerstats/144360/1","stats_season_playerstats/144360/pts",
-                     "stats_season_teamplayerstats/144360/3503","stats_team_playerstats/3503/144360","stats_season_uniqueteamplayers/144360/3503","stats_season_teamplayers/144360/3503",
-                     "stats_season_topplayers/144360","stats_season_leaders/144360","stats_season_playerstatsranking/144360","stats_match_situation/74750552","match_playerstatistics/74750552","match_boxscore/74750552","stats_match_boxscore/74750552","match_details/74750552"]:
-              x=get(ep); j=json.dumps(x); print("EP",ep,len(j),j[:300])
+          import re
+          H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36","Accept":"text/html","Accept-Language":"en"}
+          def get(u):
+              try:
+                  r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
+              except Exception as e: return getattr(e,"code",str(e)), ""
+          s,h=get("https://www.proballers.com/basketball/team/194/iraklis/schedule"); print("SCHED",s,len(h))
+          games=sorted(set(re.findall(r'/basketball/game/(\d+)/[a-z0-9-]+', h))); print("GAMES",len(games),games[:5])
+          links=re.findall(r'href="(/basketball/game/\d+/[^"]+)"', h)[:3]; print("LINKS",links)
+          if links:
+              s,g=get("https://www.proballers.com"+links[0]); print("GAME",s,len(g))
+              i=g.find("<table"); print(re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",g[i:i+6000]))[:1500])
+          s,h=get("https://www.proballers.com/basketball/league/40/italy-lba-serie-a/schedule"); print("LSCHED",s,len(h), len(set(re.findall(r'/basketball/game/(\d+)/', h))))
           PY
