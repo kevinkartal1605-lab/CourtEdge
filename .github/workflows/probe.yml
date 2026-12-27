@@ -12,14 +12,12 @@ jobs:
               try:
                   r=urllib.request.urlopen(urllib.request.Request(u,headers=H),timeout=25); return r.status, r.read().decode("utf-8","ignore")
               except Exception as e: return getattr(e,"code",str(e)), ""
-          s,h=get("https://www.esake.gr/el/action/EsakeResults"); 
-          print("SEASON",re.findall(r"idseason[^>]{0,80}",h)[:5], re.findall(r'id="idseason"[^>]*value="([^"]+)"|name="idseason"[^>]*value="([^"]+)"',h)[:3])
-          print("CHAMP",re.findall(r'id="idchampionship"[^>]*>',h)[:2], re.findall(r'<select[^>]*id="(\w+)"',h))
-          i=h.find('id="idseason"'); print("SEL",re.sub(r"\s+"," ",h[i-200:i+600]))
-          s,h2=get("https://www.esake.gr/en/action/EsakeResults?idchampionship=184645B9&idteam=&idseason=&series=05"); print("EN",s,len(h2))
-          ids=re.findall(r"idgame=([A-F0-9]{8})",h2); print("EN IDS",len(set(ids)))
-          j=h2.find("idgame="); print("ENSNIP",re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," | ",h2[j-3000:j+1500]))[:2500])
-          if ids:
-              s,g=get(f"https://www.esake.gr/en/action/EsakegameView?idgame={ids[0]}&mode=3"); print("ENGAME",s,len(g))
-              t=re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," | ",g)); k=t.find("Q1"); print("HEAD",t[max(0,k-2500):k+200]); k=t.find("PLAYER"); print("TAB",t[k:k+1500])
+          s,h=get("https://www.esake.gr/en/action/EsakeResults?idchampionship=184645B9&idteam=&idseason=00000001&series=13")
+          ids=re.findall(r"idgame=([A-F0-9]{8})",h); print("IDS13",sorted(set(ids)))
+          j=h.find("idgame="); k=h.rfind("series</",0,j)
+          print("ROW",re.sub(r"\s+"," ",h[j-2500:j+2200]))
+          s,g=get("https://www.esake.gr/en/action/EsakegameView?idgame=F85A1AE2&mode=3")
+          k=g.find("Q1"); print("GHEAD",re.sub(r"\s+"," ",g[g.rfind("series",0,k)-200:g.rfind("series",0,k)+2500]))
+          k=g.find("PLAYER"); print("GROW",re.sub(r"\s+"," ",g[k:k+2500]))
+          k=g.find("TOTAL",k); print("GTOT",re.sub(r"\s+"," ",g[k-300:k+600]))
           PY
