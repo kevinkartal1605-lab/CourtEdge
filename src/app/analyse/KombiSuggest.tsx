@@ -30,28 +30,16 @@ const marketKey = (c: KombiCand) => {
 };
 
 function build(cands: KombiCand[], n: number, target: number, sameGame = false): Combo[] {
-  // Quote, die jeder Tipp im Schnitt braucht (z. B. ab 5 mit 2 Tipps → je ~2,24)
-  const per = Math.pow(target, 1 / n);
-  // Vorauswahl: Mindest-Chance passend zur nötigen Quote, keine Mini-Quoten, Quote nicht klar zu niedrig
-  const minChance = Math.min(0.5, Math.max(0.2, 0.85 / per));
-  const ok = cands.filter((c) => c.chance >= minChance && c.odds >= 1.15 && c.chance * c.odds >= 0.92
-    && c.odds >= per / 2.5 && c.odds <= per * 2.5);
-  // je Spiel nur die stärksten Tipps – getrennt nach Quoten unter und über dem Schnitt,
-  // damit auch für hohe Zielquoten genug passende Tipps im Topf sind
+  // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
+  const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
+  // je Spiel nur die 3 stärksten Tipps
   const perEvent = new Map<string, KombiCand[]>();
   for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
-  const keep = sameGame ? 7 : 2;
-  const both = [...perEvent.values()].flatMap((l) => {
-    const s2 = l.sort((a, b) => b.chance - a.chance);
-    return [...s2.filter((c) => c.odds < per).slice(0, keep), ...s2.filter((c) => c.odds >= per).slice(0, keep)];
-  });
-  const half = n >= 4 ? 15 : 20;
-  const pool = [
-    ...both.filter((c) => c.odds < per).sort((a, b) => b.chance - a.chance).slice(0, half),
-    ...both.filter((c) => c.odds >= per).sort((a, b) => b.chance - a.chance).slice(0, half),
-  ].sort((a, b) => b.chance - a.chance);
+  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, sameGame ? 14 : 3))
+    .sort((a, b) => b.chance - a.chance).slice(0, n >= 6 ? 20 : n >= 5 ? 24 : n >= 4 ? 30 : 40);
   // Gesamtquote mindestens die Zielquote, aber nicht weit darüber
-  const lo = target, hi = target * 1.6;
+  // Bei vielen Tipps liegt schon die sicherste Kombi höher – dann nach oben mehr Luft lassen
+  const lo = target, hi = Math.max(target * 1.6, Math.pow(1.4, n));
   const found: Combo[] = [];
   const pick: KombiCand[] = [];
   const walk = (start: number, o: number, p: number) => {
@@ -125,7 +113,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Tipps</span>
-            {[2, 3, 4].map((v) => <button key={v} type="button" style={chip(n === v)} onClick={() => setN(v)}>{v}er</button>)}
+            {[2, 3, 4, 5, 6, 7].map((v) => <button key={v} type="button" style={chip(n === v)} onClick={() => setN(v)}>{v}er</button>)}
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Zielquote</span>
