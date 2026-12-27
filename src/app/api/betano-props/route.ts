@@ -41,7 +41,7 @@ export async function GET() {
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
-const LEAGUES = ["nba", "el", "ec", "bbl", "nbl", "lba", "nhl", "del", "nfl", "bl1", "bl2", "epl", "ch", "liga", "sa", "l1", "ere", "por", "cl", "uel", "uecl"] as const;
+const LEAGUES = ["nba", "el", "ec", "bbl", "nbl", "lba", "gbl", "nhl", "del", "nfl", "bl1", "bl2", "epl", "ch", "liga", "sa", "l1", "ere", "por", "cl", "uel", "uecl"] as const;
 
 export async function POST(request: Request) {
   let wanted: string[] = [];

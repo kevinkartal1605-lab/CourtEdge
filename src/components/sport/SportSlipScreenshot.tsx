@@ -86,7 +86,7 @@ async function toLegs(items: ShotItem[]): Promise<{ out: Out[]; missing: string[
     const { events, noMatch } = toEvents(bb, sameTeam);
     missing.push(...noMatch);
     const data = await get<EuroData>("/api/bbeu");
-    const copies = events.flatMap((e) => ["el", "ec", "bbl", "nbl", "lba"].map((lg) => ({ ...e, id: `${e.id}-${lg}`, league: lg, start: "" })));
+    const copies = events.flatMap((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].map((lg) => ({ ...e, id: `${e.id}-${lg}`, league: lg, start: "" })));
     const euro = data ? euroRows(data, copies) : [];
     take(euro);
     const done = new Set(euro.map((r) => r.ev.id.split("-")[0]));

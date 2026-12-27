@@ -51,6 +51,7 @@ const COMPS: { id: string; label: string; betano: string }[] = [
   { id: "B", label: "BBL", betano: "bbl" },
   { id: "N", label: "NBL (AUS)", betano: "nbl" },
   { id: "I", label: "Lega A (ITA)", betano: "lba" },
+  { id: "G", label: "GBL (GRE)", betano: "gbl" },
 ];
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607", soft: "#1f1112" };
 
@@ -95,7 +96,7 @@ const teamTokens = (s: string) => { const t = tokens(s); return t.length ? t : r
 const sameTeam = (a: string, b: string) => { const x = teamTokens(a), y = teamTokens(b); return normN(a) === normN(b) || x.some((w) => y.some((v) => v === w || (w.length >= 5 && v.length >= 5 && (v.startsWith(w.slice(0, 5)) || w.startsWith(v.slice(0, 5)))))); };
 /** Spiel finden: beide Teams passen – oder gleiche Anstoßzeit (±20 Min.) und ein Team passt (Namen wie „Skyliners“/„Frankfurt“ weichen ab) */
 export function betanoEvent(events: BEvent[], home: string, away: string, date?: string) {
-  const eu = events.filter((e) => ["el", "ec", "bbl", "nbl", "lba"].includes(e.league ?? ""));
+  const eu = events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].includes(e.league ?? ""));
   const sameTime = (e: BEvent) => !!date && Math.abs(Date.parse(e.start) - Date.parse(date)) < 20 * 60e3;
   return eu.find((e) => sameTeam(e.home, home) && sameTeam(e.away, away)) ?? eu.find((e) => sameTime(e) && (sameTeam(e.home, home) || sameTeam(e.away, away)));
 }
@@ -504,7 +505,7 @@ function LiveView({ comp, compId }: { comp: Comp; compId: string }) {
   return <>
     <section style={card}>
       <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>Gerade live</h2>
-      {(compId === "B" || compId === "I") && <p style={{ margin: 0, color: C.muted, fontSize: 13 }}>Für {compId === "B" ? "die BBL" : "die Lega A"} gibt es noch keinen Live-Stand. Ergebnisse kommen mit dem nächsten Abruf (abends stündlich).</p>}
+      {(compId === "B" || compId === "I" || compId === "G") && <p style={{ margin: 0, color: C.muted, fontSize: 13 }}>Für {compId === "B" ? "die BBL" : compId === "I" ? "die Lega A" : "die GBL"} gibt es noch keinen Live-Stand. Ergebnisse kommen mit dem nächsten Abruf (abends stündlich).</p>}
       {compId !== "B" && live === null && <div style={{ color: C.muted }}>Lade …</div>}
       {compId !== "B" && live && running.length === 0 && <div style={{ color: C.muted }}>Gerade läuft kein {comp.name}-Spiel.</div>}
       {running.map((g) => <Row key={g.key} g={g} />)}

@@ -15,7 +15,7 @@ on:
         required: false
         default: ""
       leagues:
-        description: "Ligen, kommagetrennt: nba, el, ec, bbl, nbl, lba, nhl, del, nfl, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
+        description: "Ligen, kommagetrennt: nba, el, ec, bbl, nbl, lba, gbl, nhl, del, nfl, bl1, bl2, epl, ch, liga, sa, l1, ere, por, cl, uel, uecl"
         required: false
         default: "nba"
       game:
@@ -47,12 +47,12 @@ jobs:
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-props" -o old.json || echo '{}' > old.json
           python3 - <<'PY'
           import json, os, time, urllib.request, urllib.parse
-          LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g", "bbl": "458g", "nbl": "564g", "lba": "465g",
+          LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g", "bbl": "458g", "nbl": "564g", "lba": "465g", "gbl": "445g",
                         "bl1": "216", "bl2": "217", "epl": "1", "ch": "2", "liga": "5", "sa": "1635", "l1": "215",
                         "ere": "17067", "por": "17083", "cl": "432g", "uel": "433g", "uecl": "434g",
                         "nhl": "10118", "del": "11769", "nfl": "1611"}
           OTHER = {"nhl": "ice-hockey", "del": "ice-hockey", "nfl": "american-football"}
-          BASKET = {"nba", "el", "ec", "bbl", "nbl", "lba"}
+          BASKET = {"nba", "el", "ec", "bbl", "nbl", "lba", "gbl"}
           wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
           # Einzelnes Spiel: Spielliste der Liga ohne Märkte (1 Abfrage) + nur dieses Spiel mit allen Märkten (2 Abfragen)
           try: GAME = json.loads(os.environ.get("GAME") or "null")
