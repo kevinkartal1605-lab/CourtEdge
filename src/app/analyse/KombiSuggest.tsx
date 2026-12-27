@@ -32,11 +32,16 @@ const marketKey = (c: KombiCand) => {
 function build(cands: KombiCand[], n: number, target: number, sameGame = false): Combo[] {
   // Vorauswahl: solide Chance, keine Mini-Quoten, Quote nicht klar zu niedrig
   const ok = cands.filter((c) => c.chance >= 0.5 && c.odds >= 1.15 && c.chance * c.odds >= 0.92);
-  // je Spiel nur die 3 stärksten Tipps
+  // Rangfolge nach "Chance-Verlust pro Quote": wie viel Chance kostet ein Tipp für das, was er zur
+  // Gesamtquote beiträgt? Nur nach Chance sortiert würden 1,15er-Tipps mit 97 % die Plätze belegen
+  // und bessere Bausteine (z. B. 94 % bei 1,33) rausdrängen – je nach Quoten-Filter andere Vorschläge.
+  const cost = (c: KombiCand) => -Math.log(c.chance) / Math.log(c.odds);
+  const cap = n >= 6 ? 20 : n >= 5 ? 24 : n >= 4 ? 30 : 40;
   const perEvent = new Map<string, KombiCand[]>();
   for (const c of ok) perEvent.set(c.eventId, [...(perEvent.get(c.eventId) ?? []), c]);
-  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => b.chance - a.chance).slice(0, sameGame ? 14 : 3))
-    .sort((a, b) => b.chance - a.chance).slice(0, n >= 6 ? 20 : n >= 5 ? 24 : n >= 4 ? 30 : 40);
+  const pool = [...perEvent.values()].flatMap((l) => l.sort((a, b) => cost(a) - cost(b)).slice(0, sameGame ? cap : 3))
+    .sort((a, b) => cost(a) - cost(b)).slice(0, cap)
+    .sort((a, b) => b.chance - a.chance);
   // Gesamtquote mindestens die Zielquote, aber nicht weit darüber
   // Bei vielen Tipps liegt schon die sicherste Kombi höher – dann nach oben mehr Luft lassen
   const lo = target, hi = Math.max(target * 1.6, Math.pow(1.4, n));
