@@ -6,8 +6,7 @@ name: ESPN-Daten
 # Läuft alle 2 Stunden und jederzeit von Hand (Actions → ESPN-Daten → Run workflow).
 
 on:
-  schedule:
-    - cron: "23 */2 * * *"
+  # Zeitplan kommt vom Cloudflare-Cron (custom-worker.ts), kein doppelter GitHub-Zeitplan
   workflow_dispatch:
 
 concurrency:

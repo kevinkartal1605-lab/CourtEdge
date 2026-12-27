@@ -6,8 +6,7 @@ name: Fußball-Daten
 # Läuft alle 4 Stunden und jederzeit von Hand (Actions → Fußball-Daten → Run workflow).
 
 on:
-  schedule:
-    - cron: "41 */4 * * *"
+  # Zeitplan kommt vom Cloudflare-Cron (custom-worker.ts), kein doppelter GitHub-Zeitplan
   workflow_dispatch:
 
 concurrency:

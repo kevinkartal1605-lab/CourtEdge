@@ -8,6 +8,7 @@ name: Cloudflare-Deploy
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "scripts/*.py", "mobile-src/**", ".github/workflows/*-snapshot.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -41,6 +42,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         with:
           node-version: 22
+          cache: npm
 
       - name: Abhängigkeiten installieren
         if: steps.check.outputs.ready == 'true'

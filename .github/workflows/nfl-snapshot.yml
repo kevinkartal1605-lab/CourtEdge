@@ -6,8 +6,7 @@ name: NFL-Daten
 # Läuft alle 6 Stunden und jederzeit von Hand (Actions → NFL-Daten → Run workflow).
 
 on:
-  schedule:
-    - cron: "29 */6 * * *"
+  # Zeitplan kommt vom Cloudflare-Cron (custom-worker.ts), kein doppelter GitHub-Zeitplan
   workflow_dispatch:
 
 concurrency:

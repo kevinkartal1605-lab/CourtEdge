@@ -1,12 +1,16 @@
 name: Build-Check
 
-# Baut die App bei jedem Push und Pull Request, unabhängig von Vercel.
-# So sieht man auch dann, ob der Code kompiliert, wenn Vercel gerade
-# keine Deployments zulässt.
+# Probe-Build auf dem Arbeits-Branch, bevor es auf main geht.
+# Auf main nicht nötig: dort baut Cloudflare-Deploy sowieso (spart Actions-Minuten).
 
 on:
   push:
-  pull_request:
+    branches-ignore: [main, "screens-*"]
+    paths-ignore: ["**/*.md", "scripts/*.py", "mobile-src/**"]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -17,6 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - name: Abhängigkeiten installieren
         run: npm install --no-audit --no-fund
       - name: Next.js Build
