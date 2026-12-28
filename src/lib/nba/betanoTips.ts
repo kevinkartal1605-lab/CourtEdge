@@ -46,7 +46,8 @@ export function bestOf(rows: Row[]) {
 
 /** Beste Tipps für ein Spiel: nur Linien mit mind. 60 %, lohnender Quote und Quote ab 1,30, höchstens 8 */
 export function betanoGameTips(event: BetanoEventLite, game: NbaGame, forecasts: GameForecast[], teamStats: TeamSeasonStat[]) {
-  return rateBetano([event], { games: [game], forecasts, teamStats }).best
-    .filter((r) => r.game.id === game.id && r.chance >= 0.6 && r.value >= 0 && r.odds >= 1.3)
-    .slice(0, 8);
+  // erst die Linien ab 1,30 nehmen, dann je Spieler/Markt die beste – so kommt z. B. statt
+  // „+7,5 Handicap zu 1,07“ die nächste Linie mit lohnender Quote
+  const { all } = rateBetano([event], { games: [game], forecasts, teamStats });
+  return bestOf(all.filter((r) => r.game.id === game.id && r.chance >= 0.6 && r.value >= 0 && r.odds >= 1.3)).slice(0, 8);
 }
