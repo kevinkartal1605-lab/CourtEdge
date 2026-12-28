@@ -390,7 +390,8 @@ function Analyse() {
   const kombiCands = useMemo(() => [
     ...betanoRows.best.map((r) => ({ key: `nba:${r.key}`, eventId: r.game.id, sport: "NBA", label: r.label, match: `${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation}`, odds: r.odds, chance: r.chance, leg: nbaLeg(r) })),
     ...Object.values(otherCands).flat(),
-  ], [betanoRows, otherCands]); // eslint-disable-line react-hooks/exhaustive-deps
+    // „Quote ab“ gilt für alle Sportarten im Kombi-Vorschlag (manche Listen melden ihre Tipps ungefiltert)
+  ].filter((c) => minOdds <= 1 || c.odds >= minOdds), [betanoRows, otherCands, minOdds]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = (r: Row) => {
     const leg: SlipLeg = {
       id: `nba:${r.key}`, sport: "NBA", eventId: r.game.id, date: r.game.date ?? new Date().toISOString(),
