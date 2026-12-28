@@ -448,7 +448,9 @@ function Analyse() {
               const nbaIn = (h: number) => (nba && nba !== "error" ? (nba.games ?? []).filter((g) => { const t = Date.parse(g.date ?? ""); return g.status !== "completed" && t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length : undefined);
               // heute keine Spiele → Betano nimmt den nächsten Tag mit
               // geladen werden alle Spiele, für die Betano schon Spielerwetten hat – meist heute und morgen
-              const nbaSoon = nbaIn(48);
+              // Spielerwetten gibt's bei Betano nur für die Spiele der nächsten Nacht – die Spiele von übermorgen
+              // werden gar nicht abgefragt, also auch nicht mitzählen (sonst z. B. „13 Spiele“ statt 4)
+              const nbaSoon = nbaIn(24) || nbaIn(48);
               const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec, bbl: euroCounts.bbl, nbl: euroCounts.nbl, lba: euroCounts.lba, gbl: euroCounts.gbl };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
               const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);
