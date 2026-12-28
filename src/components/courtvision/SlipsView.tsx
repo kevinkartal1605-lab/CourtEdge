@@ -19,9 +19,21 @@ type Props = {
   onRestore: (slip: SavedSlip) => void;
   /** Andere Sportarten: ohne Geräte-Sync (gibt es nur für NBA-Scheine) */
   hideSync?: boolean;
+  /** Gemeinsame Scheine (Top-Tipps/Analyse): in den Bereich der Sportart kopieren.
+   *  info = null heißt gemischter Schein; run liefert, wie viele geklappt haben. */
+  copy?: { info: (id: string) => { area: string; done: boolean } | null; run: (ids: string[]) => number };
 };
 
-export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, onRestore, hideSync }: Props) {
+const copyButton = { minHeight: 44, padding: "8px 14px", borderRadius: 10, border: "1px solid rgba(226, 175, 54,.45)", background: "rgba(115, 43, 50,.18)", color: "#f1d89d", fontWeight: 800, fontSize: 13, cursor: "pointer" } as const;
+
+export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, onRestore, hideSync, copy }: Props) {
+  const [copyMessage, setCopyMessage] = useState("");
+  const copyable = copy ? savedSlips.filter((slip) => copy.info(slip.id)?.done === false).map((slip) => slip.id) : [];
+  const mixedCount = copy ? savedSlips.filter((slip) => !copy.info(slip.id)).length : 0;
+  function runCopy(ids: string[]) {
+    const ok = copy?.run(ids) ?? 0;
+    setCopyMessage(ok === ids.length ? `${ok} ${ok === 1 ? "Schein" : "Scheine"} kopiert.` : `${ok} von ${ids.length} kopiert – der Rest konnte nicht gespeichert werden.`);
+  }
   const [evaluatingSlipId, setEvaluatingSlipId] = useState<string | null>(null);
   const evaluationSlip = savedSlips.find((slip) => slip.id === evaluatingSlipId) ?? null;
   const data = { forecasts };
@@ -77,6 +89,14 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                 <div><h3>Gespeicherte Scheine</h3></div>
                 <span className={styles.slipsCount}>{savedSlips.length} {savedSlips.length === 1 ? "Schein" : "Scheine"}</span>
               </div>
+              {copy && savedSlips.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", margin: "0 0 14px" }}>
+                  {copyable.length > 0 && <button type="button" onClick={() => runCopy(copyable)} style={copyButton}>Alle in ihre Bereiche kopieren ({copyable.length})</button>}
+                  <span role="status" style={{ fontSize: 13, color: copyMessage ? "#75d99c" : "#a9a59f" }}>
+                    {copyMessage || (copyable.length ? "Die Scheine bleiben auch hier." : mixedCount === savedSlips.length ? "" : "Alle Scheine einer Sportart liegen in ihrem Bereich.")}
+                  </span>
+                </div>
+              )}
               {savedSlips.length === 0 ? <EmptyState title="Noch keine gespeicherten Scheine" description="Erstelle unter Kombis eine Auswahl und speichere sie als Schein." /> : (
                 <div className={styles.slipsList}>
                   {savedSlips.map((slip, slipIndex) => {
@@ -88,6 +108,7 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                     const allSettled = slip.picks.every((pick) => ["gewonnen", "verloren", "push", "void"].includes(pick.result ?? ""));
                     const totalPayout = slip.status === "verloren" ? 0 : allSettled && totalOdds !== undefined ? slip.stake * totalOdds : undefined;
                     const money = (value: number) => value.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+                    const copyInfo = copy?.info(slip.id);
                     return <article key={slip.id} className={styles.slipCard}>
                       <div className={styles.slipCardHeader}>
                         <div className={styles.slipIdentity}><span className={styles.slipTicketIcon}><Layers3 size={22} /></span><div><strong>Schein #{String(savedSlips.length - slipIndex).padStart(4, "0")}</strong><small><CalendarDays size={13} /> {new Date(slip.createdAt).toLocaleString("de-DE")}</small></div></div>
@@ -112,6 +133,13 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                             </>
                           )}
                           {shareMessage?.id === slip.id && <span role="status" style={{ fontSize: 12, color: "#75d99c", fontWeight: 700 }}>{shareMessage.text}</span>}
+                        </div>
+                      )}
+                      {copy && (
+                        <div style={{ padding: "10px 0", borderBottom: "1px solid rgba(231, 188, 89,.13)", fontSize: 13 }}>
+                          {!copyInfo ? <span style={{ color: "#a9a59f" }}>Gemischter Schein – bleibt hier</span>
+                            : copyInfo.done ? <span style={{ color: "#75d99c", fontWeight: 700 }}>✓ Liegt auch in {copyInfo.area}</span>
+                            : <button type="button" onClick={() => runCopy([slip.id])} style={copyButton}>In {copyInfo.area} kopieren</button>}
                         </div>
                       )}
                       <div className={styles.slipLegs}>

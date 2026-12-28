@@ -16,6 +16,31 @@ export type SavedSlip = { id: string; createdAt: string; stake: number; status: 
 const SLIPS_KEY = "courtvision-saved-slips-v1";
 const BACKUP_KEY = "courtvision-saved-slips-backup-v1";
 
+/** NBA-Scheine direkt aus dem Speicher (für Bereiche außerhalb der NBA-Seite); null = nicht lesbar */
+export function readNbaSlips(): SavedSlip[] | null {
+  let readable = true;
+  for (const key of [SLIPS_KEY, BACKUP_KEY]) {
+    try {
+      const list = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(list) && list.length) return list as SavedSlip[];
+    } catch { readable = false; }
+  }
+  return readable ? [] : null;
+}
+
+/** Schein von außen in den NBA-Bereich kopieren. Nicht lesbare Daten werden nie überschrieben. */
+export function copyToNbaSlips(slip: SavedSlip): boolean {
+  const list = readNbaSlips();
+  if (!list) return false;
+  if (list.some((s) => s.id === slip.id)) return true;
+  const next = JSON.stringify([...list, slip].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+  try {
+    window.localStorage.setItem(SLIPS_KEY, next);
+  } catch { return false; }
+  try { window.localStorage.setItem(BACKUP_KEY, next); } catch { /* Sicherheitskopie optional */ }
+  return true;
+}
+
 export function useSavedSlips() {
   const [savedSlips, setSavedSlips] = useState<SavedSlip[]>([]);
   const [savedSlipsLoaded, setSavedSlipsLoaded] = useState(false);
