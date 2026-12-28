@@ -44,9 +44,9 @@ export function bestOf(rows: Row[]) {
     .sort((a, b) => b.chance - a.chance);
 }
 
-/** Beste Tipps für ein Spiel: nur Linien mit mind. 60 % und lohnender Quote, höchstens 8 */
+/** Beste Tipps für ein Spiel: nur Linien mit mind. 60 %, lohnender Quote und Quote ab 1,30, höchstens 8 */
 export function betanoGameTips(event: BetanoEventLite, game: NbaGame, forecasts: GameForecast[], teamStats: TeamSeasonStat[]) {
   return rateBetano([event], { games: [game], forecasts, teamStats }).best
-    .filter((r) => r.game.id === game.id && r.chance >= 0.6 && r.value >= 0)
+    .filter((r) => r.game.id === game.id && r.chance >= 0.6 && r.value >= 0 && r.odds >= 1.3)
     .slice(0, 8);
 }

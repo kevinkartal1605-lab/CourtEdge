@@ -250,6 +250,7 @@ function BbEu() {
       if (!p || p.proj.games < 3) continue;
       const ladder = betanoPlayer(bev, p.n).filter((x) => x.kind === "plus").sort((a, b) => b.value - a.value);
       for (const b of ladder) {
+        if (b.odds < 1.3) continue; // Mini-Quoten lohnen nicht
         const r = rate(p, "pts", b.value, "OVER");
         if (r.chance >= 0.75 && r.chance * b.odds >= 1) { tips.push({ pid, line: b.value, r, odds: b.odds }); break; }
       }
