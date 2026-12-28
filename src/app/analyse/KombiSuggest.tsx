@@ -97,7 +97,9 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   }, [sportPool]);
   const chosen = useMemo(() => games.filter((g) => gameList.some((x) => x.id === g)), [games, gameList]);
   const pool = useMemo(() => (chosen.length ? sportPool.filter((c) => chosen.includes(c.eventId)) : sportPool), [sportPool, chosen]);
-  const sameGame = chosen.length > 0;
+  // Weniger Spiele als Tipps (z. B. 6er bei 4 Spielen)? Dann automatisch mehrere Tipps pro Spiel erlauben
+  const fewGames = new Set(pool.map((c) => c.eventId)).size < n;
+  const sameGame = chosen.length > 0 || fewGames;
   // Durchmischen: Tipps aus den angezeigten Vorschlägen werden ausgeblendet, es kommen neue
   const [banned, setBanned] = useState<string[]>([]);
   const filterKey = `${n}|${target}|${sport}|${chosen.join(",")}`;
@@ -170,7 +172,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
           )}
           {combos.length === 0 ? (
             <div style={{ color: C.muted, fontSize: 13 }}>
-              Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : "aus den gewählten Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi ab Quote {fmt(target)} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
+              Mit {n} Tipps {sameGame ? (chosen.length === 1 ? "aus diesem Spiel" : chosen.length ? "aus den gewählten Spielen" : "aus den geladenen Spielen") : "aus verschiedenen Spielen"} kommt keine Kombi ab Quote {fmt(target)} zustande. Versuch mehr Tipps, eine andere Zielquote oder lade mehr Ligen.
             </div>
           ) : combos.map((c, i) => {
             const missing = c.legs.filter((l) => !has(l.leg.id));
@@ -207,6 +209,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
             );
           })}
           <div style={{ fontSize: 11, color: C.muted }}>
+            {fewGames && !chosen.length ? `Nur ${new Set(pool.map((c) => c.eventId)).size} Spiele geladen – deshalb auch mehrere Tipps pro Spiel. ` : ""}
             {sameGame
               ? "Mehrere Tipps aus einem Spiel gibt's bei Betano als Bet Builder – die Quote dort ist meist etwas niedriger als hier, weil die Tipps zusammenhängen. "
               : "Nur ein Tipp pro Spiel. Tipp oben auf Spiele, um eine Kombi nur aus bestimmten Spielen zu bauen. "}
