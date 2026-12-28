@@ -5,7 +5,16 @@
  * mit der höchsten Gesamtchance, die eine Zielquote erreicht. Ohne Spielauswahl höchstens ein Tipp
  * pro Spiel; mit gewählten Spielen auch mehrere (Bet Builder), aber nie zwei zum selben Markt.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+/** Auswahl bleibt beim Tab-Wechsel erhalten (sessionStorage, solange die App offen ist) */
+function useKept<T>(key: string, init: T) {
+  const [v, setV] = useState<T>(() => {
+    try { const raw = sessionStorage.getItem(`kombi:${key}`); return raw ? (JSON.parse(raw) as T) : init; } catch { return init; }
+  });
+  useEffect(() => { try { sessionStorage.setItem(`kombi:${key}`, JSON.stringify(v)); } catch { /* egal */ } }, [key, v]);
+  return [v, setV] as const;
+}
 import { Check, Pin, Plus, Shuffle } from "lucide-react";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { useOpen, FoldHead } from "./Fold";
@@ -81,11 +90,11 @@ function build(cands: KombiCand[], n: number, target: number, sameGame = false, 
 
 export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; has: (id: string) => boolean; add: (leg: SlipLeg) => void }) {
   const [open, toggle] = useOpen("kombi-suggest", true);
-  const [n, setN] = useState(3);
-  const [target, setTarget] = useState(3);
-  const [sport, setSport] = useState("Alle");
+  const [n, setN] = useKept("n", 3);
+  const [target, setTarget] = useKept("target", 3);
+  const [sport, setSport] = useKept("sport", "Alle");
   const sports = useMemo(() => Array.from(new Set(cands.map((c) => group(c.sport)))), [cands]);
-  const [games, setGames] = useState<string[]>([]);
+  const [games, setGames] = useKept<string[]>("games", []);
   const sportPool = useMemo(() => cands.filter((c) => sport === "Alle" || group(c.sport) === sport), [cands, sport]);
   const gameList = useMemo(() => {
     const m = new Map<string, { id: string; match: string; sport: string; count: number }>();
@@ -101,12 +110,12 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const fewGames = new Set(pool.map((c) => c.eventId)).size < n;
   const sameGame = chosen.length > 0 || fewGames;
   // Durchmischen: Tipps aus den angezeigten Vorschlägen werden ausgeblendet, es kommen neue
-  const [banned, setBanned] = useState<string[]>([]);
-  const filterKey = `${n}|${target}|${sport}|${chosen.join(",")}`;
-  const [bannedFor, setBannedFor] = useState(filterKey);
+  const [banned, setBanned] = useKept<string[]>("banned", []);
+  const filterKey = `${n}|${target}|${sport}|${games.join(",")}`;
+  const [bannedFor, setBannedFor] = useKept("bannedFor", filterKey);
   if (bannedFor !== filterKey) { setBannedFor(filterKey); setBanned([]); }
   // Angetippte Tipps bleiben beim Neu-Mischen drin
-  const [pins, setPins] = useState<string[]>([]);
+  const [pins, setPins] = useKept<string[]>("pins", []);
   const pinned = useMemo(() => pins.map((k) => cands.find((c) => c.key === k)).filter((c): c is KombiCand => !!c), [pins, cands]);
   const togglePin = (k: string) => setPins((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const combos = useMemo(() => {
