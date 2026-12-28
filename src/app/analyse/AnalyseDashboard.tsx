@@ -123,6 +123,9 @@ const LEAGUES: { id: string; label: string }[] = [...BASKET_LEAGUES, ...US_LEAGU
 const LOOKUP_CENT = 0.4;
 
 
+/** "Denver" + "Nuggets" → "Denver Nuggets", aber "Denver" + "Denver Nuggets" nicht doppelt */
+const fullTeam = (t: { city?: string; name: string }) => (!t.city || t.name.startsWith(t.city) ? t.name : `${t.city} ${t.name}`);
+
 export default function AnalyseDashboard() {
   return <SlipScopeProvider scope="alle"><Analyse /></SlipScopeProvider>;
 }
@@ -139,7 +142,12 @@ function Analyse() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const input = useRef<HTMLInputElement>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [betano, setBetano] = useState<BetanoData | null>(null);
+  const [betano, setBetanoRaw] = useState<BetanoData | null>(null);
+  // Schon gespielte Spiele raus (älter als 4 Std. nach Anpfiff) – sonst landen Linien von gestern
+  // über den Spielernamen beim heutigen Spiel desselben Teams
+  const setBetano = (d: BetanoData | null) => setBetanoRaw(d && !d.error
+    ? { ...d, events: d.events.filter((e) => { const t = Date.parse(String(e.start ?? "")); return !t || t > Date.now() - 4 * 3600e3; }) }
+    : d);
   const [betanoBusy, setBetanoBusy] = useState(false);
   const [leagueSel, setLeagueSel] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem("courtedge-betano-leagues") ?? "null"); if (Array.isArray(v) && v.length) return v; } catch { /* egal */ }
@@ -217,7 +225,7 @@ function Analyse() {
   const gameOptions = useMemo(() => {
     const now = Date.now();
     const out: OneGame[] = [];
-    if (nba && nba !== "error") for (const g of nba.games ?? []) if (g.status !== "completed" && g.date) out.push({ league: "nba", home: `${g.homeTeam.city} ${g.homeTeam.name}`, away: `${g.awayTeam.city} ${g.awayTeam.name}`, date: g.date });
+    if (nba && nba !== "error") for (const g of nba.games ?? []) if (g.status !== "completed" && g.date) out.push({ league: "nba", home: fullTeam(g.homeTeam), away: fullTeam(g.awayTeam), date: g.date });
     for (const lg of ["el", "ec", "bbl", "nbl", "lba", "gbl"]) out.push(...(euroGames[lg] ?? []));
     for (const [lg, f] of [["nhl", usFix.nhl], ["nfl", usFix.nfl]] as const) for (const g of f?.games ?? []) out.push({ league: lg, home: g.h, away: g.a, date: g.d });
     for (const l of FOOT_LEAGUES) for (const g of fixtures?.games ?? []) if (g.l === l.espn) out.push({ league: l.id, home: g.h, away: g.a, date: g.d });

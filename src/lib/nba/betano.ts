@@ -19,6 +19,8 @@ function load(): Promise<BetanoData | null> {
     cache = fetch("/api/betano-props", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((r) => (r?.data && !r.data.error && Date.now() - r.data.at < MAX_AGE ? (r.data as BetanoData) : null))
+      // schon gespielte Spiele raus (Anpfiff vor mehr als 4 Std.)
+      .then((d) => d && { ...d, events: d.events.filter((e) => { const t = Date.parse(String(e.start ?? "")); return !t || t > Date.now() - 4 * 3600e3; }) })
       .catch(() => null);
     // nach 2 Minuten neu lesen dürfen (falls inzwischen geladen wurde)
     setTimeout(() => { cache = null; }, 120e3);

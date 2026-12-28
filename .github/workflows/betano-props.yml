@@ -75,6 +75,8 @@ jobs:
           if not isinstance(old, dict): old = {}
           # Ligen, die diesmal NICHT geladen werden, behalten ihren letzten Stand (höchstens 30 h alt)
           prev_at = old.get("leagueAt") or {}
+          # schon gespielte Spiele (Anpfiff vor mehr als 4 Std.) fliegen immer raus
+          old["events"] = [e for e in old.get("events", []) if not iso_ms(e.get("start")) or iso_ms(e.get("start")) > now - 4 * 3600e3]
           if GAME:
               # alles behalten, nur dieses Spiel wird ersetzt
               keep = [e for e in old.get("events", []) if not ((e.get("league") or "nba") == GAME["league"] and same(e.get("home"), GAME.get("home")) and same(e.get("away"), GAME.get("away")))]
