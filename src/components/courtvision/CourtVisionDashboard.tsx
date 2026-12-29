@@ -35,6 +35,8 @@ import SlipsView from "./SlipsView";
 import { useSavedSlips, type SavedSlip } from "./useSavedSlips";
 import { EmptyState } from "./shared";
 import { useBackNavigation } from "./useBackNavigation";
+import { TipAnalysis } from "./TipAnalysis";
+import { rowFromPick } from "./tipModel";
 import SportTabs from "../sport/SportTabs";
 
 type View = "overview" | "live" | "matchups" | "combined" | "statistics" | "players" | "slips";
@@ -103,6 +105,7 @@ export default function CourtVisionDashboard({
   useBackNavigation("view", activeView, setActiveView, "overview");
   const [playerFocus, setPlayerFocus] = useState<{ id?: string; name: string; key: number } | null>(null);
   const [teamFocus, setTeamFocus] = useState<{ abbreviation: string; key: number } | null>(null);
+  const [analysePick, setAnalysePick] = useState<Pick | null>(null);
   // Aus den Favoriten: /?player=ID&name=… oder /?team=ABK direkt öffnen
   const deep = useDeepLink();
   useEffect(() => {
@@ -474,7 +477,13 @@ export default function CourtVisionDashboard({
                 }}
                 onStake={(value) => setScreenshotStake({ value, key: Date.now() })}
               />
+              {(() => {
+                const row = analysePick ? rowFromPick(analysePick, data) : null;
+                return row ? <TipAnalysis row={row} nba={data} onClose={() => setAnalysePick(null)} /> : null;
+              })()}
               <CombinedPicks
+                onAnalyse={(pick) => setAnalysePick(pick)}
+                canAnalyse={(pick) => !!rowFromPick(pick, data)}
                 externalStake={screenshotStake}
                 games={data.games}
                 forecasts={data.forecasts}

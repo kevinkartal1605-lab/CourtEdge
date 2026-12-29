@@ -2,8 +2,8 @@
  * Daten für die Tipp-Analyse (NBA-Spielertipp) – einmal berechnet, genutzt von der Karte in der
  * App (TipAnalysis.tsx) und vom Teilen-Bild (tipImage.ts).
  */
-import type { DashboardData, GameForecast, PlayerGameStat, PlayerProjection } from "@/lib/nba/types";
-import { pickHit } from "@/lib/nba/picks";
+import type { DashboardData, GameForecast, NbaGame, PlayerGameStat, PlayerProjection } from "@/lib/nba/types";
+import { pickHit, type Pick as NbaPick } from "@/lib/nba/picks";
 import type { Row } from "@/lib/analyse/nba";
 import type { Comp, Game as BbGame, Player as BbPlayer } from "@/app/bb-eu/BbEuDashboard";
 import { teamLogo } from "./AnalysisBoard";
@@ -253,5 +253,21 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
     forecast: mean, minutes: pl.proj.min,
     games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp })),
     seasonAvg: pl.season?.all?.pts, seasonLabel: "diese Saison", seasonGames: pl.season?.all?.g,
+  };
+}
+
+/** Aus einem gespeicherten NBA-Tipp (Kombi/Schein) eine Analyse-Zeile bauen */
+const PICK_MARKET: Record<string, string> = { PTS: "points", REB: "rebounds", AST: "assists", "3PM": "threes", PRA: "pra", DD: "dd", TD: "td" };
+export function rowFromPick(pick: NbaPick, data: TipData & { games: NbaGame[] }): Row | null {
+  const market = PICK_MARKET[pick.market ?? ""];
+  if (pick.type !== "Spieler" || !pick.playerId || !market) return null;
+  const game = data.games.find((g) => g.id === pick.gameId);
+  if (!game) return null;
+  const chance = pick.probability !== undefined ? pick.probability / 100 : pick.hitRate ?? 0.5;
+  return {
+    key: pick.id, itemKey: pick.id, market, subject: pick.name, teamAbbr: pick.teamAbbreviation, game,
+    label: pick.name, short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
+    pick, history: [], forecast: Number.isFinite(pick.value) && market !== "dd" && market !== "td" ? pick.value : undefined, factors: [],
+    image: pick.playerImage, minutes: pick.expectedMinutes,
   };
 }

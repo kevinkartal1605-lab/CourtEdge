@@ -72,6 +72,9 @@ type Props = {
   onChosenChange?: (picks: Pick[]) => void;
   /** Öffnet das Spielerprofil im Player Center */
   onOpenPlayer?: (player: { id?: string; name: string }) => void;
+  /** Tipp-Analyse öffnen (nur Spieler-Tipps, für die es Daten gibt) */
+  onAnalyse?: (pick: Pick) => void;
+  canAnalyse?: (pick: Pick) => boolean;
   onOpenTeam?: (abbreviation: string) => void;
   /** Andere Sportarten: fertige Tipps aus dem Sport-Schein statt NBA-Kandidaten */
   sportPicks?: Pick[];
@@ -247,6 +250,8 @@ export default function CombinedPicks({
   externalStake,
   onChosenChange,
   onOpenPlayer,
+  onAnalyse,
+  canAnalyse,
   onOpenTeam,
   sportPicks,
   onRemovePick,
@@ -254,7 +259,18 @@ export default function CombinedPicks({
   introText,
 }: Props) {
   // Spielername als Link zum Profil (nur für Spieler-Tipps)
-  const playerName = (pick: Pick, fontSize: number) =>
+  const playerName = (pick: Pick, fontSize: number) => (
+    <>
+      {playerNameOnly(pick, fontSize)}
+      {onAnalyse && pick.type === "Spieler" && (canAnalyse ? canAnalyse(pick) : true) && (
+        <button type="button" onClick={(event) => { event.stopPropagation(); onAnalyse(pick); }}
+          style={{ all: "unset", cursor: "pointer", marginLeft: 8, fontSize: Math.max(11, fontSize - 3), fontWeight: 800, color: "#e8b339", whiteSpace: "nowrap" }}>
+          Analyse ›
+        </button>
+      )}
+    </>
+  );
+  const playerNameOnly = (pick: Pick, fontSize: number) =>
     pick.type === "Spieler" && onOpenPlayer ? (
       <button
         type="button"

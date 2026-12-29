@@ -5,6 +5,32 @@ import { useMemo, useState } from "react";
 import CombinedPicks, { type Pick } from "@/components/courtvision/CombinedPicks";
 import { useSportSlip, type SlipLeg } from "./useSportSlip";
 import { fixedTeamLogo } from "@/lib/sport/teamLogos";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
+import { buildBbTipModel, buildTipModel, rowFromPick, type TipModel } from "@/components/courtvision/tipModel";
+import type { DashboardData } from "@/lib/nba/types";
+import type { Data as BbData } from "@/app/bb-eu/BbEuDashboard";
+
+/** Daten für die Tipp-Analyse nur einmal laden (erst beim ersten Antippen) */
+let nbaCache: Promise<DashboardData | null> | null = null, bbCache: Promise<BbData | null> | null = null;
+const getJson = <T,>(u: string) => fetch(u).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
+async function tipModelFor(leg: SlipLeg): Promise<TipModel | null> {
+  if (leg.nbaPick) {
+    const data = await (nbaCache ??= getJson<DashboardData>("/api/dashboard"));
+    const row = data ? rowFromPick({ ...leg.nbaPick, odds: leg.odds ?? leg.nbaPick.odds }, data) : null;
+    return row && data ? buildTipModel(row, data) : null;
+  }
+  if (leg.sport === "BB EU" && leg.playerId && leg.line !== undefined) {
+    const data = await (bbCache ??= getJson<BbData>("/api/bbeu"));
+    for (const comp of Object.values(data?.comps ?? {})) {
+      const game = comp.upcoming.find((g) => g.id === leg.eventId);
+      if (game && comp.players[leg.playerId]) {
+        return buildBbTipModel({ comp, game, pid: leg.playerId, line: leg.line, dir: leg.dir ?? "OVER", plus: /\+$/.test(leg.pick ?? ""),
+          odds: leg.odds ?? 0, chance: (leg.rate ?? 50) / 100, mean: leg.projection ?? NaN });
+      }
+    }
+  }
+  return null;
+}
 
 /**
  * Kombis für Fußball, Eishockey und NFL – derselbe Kombi-Builder wie bei der NBA
@@ -113,6 +139,16 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
   const odds = useMemo(() => Object.fromEntries(slip.legs.filter((l) => l.odds).map((l) => [l.id, l.odds as number])), [slip.legs]);
 
   const [shotStake, setShotStake] = useState<{ value: number; key: number } | null>(null);
+  const [tip, setTip] = useState<TipModel | null>(null);
+  const [tipMsg, setTipMsg] = useState("");
+  const openTip = async (pick: Pick) => {
+    const leg = slip.legs.find((l) => l.id === pick.id);
+    if (!leg) return;
+    setTipMsg("Analyse lädt …");
+    const m = await tipModelFor(leg);
+    setTipMsg(m ? "" : "Für diesen Tipp gibt es (noch) keine Analyse – nur NBA- und BB-Int.-Spielerpunkte.");
+    setTip(m);
+  };
 
   return (
     <>
@@ -120,7 +156,11 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
       add={(leg) => { if (slip.has(leg.id)) { if (leg.odds) slip.setOdds(leg.id, leg.odds); } else slip.add(leg); }}
       onStake={(value) => setShotStake({ value, key: Date.now() })}
     />
+    {tip && <TipAnalysis model={tip} onClose={() => setTip(null)} />}
+    {tipMsg && <div style={{ color: "#a39c92", fontSize: 13 }}>{tipMsg}</div>}
     <CombinedPicks
+      onAnalyse={openTip}
+      canAnalyse={(pick) => { const l = slip.legs.find((x) => x.id === pick.id); return !!l && (!!l.nbaPick?.playerId || (l.sport === "BB EU" && !!l.playerId && l.line !== undefined)); }}
       externalStake={shotStake}
       games={[]}
       forecasts={[]}
