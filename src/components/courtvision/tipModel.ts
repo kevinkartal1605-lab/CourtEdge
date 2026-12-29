@@ -179,7 +179,15 @@ export function buildTipModel(row: Row, nba: TipData): TipModel {
 }
 
 /** Datum/Uhrzeit für Kopfzeile */
-export const whenText = (t: TipModel) => t.when ? `${t.tonight ? "Heute Nacht · " : ""}${t.when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "";
+export const whenText = (t: TipModel) => {
+  if (!t.when) return "";
+  const now = new Date(), w = t.when;
+  const dayDiff = Math.round((new Date(w.getFullYear(), w.getMonth(), w.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400e3);
+  // Anpfiff zwischen Mitternacht und 8 Uhr (NBA) = „Heute Nacht“, sonst „Heute“ / „Morgen“
+  const night = w.getHours() < 8;
+  const tag = dayDiff === 0 ? (night ? "Heute Nacht" : "Heute") : dayDiff === 1 ? (night ? "Heute Nacht" : "Morgen") : "";
+  return `${tag ? `${tag} · ` : ""}${w.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`;
+};
 
 /* ---------- BB Int. (Euroleague, Eurocup, BBL, NBL, Lega A, GBL) ---------- */
 // Log: [Datum, Gegner, H/A, Min, Pkt, Reb, Ast, 3er, FGM, FGA, 3PA, FTM, FTA], neueste zuerst
