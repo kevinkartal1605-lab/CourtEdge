@@ -19,7 +19,11 @@ import { Check, Pin, Plus, Shuffle } from "lucide-react";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { useOpen, FoldHead } from "./Fold";
 
-export type KombiCand = { key: string; eventId: string; sport: string; label: string; match: string; odds: number; chance: number; leg: SlipLeg };
+export type KombiCand = { key: string; eventId: string; sport: string; label: string; match: string; odds: number; chance: number; leg: SlipLeg; player?: boolean };
+
+/** Spielertipp? (direkt gemeldet, sonst am Tipp erkennbar: Spieler-Id oder Spieler-Wert in der Auswertungsregel) */
+const isPlayer = (c: KombiCand) => c.player ?? (!!c.leg.playerId || !!c.leg.nbaPick?.playerId || !!c.leg.spec?.all.some((x) => x.e.includes("P:")));
+const KINDS = [["alle", "Alle"], ["spieler", "Spieler"], ["team", "Teams & Spiel"]] as const;
 
 const C = { card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", green: "#4fca83", red: "#e05a5a", orange: "#ff5f00" };
 const SPORT_LABEL: Record<string, string> = { NBA: "🏀 NBA", "BB EU": "🏀 BB Int.", Eishockey: "🏒 Eishockey", NFL: "🏈 NFL", Fußball: "⚽ Fußball" };
@@ -95,7 +99,9 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const [sport, setSport] = useKept("sport", "Alle");
   const sports = useMemo(() => Array.from(new Set(cands.map((c) => group(c.sport)))), [cands]);
   const [games, setGames] = useKept<string[]>("games", []);
-  const sportPool = useMemo(() => cands.filter((c) => sport === "Alle" || group(c.sport) === sport), [cands, sport]);
+  const [kind, setKind] = useKept<"alle" | "spieler" | "team">("kind", "alle");
+  const sportPool = useMemo(() => cands.filter((c) => (sport === "Alle" || group(c.sport) === sport)
+    && (kind === "alle" || (kind === "spieler") === isPlayer(c))), [cands, sport, kind]);
   const gameList = useMemo(() => {
     const m = new Map<string, { id: string; match: string; sport: string; count: number }>();
     for (const c of sportPool) {
@@ -111,7 +117,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const sameGame = chosen.length > 0 || fewGames;
   // Durchmischen: Tipps aus den angezeigten Vorschlägen werden ausgeblendet, es kommen neue
   const [banned, setBanned] = useKept<string[]>("banned", []);
-  const filterKey = `${n}|${target}|${sport}|${games.join(",")}`;
+  const filterKey = `${n}|${target}|${sport}|${kind}|${games.join(",")}`;
   const [bannedFor, setBannedFor] = useKept("bannedFor", filterKey);
   if (bannedFor !== filterKey) { setBannedFor(filterKey); setBanned([]); }
   // Angetippte Tipps bleiben beim Neu-Mischen drin
@@ -153,6 +159,10 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
               {["Alle", ...sports].map((s) => <button key={s} type="button" style={chip(sport === s)} onClick={() => { setSport(s); setGames([]); }}>{s}</button>)}
             </div>
           )}
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Art</span>
+            {KINDS.map(([id, l]) => <button key={id} type="button" style={chip(kind === id)} onClick={() => setKind(id)}>{l}</button>)}
+          </div>
           {gameList.length > 1 && (
             <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span style={{ color: C.muted, fontSize: 13, width: 70, flexShrink: 0, paddingTop: 8 }}>Spiele</span>
