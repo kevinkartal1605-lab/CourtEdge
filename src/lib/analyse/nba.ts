@@ -68,7 +68,13 @@ export function factorText(a: ProjectionAdjustment): string {
 export const flipName = (name: string) => { const m = name.match(/^\s*([^,]+?)\s*,\s*([^,]+?)\s*$/); return m ? `${m[2]} ${m[1]}` : name; };
 
 function findPlayer(name: string, pool: { p: PlayerProjection; game: NbaGame; f: GameForecast }[]) {
-  const n = norm(flipName(name));
+  const hit = findPlayerOnce(norm(flipName(name)), pool);
+  if (hit) return hit;
+  // Bilderkennung liefert manchmal „Jones Tre“ (Nachname zuerst, ohne Komma) – umgedreht nochmal
+  const w = norm(flipName(name)).split(" ");
+  return w.length >= 2 ? findPlayerOnce([...w.slice(1), w[0]].join(" "), pool) ?? findPlayerOnce([w[w.length - 1], ...w.slice(0, -1)].join(" "), pool) : undefined;
+}
+function findPlayerOnce(n: string, pool: { p: PlayerProjection; game: NbaGame; f: GameForecast }[]) {
   const exact = pool.find((x) => norm(x.p.playerName) === n);
   if (exact) return exact;
   const parts = n.split(" "), last = parts[parts.length - 1], first = parts[0]?.[0];
