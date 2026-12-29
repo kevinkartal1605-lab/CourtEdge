@@ -64,7 +64,7 @@ Line kinds (exactly ONE line per leg):
 
 Rules:
 - stake = Einsatz in EUR if visible (else 0), total_odds = Gesamtquote if visible (else 0).
-- Betano writes players as "Lastname, Firstname" – return "Firstname Lastname".
+- Only if a player is written WITH a comma ("Lastname, Firstname") return "Firstname Lastname". Without a comma copy the name exactly in the order shown (e.g. "Tre Jones").
 - Betano also shows player points as "<Player> Gesamtpunkte" with a line like "10+" -> type "player", market "points", name = the player (WITHOUT the word Gesamtpunkte), kind "plus".
 - "Gesamtpunkte <Team>" with Über/Unter -> type "game", market "team_total", name = the team. Only "Gesamtpunkte" without a player/team name = total.
 - Dates like "30/12/2026, 01:00" -> "2026-12-30T01:00".
