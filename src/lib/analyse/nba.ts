@@ -101,7 +101,9 @@ function findGame(item: Item, games: NbaGame[]): { game: NbaGame; team?: NbaGame
   for (const g of games) {
     const both = item.match ? teamScore(item.match, g.homeTeam) + teamScore(item.match, g.awayTeam) : 0;
     for (const t of [g.homeTeam, g.awayTeam]) {
-      const own = Math.max(...texts.slice(0, 2).map((x) => teamScore(x, t)));
+      // der Name des Tipps zählt vor dem Feld „team“ (das liest die Bilderkennung oft vom ersten Team im Spiel ab)
+      const byName = teamScore(item.name, t);
+      const own = byName || (item.type === "game" && [g.homeTeam, g.awayTeam].some((x) => teamScore(item.name, x)) ? 0 : teamScore(item.team ?? "", t));
       const score = own * 2 + both;
       if (score > 0 && (!best || score > best.score)) best = { game: g, team: own ? t : undefined, score };
     }
