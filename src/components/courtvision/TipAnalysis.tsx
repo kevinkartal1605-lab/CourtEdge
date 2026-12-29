@@ -32,8 +32,9 @@ function statOf(market: string, g: PlayerGameStat): number {
 const UNIT: Record<string, string> = { points: "Pkt", rebounds: "Reb", assists: "Ast", threes: "3er", pra: "PRA" };
 const WORD: Record<string, string> = { points: "Punkte", rebounds: "Rebounds", assists: "Assists", threes: "Dreier", pra: "Pkt+Reb+Ast" };
 const de = (x: number, d = 1) => x.toFixed(d).replace(".", ",");
-const day = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "America/New_York" });
-const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+// Spieldaten kommen als „27.12.2026“ (deutsches Format), zur Sicherheit auch ISO
+const day = (d: string) => { const m = d.match(/^(\d{1,2})\.(\d{1,2})\./); if (m) return `${m[1].padStart(2, "0")}.${m[2].padStart(2, "0")}.`; const t = new Date(d); return Number.isNaN(t.getTime()) ? "" : t.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); };
+const dayKey = (d: string) => day(d) || d;
 const lastName = (n: string) => n.split(" ").slice(1).join(" ") || n;
 const avg = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN);
 const isYesNo = (m: string) => m === "dd" || m === "td";
@@ -157,11 +158,13 @@ export function TipAnalysis({ row, nba, onClose, onAdd, added }: { row: Row; nba
             <div style={{ fontSize: 24, fontWeight: 900, lineHeight: 1.1, display: "flex", alignItems: "center", gap: 6 }}>
               {team && <img src={teamLogo(team)} alt="" width={26} height={26} />}{name}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, color: C.muted, fontSize: 14, marginTop: 3 }}>
-              <img src={teamLogo(away.abbreviation)} alt="" width={18} height={18} />{away.abbreviation} @
+            <div style={{ display: "flex", alignItems: "center", gap: 5, color: C.muted, fontSize: 14, marginTop: 3, flexWrap: "nowrap" }}>
+              <img src={teamLogo(away.abbreviation)} alt="" width={18} height={18} />{away.abbreviation}<span>@</span>
               <img src={teamLogo(home.abbreviation)} alt="" width={18} height={18} />{home.abbreviation}
-              {when && <span> · {tonight ? "Heute Nacht · " : ""}{when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
             </div>
+            {when && <div style={{ display: "inline-block", marginTop: 6, background: "#2a1214", borderRadius: 8, padding: "3px 8px", fontSize: 13, fontWeight: 800 }}>
+              🕐 {tonight ? "Heute Nacht · " : ""}{when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr
+            </div>}
           </div>
           <button type="button" onClick={onClose} aria-label="Schließen" style={{ border: 0, background: "transparent", color: C.muted, cursor: "pointer", padding: 4 }}><X size={22} /></button>
         </div>
