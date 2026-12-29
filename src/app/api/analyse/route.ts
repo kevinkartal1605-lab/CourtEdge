@@ -40,7 +40,7 @@ Return ONLY JSON, no other text:
 {"stake":5,"total_odds":4.75,"items":[{"sport":"basketball","match":"Utah Jazz - Indiana Pacers","date":"2026-12-26T23:00","type":"player","market":"points","name":"player or team name","team":"team of the player if shown","lines":[{"kind":"plus","value":19,"odds":1.55}]}]}
 
 sport per leg: basketball | hockey (Eishockey) | american_football (NFL) | football (Fußball/Soccer).
-match: the game exactly as written ("Home - Away"). date: kick-off as ISO local time if shown, else "".
+match: the game exactly as written ("Home - Away"); if the two teams stand on two lines, join them as "Line1 - Line2". date: kick-off as ISO local time if shown, else "".
 
 Markets (use exactly these keys):
 - Basketball player: points (Punkte), rebounds, assists, threes (Dreier), pra (Punkte + Rebounds + Assists), dd (Double-Double), td (Triple-Double)
@@ -65,6 +65,9 @@ Line kinds (exactly ONE line per leg):
 Rules:
 - stake = Einsatz in EUR if visible (else 0), total_odds = Gesamtquote if visible (else 0).
 - Betano writes players as "Lastname, Firstname" – return "Firstname Lastname".
+- Betano also shows player points as "<Player> Gesamtpunkte" with a line like "10+" -> type "player", market "points", name = the player (WITHOUT the word Gesamtpunkte), kind "plus".
+- "Gesamtpunkte <Team>" with Über/Unter -> type "game", market "team_total", name = the team. Only "Gesamtpunkte" without a player/team name = total.
+- Dates like "30/12/2026, 01:00" -> "2026-12-30T01:00".
 - NEVER invent legs or values. Copy team names exactly as written.`;
 
 type AiEnv = { AI?: { run(model: string, input: unknown): Promise<any> } };
@@ -106,6 +109,13 @@ function cleanResult(raw: unknown, slip = false) {
       odds: num(l?.odds),
     })).filter((l: any) => Number.isFinite(l.value) && Math.abs(l.value) < 400 && Number.isFinite(l.odds) && (slip ? l.odds === 0 || (l.odds > 1 && l.odds < 100) : l.odds > 1 && l.odds < 100)),
   })).filter((i: any) => (i.type === "game" || i.name.length > 2) && i.lines.length);
+  if (slip) for (const i of clean as any[]) {
+    // „Tre Jones Gesamtpunkte“ / „Gesamtpunkte Charlotte Hornets“: Wort entfernen
+    i.name = i.name.replace(/\s*gesamtpunkte\s*/i, " ").trim();
+    // „10+“ gibt es nur bei Spielerpunkten – Gesamt-/Teampunkte haben immer Über/Unter
+    if ((i.market === "total" || i.market === "team_total") && i.lines[0]?.kind === "plus" && i.name) { i.market = "points"; i.type = "player"; }
+    if (i.market === "team_total" || i.market === "total") i.type = "game";
+  }
   return {
     stake: num((r as { stake?: unknown }).stake) || 0,
     totalOdds: num((r as { total_odds?: unknown }).total_odds) || 0,

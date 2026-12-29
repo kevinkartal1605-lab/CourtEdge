@@ -26,7 +26,7 @@ const get = async <T,>(url: string): Promise<T | null> => fetch(url).then((r) =>
 /** „Home - Away“ bzw. „Away @ Home“ → Heim/Gast */
 function sides(match: string): { home: string; away: string } | null {
   if (match.includes(" @ ")) { const [a, h] = match.split(" @ "); return { home: h.trim(), away: a.trim() }; }
-  const parts = match.split(/\s+(?:-|–|vs\.?|gegen)\s+/i);
+  const parts = match.split(/\s+(?:-|–|vs\.?|gegen)\s+|\s*\n\s*/i).filter(Boolean);
   return parts.length === 2 ? { home: parts[0].trim(), away: parts[1].trim() } : null;
 }
 
@@ -83,8 +83,8 @@ async function toLegs(items: ShotItem[]): Promise<{ out: Out[]; missing: string[
   // Basketball: erst BB Int. (Euroleague, Eurocup, BBL, NBL), Rest NBA
   const bb = of("basketball");
   if (bb.length) {
-    const { events, noMatch } = toEvents(bb, sameTeam);
-    missing.push(...noMatch);
+    // Spiel ohne erkennbare Teams: NBA findet Spieler trotzdem über den Namen – nur melden, was am Ende fehlt
+    const { events } = toEvents(bb, sameTeam);
     const data = await get<EuroData>("/api/bbeu");
     const copies = events.flatMap((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].map((lg) => ({ ...e, id: `${e.id}-${lg}`, league: lg, start: "" })));
     const euro = data ? euroRows(data, copies) : [];
