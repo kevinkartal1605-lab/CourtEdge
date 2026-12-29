@@ -114,7 +114,15 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: DashboardDat
   if (p.rest?.backToBack) out.push({ w: 3, good: r.pick.direction === "UNDER", text: <>Back-to-Back: sein Team hat gestern schon gespielt.</> });
   if (p.opponentRest?.backToBack) out.push({ w: 3, good: r.pick.direction !== "UNDER", text: <>{oppName} spielt Back-to-Back – müde Beine in der Defense.</> });
 
-  // 6) Minuten
+  // 6) Rückkehr nach Pause: großer Abstand zwischen den letzten Spielen
+  const ts = (d: string) => { const m2 = d.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m2 ? Date.UTC(+m2[3], +m2[2] - 1, +m2[1]) : Date.parse(d); };
+  const gapIdx = games.slice(0, 6).findIndex((g, i) => i > 0 && ts(games[i - 1].date) - ts(g.date) > 12 * 86400e3);
+  if (gapIdx > 0) {
+    const weeks = Math.round((ts(games[gapIdx - 1].date) - ts(games[gapIdx].date)) / (7 * 86400e3));
+    out.push({ w: 9, good: false, text: <>Kommt aus einer Pause zurück (~{weeks} {weeks === 1 ? "Woche" : "Wochen"} raus) – erst <B>{gapIdx} {gapIdx === 1 ? "Spiel" : "Spiele"}</B> seitdem, Minuten noch unsicher.</> });
+  }
+
+  // 7) Minuten
   if (p.expectedMinutes && p.minutesPerGame && Math.abs(p.expectedMinutes - p.minutesPerGame) >= 3) {
     const more = p.expectedMinutes > p.minutesPerGame;
     out.push({ w: 5, good: more === (r.pick.direction !== "UNDER"), text: <>Erwartet <B>~{Math.round(p.expectedMinutes)} Minuten</B> – {more ? "mehr" : "weniger"} als sonst ({Math.round(p.minutesPerGame)}).</> });
@@ -163,7 +171,7 @@ export function TipAnalysis({ row, nba, onClose, onAdd, added }: { row: Row; nba
               <img src={teamLogo(home.abbreviation)} alt="" width={18} height={18} />{home.abbreviation}
             </div>
             {when && <div style={{ display: "inline-block", marginTop: 6, background: "#2a1214", borderRadius: 8, padding: "3px 8px", fontSize: 13, fontWeight: 800 }}>
-              🕐 {tonight ? "Heute Nacht · " : ""}{when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr
+              🕐 {tonight ? "Heute Nacht · " : ""}{when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
             </div>}
           </div>
           <button type="button" onClick={onClose} aria-label="Schließen" style={{ border: 0, background: "transparent", color: C.muted, cursor: "pointer", padding: 4 }}><X size={22} /></button>
