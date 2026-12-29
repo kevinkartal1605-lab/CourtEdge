@@ -180,7 +180,8 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
     const idx = sorted.findIndex((t) => t.team.abbreviation.toUpperCase() === opp);
     if (idx >= 0 && (idx < 8 || idx >= sorted.length - 8)) {
       const weak = idx < 8;
-      out.push({ w: 5, good: weak === over, seg: [`${oppName} lässt zuletzt `, B(`${de(sorted[idx].pointsAllowedAverage)} Pkt.`), ` pro Spiel zu – Platz ${idx + 1} von ${sorted.length} (${weak ? "schwache" : "starke"} Defense).`] });
+      const k = weak ? idx + 1 : sorted.length - idx;
+      out.push({ w: 5, good: weak === over, seg: [`${oppName} lässt zuletzt ${weak ? "" : "nur "}`, B(`${de(sorted[idx].pointsAllowedAverage)} Pkt.`), ` pro Spiel zu – ${weak ? `${k === 1 ? "" : `${k}.-`}schwächste` : `${k === 1 ? "" : `${k}.-`}beste`} Defense der Liga.`] });
     }
   }
 
@@ -193,7 +194,8 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
   }
 
   // 14) Klare Kiste: Starter sitzen im 4. Viertel
-  const fav = p.venue === "home" ? f.homeWinProbability : f.awayWinProbability;
+  const favRaw = p.venue === "home" ? f.homeWinProbability : f.awayWinProbability;
+  const fav = favRaw === undefined ? undefined : favRaw > 1 ? favRaw / 100 : favRaw; // teils in Prozent gespeichert
   if (fav !== undefined && (fav >= 0.82 || fav <= 0.18) && (p.expectedMinutes ?? 0) >= 26) {
     out.push({ w: 4, good: !over, seg: [`${fav >= 0.82 ? "Sein Team ist klarer Favorit" : "Sein Team ist klarer Außenseiter"} (${Math.round(fav * 100)} %) – bei einer klaren Kiste sitzen Starter im 4. Viertel oft draußen.`] });
   }

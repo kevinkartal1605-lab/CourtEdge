@@ -263,7 +263,7 @@ export async function teamTipAsImage(t: TeamTipModel): Promise<Blob> {
   const imgs = await Promise.all(codes.map((c) => loadImage(t.logos[c])));
   const logo = (c: string) => imgs[codes.indexOf(c)] ?? null;
   const cardX = P, cardW = W - 2 * P, innerW = cardW - 2 * IN;
-  const headH = 330, secTitleH = 64, tileH = 128, gap = 14, rows = (n: number) => Math.ceil(n / 5);
+  const headH = 360, secTitleH = 64, tileH = 128, gap = 14, rows = (n: number) => Math.ceil(n / 5);
   const tmpc = document.createElement("canvas").getContext("2d")!;
   // Abschnittstitel und Kennzahlen: passt beides nicht in eine Zeile, kommen die Zahlen darunter
   const statW = (sct: TeamTipModel["sections"][number]) => {
