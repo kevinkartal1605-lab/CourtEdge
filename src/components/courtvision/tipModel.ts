@@ -174,9 +174,9 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
   }
 
   // 12) Gegner-Defense ligaweit (zugelassene Punkte)
-  const ts = nba.teamStats ?? [];
-  if (ts.length >= 20 && ["points", "pra"].includes(m)) {
-    const sorted = [...ts].sort((a, b) => b.pointsAllowedAverage - a.pointsAllowedAverage);
+  const tstats = nba.teamStats ?? [];
+  if (tstats.length >= 20 && ["points", "pra"].includes(m)) {
+    const sorted = [...tstats].sort((a, b) => b.pointsAllowedAverage - a.pointsAllowedAverage);
     const idx = sorted.findIndex((t) => t.team.abbreviation.toUpperCase() === opp);
     if (idx >= 0 && (idx < 8 || idx >= sorted.length - 8)) {
       const weak = idx < 8;

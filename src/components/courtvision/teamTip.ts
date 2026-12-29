@@ -159,6 +159,6 @@ export const loadStandings = () => (standingsCache ??= fetch("/api/nba-standings
 const h2hCache = new Map<string, Promise<Meeting[]>>();
 export const loadMeetings = (teamId: string, oppId: string) => {
   const k = `${teamId}-${oppId}`;
-  if (!h2hCache.has(k)) h2hCache.set(k, fetch(`/api/h2h?team=${teamId}&opponent=${oppId}`).then((r) => (r.ok ? r.json() : {})).then((d) => (Array.isArray(d?.meetings) ? d.meetings : [])).catch(() => []));
+  if (!h2hCache.has(k)) h2hCache.set(k, fetch(`/api/h2h?team=${teamId}&opponent=${oppId}`).then((r) => (r.ok ? r.json() : {})).then((d: { meetings?: Meeting[] }) => (Array.isArray(d?.meetings) ? d.meetings : [])).catch(() => []));
   return h2hCache.get(k)!;
 };
