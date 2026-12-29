@@ -388,7 +388,7 @@ function Analyse() {
   const [otherCands, setOtherCands] = useState<Record<string, KombiCand[]>>({});
   const candsFrom = (src: string) => (c: KombiCand[]) => setOtherCands((prev) => ({ ...prev, [src]: c }));
   const kombiCands = useMemo(() => [
-    ...betanoRows.best.map((r) => ({ key: `nba:${r.key}`, eventId: r.game.id, sport: "NBA", label: r.label, match: `${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation}`, odds: r.odds, chance: r.chance, leg: nbaLeg(r) })),
+    ...betanoRows.best.map((r) => ({ key: `nba:${r.key}`, eventId: r.game.id, sport: "NBA", label: r.label, match: `${r.game.awayTeam.abbreviation} @ ${r.game.homeTeam.abbreviation}`, odds: r.odds, chance: r.chance, leg: nbaLeg(r), player: r.pick.type === "Spieler" })),
     ...Object.values(otherCands).flat(),
     // „Quote ab“ gilt für alle Sportarten im Kombi-Vorschlag (manche Listen melden ihre Tipps ungefiltert)
   ].filter((c) => minOdds <= 1 || c.odds >= minOdds), [betanoRows, otherCands, minOdds]); // eslint-disable-line react-hooks/exhaustive-deps
