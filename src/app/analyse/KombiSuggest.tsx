@@ -15,7 +15,7 @@ function useKept<T>(key: string, init: T) {
   useEffect(() => { try { sessionStorage.setItem(`kombi:${key}`, JSON.stringify(v)); } catch { /* egal */ } }, [key, v]);
   return [v, setV] as const;
 }
-import { Check, Pin, Plus, Shuffle } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Pin, Plus, Shuffle } from "lucide-react";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { useOpen, FoldHead } from "./Fold";
 
@@ -24,6 +24,9 @@ export type KombiCand = { key: string; eventId: string; sport: string; label: st
 /** Spielertipp? (direkt gemeldet, sonst am Tipp erkennbar: Spieler-Id oder Spieler-Wert in der Auswertungsregel) */
 const isPlayer = (c: KombiCand) => c.player ?? (!!c.leg.playerId || !!c.leg.nbaPick?.playerId || !!c.leg.spec?.all.some((x) => x.e.includes("P:")));
 const KINDS = [["alle", "Alle"], ["spieler", "Spieler"], ["team", "Teams & Spiel"]] as const;
+const MIN_CHANCE = [0, 80, 85, 90, 95];
+/** nur Spiele der nächsten 24 Std. (laufende/eben begonnene bis 4 Std. nach Anpfiff) */
+const soon = (c: KombiCand) => { const t = Date.parse(c.leg.date ?? ""); return !t || (t > Date.now() - 4 * 3600e3 && t < Date.now() + 24 * 3600e3); };
 
 const C = { card: "#180b0c", soft: "#201012", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", green: "#4fca83", red: "#e05a5a", orange: "#ff5f00" };
 const SPORT_LABEL: Record<string, string> = { NBA: "🏀 NBA", "BB EU": "🏀 BB Int.", Eishockey: "🏒 Eishockey", NFL: "🏈 NFL", Fußball: "⚽ Fußball" };
@@ -100,8 +103,10 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const sports = useMemo(() => Array.from(new Set(cands.map((c) => group(c.sport)))), [cands]);
   const [games, setGames] = useKept<string[]>("games", []);
   const [kind, setKind] = useKept<"alle" | "spieler" | "team">("kind", "alle");
-  const sportPool = useMemo(() => cands.filter((c) => (sport === "Alle" || group(c.sport) === sport)
-    && (kind === "alle" || (kind === "spieler") === isPlayer(c))), [cands, sport, kind]);
+  const [minPct, setMinPct] = useKept("minPct", 0);
+  const [gamesOpen, setGamesOpen] = useKept("gamesOpen", false);
+  const sportPool = useMemo(() => cands.filter((c) => soon(c) && (sport === "Alle" || group(c.sport) === sport)
+    && (kind === "alle" || (kind === "spieler") === isPlayer(c)) && c.chance * 100 >= minPct), [cands, sport, kind, minPct]);
   const gameList = useMemo(() => {
     const m = new Map<string, { id: string; match: string; sport: string; count: number }>();
     for (const c of sportPool) {
@@ -117,7 +122,7 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
   const sameGame = chosen.length > 0 || fewGames;
   // Durchmischen: Tipps aus den angezeigten Vorschlägen werden ausgeblendet, es kommen neue
   const [banned, setBanned] = useKept<string[]>("banned", []);
-  const filterKey = `${n}|${target}|${sport}|${kind}|${games.join(",")}`;
+  const filterKey = `${n}|${target}|${sport}|${kind}|${minPct}|${games.join(",")}`;
   const [bannedFor, setBannedFor] = useKept("bannedFor", filterKey);
   if (bannedFor !== filterKey) { setBannedFor(filterKey); setBanned([]); }
   // Angetippte Tipps bleiben beim Neu-Mischen drin
@@ -163,12 +168,19 @@ export default function KombiSuggest({ cands, has, add }: { cands: KombiCand[]; 
             <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Art</span>
             {KINDS.map(([id, l]) => <button key={id} type="button" style={chip(kind === id)} onClick={() => setKind(id)}>{l}</button>)}
           </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: C.muted, fontSize: 13, width: 70 }}>Chance</span>
+            {MIN_CHANCE.map((v) => <button key={v} type="button" style={chip(minPct === v)} onClick={() => setMinPct(v)}>{v ? `ab ${v} %` : "Alle"}</button>)}
+          </div>
           {gameList.length > 1 && (
             <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span style={{ color: C.muted, fontSize: 13, width: 70, flexShrink: 0, paddingTop: 8 }}>Spiele</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button type="button" style={chip(!sameGame)} onClick={() => setGames([])}>Alle</button>
-                {gameList.map((g) => (
+                <button type="button" style={chip(!chosen.length)} onClick={() => setGames([])}>Alle</button>
+                <button type="button" style={{ ...chip(false), display: "flex", alignItems: "center", gap: 4 }} onClick={() => setGamesOpen(!gamesOpen)}>
+                  {gamesOpen ? <>Zuklappen <ChevronUp size={15} /></> : <>{gameList.length} Spiele{chosen.length ? ` · ${chosen.length} gewählt` : ""} <ChevronDown size={15} /></>}
+                </button>
+                {gameList.filter((g) => gamesOpen || chosen.includes(g.id)).map((g) => (
                   <button key={g.id} type="button" style={chip(chosen.includes(g.id))} onClick={() => toggleGame(g.id)}>
                     {sport === "Alle" ? `${group(g.sport).split(" ")[0]} ` : ""}{g.match}
                   </button>
