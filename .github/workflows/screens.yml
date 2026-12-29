@@ -22,11 +22,15 @@ jobs:
                   el = pg.get_by_text("Analyse ›").first
                   print("ANALYSE-LINKS", await pg.get_by_text("Analyse ›").count())
                   await pg.wait_for_timeout(4000)
-                  n = await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); if(!els.length) return 0; els[0].scrollIntoView(); els[0].click(); return els.length }""")
-                  print("CLICKED", n); await pg.wait_for_timeout(3000)
+                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); const e=els[0]; if(!e) return 0; e.scrollIntoView(); e.click(); return els.length }"""); await pg.wait_for_timeout(2500)
                   await pg.screenshot(path="s1.png")
-                  await pg.mouse.wheel(0, 700); await pg.wait_for_timeout(800)
+                  await pg.keyboard.press("Escape"); await pg.evaluate("() => document.querySelector('[role=dialog]')?.click()"); await pg.wait_for_timeout(1200)
+                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); const e=els[4]; if(!e) return 0; e.scrollIntoView(); e.click(); return els.length }"""); await pg.wait_for_timeout(2500)
                   await pg.screenshot(path="s2.png")
+                  await pg.keyboard.press("Escape"); await pg.evaluate("() => document.querySelector('[role=dialog]')?.click()"); await pg.wait_for_timeout(1200)
+                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); const e=els[9]; if(!e) return 0; e.scrollIntoView(); e.click(); return els.length }"""); await pg.wait_for_timeout(2500)
+                  await pg.screenshot(path="s3.png")
+                  await pg.keyboard.press("Escape"); await pg.evaluate("() => document.querySelector('[role=dialog]')?.click()"); await pg.wait_for_timeout(1200)
                   await b.close()
           asyncio.run(main())
           PY
