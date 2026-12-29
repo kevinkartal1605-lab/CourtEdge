@@ -145,7 +145,8 @@ function Analyse() {
   const [betano, setBetanoRaw] = useState<BetanoData | null>(null);
   // Schon gespielte Spiele raus (älter als 4 Std. nach Anpfiff) – sonst landen Linien von gestern
   // über den Spielernamen beim heutigen Spiel desselben Teams
-  const setBetano = (d: BetanoData | null) => setBetanoRaw(d && !d.error
+  // Fehler beim letzten Laden blendet die Linien nicht aus – der alte Stand bleibt sichtbar
+  const setBetano = (d: BetanoData | null) => setBetanoRaw(d && Array.isArray(d.events)
     ? { ...d, events: d.events.filter((e) => { const t = Date.parse(String(e.start ?? "")); return !t || t > Date.now() - 4 * 3600e3; }) }
     : d);
   const [betanoBusy, setBetanoBusy] = useState(false);
@@ -205,7 +206,7 @@ function Analyse() {
         if (r?.data && r.data.at >= since) {
           setBetano(r.data);
           const gl = r.data.gameLoaded;
-          setBetanoMsg(r.data.error ? `Fehler bei Betano: ${r.data.error}` : gl && !gl.found ? `${gl.home} – ${gl.away} gibt es bei Betano (noch) nicht. Es wurde nur die Spielliste abgefragt.` : gl ? `${gl.home} – ${gl.away} geladen – siehe unten.` : "");
+          setBetanoMsg(r.data.error ? `Betano gerade nicht erreichbar (${r.data.error}) – der alte Stand bleibt. Probier es in ein paar Minuten nochmal.` : gl && !gl.found ? `${gl.home} – ${gl.away} gibt es bei Betano (noch) nicht. Es wurde nur die Spielliste abgefragt.` : gl ? `${gl.home} – ${gl.away} geladen – siehe unten.` : "");
           setBetanoBusy(false);
           return;
         }
@@ -521,12 +522,12 @@ function Analyse() {
             })()}
             <span style={{ color: C.muted, fontSize: 12 }}>
               Lädt nur auf Knopfdruck und nur die angekreuzten Ligen – alle Spiele, für die Betano schon Spielerwetten hat · NBA direkt hier, alle anderen Ligen weiter unten (Euroleague, Eurocup, BBL, NBL auch im Bereich BB Int.)
-              {betano && !betano.error ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
+              {betano ? ` · Stand ${new Date(betano.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${betano.events.filter((e) => (e.league ?? "nba") === "nba").length} NBA-Spiele` : ""}
             </span>
             {betanoMsg && <div style={{ color: betanoBusy ? C.gold : C.text, fontWeight: 700 }}>{betanoMsg}</div>}
-            {betano && !betano.error && betano.events.length > 0 && <MinOddsChips value={minOdds} onChange={setMinOdds} />}
-            {betano && !betano.error && <KombiSuggest cands={kombiCands} has={slip.has} add={slip.add} />}
-            {betano && !betano.error && minOdds > 1 && betanoRows.best.length === 0 && <div style={{ color: C.muted, fontSize: 13 }}>NBA: keine Linien ab Quote {String(minOdds).replace(".", ",")}.</div>}
+            {betano && betano.events.length > 0 && <MinOddsChips value={minOdds} onChange={setMinOdds} />}
+            {betano && <KombiSuggest cands={kombiCands} has={slip.has} add={slip.add} />}
+            {betano && minOdds > 1 && betanoRows.best.length === 0 && <div style={{ color: C.muted, fontSize: 13 }}>NBA: keine Linien ab Quote {String(minOdds).replace(".", ",")}.</div>}
             {betanoRows.best.length > 0 && <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
               <FoldHead open={folds.nba[0]} onToggle={folds.nba[1]} title="🏀 NBA" extra={(() => { const n = new Set(betanoRows.all.map((r) => r.game.id)).size; return `${n} ${n === 1 ? "Spiel" : "Spiele"}`; })()} />
             </div>}
@@ -587,11 +588,11 @@ function Analyse() {
               ))}
               {betanoRows.missing.length > 0 && <div style={{ color: C.muted, fontSize: 12 }}>Ohne Daten bei uns: {betanoRows.missing.slice(0, 12).join(", ")}{betanoRows.missing.length > 12 ? " …" : ""}</div>}
             </>}
-            {betano && !betano.error && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
-            {betano && !betano.error && <BetanoEuro minOdds={minOdds} events={betano.events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].includes(e.league ?? "")) as unknown as BEvent[]} has={slip.has} add={slip.add} onCands={candsFrom("euro")} />}
-            {betano && !betano.error && <BetanoUs sport="hockey" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "hockey") as unknown as FootEvent[]} fixtures={usFix.nhl ?? null} has={slip.has} add={slip.add} onCands={candsFrom("hockey")} />}
-            {betano && !betano.error && <BetanoUs sport="nfl" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "nfl") as unknown as FootEvent[]} fixtures={usFix.nfl ?? null} has={slip.has} add={slip.add} onCands={candsFrom("nfl")} />}
-            {betano && !betano.error && <BetanoFootball minOdds={minOdds} events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} onCands={candsFrom("football")} />}
+            {betano && betano.events.length === 0 && <div style={{ color: C.muted }}>Gerade keine Spiele bei Betano für die geladenen Ligen.</div>}
+            {betano && <BetanoEuro minOdds={minOdds} events={betano.events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].includes(e.league ?? "")) as unknown as BEvent[]} has={slip.has} add={slip.add} onCands={candsFrom("euro")} />}
+            {betano && <BetanoUs sport="hockey" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "hockey") as unknown as FootEvent[]} fixtures={usFix.nhl ?? null} has={slip.has} add={slip.add} onCands={candsFrom("hockey")} />}
+            {betano && <BetanoUs sport="nfl" minOdds={minOdds} events={betano.events.filter((e) => e.sport === "nfl") as unknown as FootEvent[]} fixtures={usFix.nfl ?? null} has={slip.has} add={slip.add} onCands={candsFrom("nfl")} />}
+            {betano && <BetanoFootball minOdds={minOdds} events={betano.events.filter((e) => e.sport === "football") as unknown as FootEvent[]} fixtures={fixtures} has={slip.has} add={slip.add} onCands={candsFrom("football")} />}
           </section>
 
           <section style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>

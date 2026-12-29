@@ -245,8 +245,11 @@ jobs:
                                         "start": e.get("startTime"), "props": props})
               print("Spiele:", len(out["events"]), "Linien:", sum(len(e["props"]) for e in out["events"]), "Lookups:", out.get("lookups"))
           except Exception as err:
-              out["error"] = str(err)[:200]
-              print("Fehler:", out["error"])
+              # Betano/Apify nicht erreichbar: alten Stand komplett behalten (auch die Liga, die geladen
+              # werden sollte), nur den Fehler dazuschreiben – sonst wären alle Linien weg
+              out = {**old, "error": str(err)[:200], "lookups": out.get("lookups", 0)}
+              out.pop("gameLoaded", None)
+              print("Fehler:", out["error"], "– alter Stand bleibt:", len(out.get("events", [])), "Spiele")
           json.dump(out, open("betano.json", "w"), separators=(",", ":"))
           PY
       - name: Verbrauch zählen (Apify-Konto + eigener Zähler)
