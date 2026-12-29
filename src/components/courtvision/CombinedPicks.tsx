@@ -297,7 +297,7 @@ export default function CombinedPicks({
         {pick.name}
       </button>
     ) : (
-      <strong style={{ fontSize }}>{pick.name}</strong>
+      <strong style={{ fontSize }}>{pick.name === "Spiel Gesamtpunkte" && pick.gameLabel ? `Gesamtpunkte ${pick.gameLabel.replace(" vs. ", " @ ")}` : pick.name}</strong>
     );
   const [localSelected, setLocalSelected] = useState<string[]>([]);
   const selected = sportPicks ? sportPicks.map((pick) => pick.id) : selectedIds ?? localSelected;
@@ -403,7 +403,7 @@ export default function CombinedPicks({
           gameLabel: `${game.awayTeam.abbreviation} vs. ${game.homeTeam.abbreviation}`,
           type: "Gesamtpunkte",
           market: "TOTAL",
-          name: "Spiel Gesamtpunkte",
+          name: `Gesamtpunkte ${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`,
           value: projected,
           line,
           direction,

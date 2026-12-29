@@ -114,6 +114,8 @@ function cleanResult(raw: unknown, slip = false) {
     i.name = i.name.replace(/\s*gesamtpunkte\s*/i, " ").trim();
     // „10+“ gibt es nur bei Spielerpunkten – Gesamt-/Teampunkte haben immer Über/Unter
     if ((i.market === "total" || i.market === "team_total") && i.lines[0]?.kind === "plus" && i.name) { i.market = "points"; i.type = "player"; }
+    // Basketball-„Gesamtpunkte“ unter 150 mit Teamname = Teampunkte (ein ganzes Spiel hat 200+)
+    if (i.market === "total" && i.sport === "basketball" && i.name && !/gesamt|spiel|total/i.test(i.name) && (i.lines[0]?.value ?? 999) < 160) i.market = "team_total";
     if (i.market === "team_total" || i.market === "total") i.type = "game";
   }
   return {

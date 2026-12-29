@@ -255,7 +255,7 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
         forecast = mu; model = normalChance(dir, line, mu, 17);
         history = [game.homeTeam.abbreviation, game.awayTeam.abbreviation].flatMap((a) => teamGames(nba.teamStats, a).map((g) => g.pointsScored + g.pointsAllowed));
         title = `Gesamtpunkte ${short}`;
-        pick = { ...base, id: `betano-${game.id}-TOTAL-${dir}-${line}`, type: "Gesamtpunkte", name: "Spiel Gesamtpunkte", value: mu, line, direction: dir, market: "TOTAL" };
+        pick = { ...base, id: `betano-${game.id}-TOTAL-${dir}-${line}`, type: "Gesamtpunkte", name: `Gesamtpunkte ${label}`, value: mu, line, direction: dir, market: "TOTAL" };
       } else {
         if (!own) return [];
         forecast = own.projectedPoints; model = normalChance(dir, line, own.projectedPoints, 11);

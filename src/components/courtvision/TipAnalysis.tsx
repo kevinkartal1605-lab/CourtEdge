@@ -8,8 +8,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Share2, X } from "lucide-react";
 import type { Row } from "@/lib/analyse/nba";
-import { buildTipModel, de, isPlayerMarket, whenText, type Seg, type TipData, type TipModel } from "./tipModel";
-import { buildTeamTipModel, loadStandings, type NbaStanding, type TeamTipModel } from "./teamTip";
+import { buildTipModel, de, isPlayerMarket, whenText, withDuels, type DuelRow, type Seg, type TipData, type TipModel } from "./tipModel";
+import { buildTeamTipModel, loadMeetings, loadStandings, type Meeting, type NbaStanding, type TeamTipModel } from "./teamTip";
 import { shareTipImage, shareTeamTipImage } from "./tipImage";
 import { shareMessage } from "./shareSlip";
 
@@ -32,8 +32,20 @@ export function TipAnalysis(props: Props) {
   return <PlayerTipAnalysis {...props} />;
 }
 
+const duelCache = new Map<string, Promise<DuelRow[]>>();
 function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
-  const t = useMemo(() => model ?? buildTipModel(row!, nba!), [model, row, nba]);
+  const base = useMemo(() => model ?? buildTipModel(row!, nba!), [model, row, nba]);
+  // Duelle gegen den Gegner aus dem Spielprotokoll (3 Saisons) nachladen
+  const [duelRows, setDuelRows] = useState<DuelRow[] | null>(null);
+  const pid = row?.pick.playerId;
+  useEffect(() => {
+    if (!pid || model) return;
+    let alive = true;
+    if (!duelCache.has(pid)) duelCache.set(pid, fetch(`/api/player-games?playerId=${pid}&scope=3`).then((r) => (r.ok ? r.json() : { games: [] })).then((d) => (d.games ?? []) as DuelRow[]).catch(() => []));
+    duelCache.get(pid)!.then((g) => { if (alive) setDuelRows(g); });
+    return () => { alive = false; };
+  }, [pid, model]);
+  const t = useMemo(() => (duelRows && row ? withDuels(base, row, duelRows) : base), [base, duelRows, row]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const share = async () => {
@@ -95,6 +107,19 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
           ) : <div style={{ color: C.muted, fontSize: 14 }}>Keine besonderen Einflüsse – die Chance kommt aus Trefferquote und Prognose.</div>}
           {t.forecast !== undefined && <div style={{ color: C.muted, fontSize: 13, marginTop: 8 }}>Prognose fürs Spiel: <b style={{ color: C.text }}>{de(t.forecast)} {t.unit}</b>{t.minutes ? ` · ~${Math.round(t.minutes)} Min.` : ""}</div>}
         </div>
+
+        {t.duels && t.duels.length > 0 && <div>
+          <div style={{ fontWeight: 900, marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>Duelle gegen <Logo src={t.logos[t.opp]} size={18} />{t.oppName}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+            {t.duels.map((g, i) => (
+              <div key={i} style={{ background: g.ok ? "#1d7a52" : "#b8432f", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: i === 0 ? `0 0 0 2px ${C.glow}` : "none" }}>
+                <div style={{ fontWeight: 900, fontSize: 19 }}>{g.val}{!t.yesNo && <span style={{ fontSize: 10, fontWeight: 700 }}> {t.unit}</span>}</div>
+                <div style={{ fontSize: 11 }}>{g.ha} {g.opp}</div>
+                <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
+              </div>
+            ))}
+          </div>
+        </div>}
 
         {/* Letzte 10 */}
         {t.games.length > 0 && <div>
@@ -161,8 +186,15 @@ function Shell({ onClose, children }: { onClose: () => void; children: React.Rea
 
 function TeamTipAnalysis({ row, nba, onClose, onAdd, added }: Props) {
   const [standings, setStandings] = useState<NbaStanding[] | null>(null);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   useEffect(() => { let ok = true; loadStandings().then((s) => { if (ok) setStandings(s); }); return () => { ok = false; }; }, []);
-  const t: TeamTipModel | null = useMemo(() => (row && standings ? buildTeamTipModel(row, nba?.teamStats ?? [], standings) : null), [row, nba, standings]);
+  useEffect(() => {
+    if (!row) return;
+    let ok = true;
+    loadMeetings(row.game.homeTeam.id, row.game.awayTeam.id).then((m) => { if (ok) setMeetings(m); });
+    return () => { ok = false; };
+  }, [row]);
+  const t: TeamTipModel | null = useMemo(() => (row && standings ? buildTeamTipModel(row, nba?.teamStats ?? [], standings, nba?.forecasts.find((f) => f.gameId === row.game.id), meetings) : null), [row, nba, standings, meetings]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   if (!standings) return <Shell onClose={onClose}><div style={{ color: C.muted }}>Analyse lädt …</div></Shell>;
@@ -196,6 +228,20 @@ function TeamTipAnalysis({ row, nba, onClose, onAdd, added }: Props) {
         </div>
         <button type="button" onClick={onClose} aria-label="Schließen" style={{ border: 0, background: "transparent", color: C.muted, cursor: "pointer", padding: 2 }}><X size={22} /></button>
       </div>
+
+      {t.reasons.length > 0 && (
+        <div style={{ border: `1px solid ${C.green}55`, background: "#10251a", borderRadius: 14, padding: "12px 14px" }}>
+          <div style={{ fontWeight: 900, fontSize: 17, marginBottom: 6 }}>Warum?</div>
+          <div style={{ display: "grid", gap: 7 }}>
+            {t.reasons.map((w, i) => (
+              <div key={i} style={{ display: "flex", gap: 8, fontSize: 14, lineHeight: 1.35 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: w.good ? C.green : C.red, marginTop: 6, flexShrink: 0 }} />
+                <span><Segs seg={w.seg} /></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {t.sections.map((sec) => (
         <div key={sec.abbr + sec.title}>

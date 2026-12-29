@@ -326,7 +326,7 @@ export default function GamePropsInput({
           const hits = history.filter((v) => direction === "OVER" ? v >= line : v <= line).length;
           handlers.onAddCustomPick({
             id: `total-manual-${game.id}-${direction}-${line}`, gameId: game.id, gameLabel: label,
-            type: "Gesamtpunkte", market: "TOTAL", name: "Spiel Gesamtpunkte", value: total, line, direction,
+            type: "Gesamtpunkte", market: "TOTAL", name: `Gesamtpunkte ${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`, value: total, line, direction,
             quality: history.length >= 12 ? "high" : history.length >= 7 ? "medium" : history.length >= 5 ? "low" : "unknown",
             hitRate: history.length ? hits / history.length : undefined, sampleSize: history.length, recentValues: history,
           });

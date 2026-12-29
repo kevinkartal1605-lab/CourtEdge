@@ -24,6 +24,8 @@ export type TipModel = {
   odds: number; chance: number;
   hits: number; n: number; dots: boolean[];
   duel?: { val: string; ok: boolean; date: string };
+  /** Duelle gegen den Gegner (bis 3 Saisons, aus dem Spielprotokoll nachgeladen) */
+  duels?: TipGame[]; duelText?: Seg[];
   reasons: TipReason[]; forecast?: number; minutes?: number;
   games: TipGame[]; seasonAvg?: number; seasonLabel: string; seasonGames?: number;
 };
@@ -137,7 +139,95 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
     out.push({ w: 5, good: more === over, seg: ["Erwartet ", B(`~${Math.round(p.expectedMinutes)} Minuten`), ` – ${more ? "mehr" : "weniger"} als sonst (${Math.round(p.minutesPerGame)}).`] });
   }
 
-  return out.sort((a, b) => b.w - a.w).slice(0, 4).map(({ seg, good }) => ({ seg, good }));
+  // 8) Puffer zur Linie: Schnitt der letzten 10 gegen die Linie
+  if (!isYesNo(m)) {
+    const l10 = games.slice(0, 10).map((g) => statOf(m, g)).filter(Number.isFinite);
+    const a10 = avg(l10);
+    if (l10.length >= 6 && Number.isFinite(a10)) {
+      const target = over ? Math.ceil(r.pick.line) : r.pick.line;
+      const diff = a10 - target, good = over ? diff >= 1 : diff <= -1;
+      const close = l10.filter((v) => (over ? v < target && v >= target - 2 : v > target && v <= target + 2)).length;
+      out.push({ w: good ? 7 : 6, good, seg: [`Schnitt letzte ${l10.length}: `, B(`${de(a10)} ${UNIT[m]}`), ` – ${Math.abs(diff) < 0.05 ? "genau auf" : `${de(Math.abs(diff))} ${diff > 0 ? "über" : "unter"}`} der Linie${close ? `, ${close}× nur knapp verpasst` : ""}.`] });
+    }
+  }
+
+  // 9) Trefferquote, wenn er normale Minuten bekommt
+  const expMin = p.expectedMinutes || p.minutesPerGame;
+  if (expMin) {
+    const withMin = games.slice(0, 15).filter((g) => (g.minutes ?? 0) >= expMin - 4);
+    if (withMin.length >= 5 && withMin.length < games.slice(0, 15).length) {
+      const h = withMin.filter(hit).length;
+      out.push({ w: h / withMin.length >= 0.75 ? 6 : 3, good: h / withMin.length >= 0.6, seg: [`Mit ${Math.round(expMin - 4)}+ Minuten traf der Tipp in `, B(`${h} von ${withMin.length}`), " Spielen."] });
+    }
+  }
+
+  // 10) Heim/Auswärts (nur Punkte)
+  const vs = p.venue === "home" ? p.venueSplits?.home : p.venue === "away" ? p.venueSplits?.away : null;
+  if (m === "points" && vs && vs.games >= 5 && Math.abs(vs.points - p.seasonAverage) >= 1.5) {
+    const up = vs.points > p.seasonAverage;
+    out.push({ w: 4, good: up === over, seg: [`${p.venue === "home" ? "Heimspiel" : "Auswärtsspiel"}: da macht er `, B(`${de(vs.points)} Pkt`), ` im Schnitt (${vs.games} Spiele).`] });
+  }
+
+  // 11) Wurfanteil im Team
+  if (["points", "pra", "threes"].includes(m) && p.shotShare && p.shotShare.rank <= 3) {
+    out.push({ w: 3, good: over, seg: [`Nimmt die `, B(`${p.shotShare.rank === 1 ? "meisten" : `${p.shotShare.rank}.-meisten`} Würfe`), ` im Team (${Math.round(p.shotShare.share * 100)} % der Würfe zuletzt).`] });
+  }
+
+  // 12) Gegner-Defense ligaweit (zugelassene Punkte)
+  const ts = nba.teamStats ?? [];
+  if (ts.length >= 20 && ["points", "pra"].includes(m)) {
+    const sorted = [...ts].sort((a, b) => b.pointsAllowedAverage - a.pointsAllowedAverage);
+    const idx = sorted.findIndex((t) => t.team.abbreviation.toUpperCase() === opp);
+    if (idx >= 0 && (idx < 8 || idx >= sorted.length - 8)) {
+      const weak = idx < 8;
+      out.push({ w: 5, good: weak === over, seg: [`${oppName} lässt zuletzt `, B(`${de(sorted[idx].pointsAllowedAverage)} Pkt.`), ` pro Spiel zu – Platz ${idx + 1} von ${sorted.length} (${weak ? "schwache" : "starke"} Defense).`] });
+    }
+  }
+
+  // 13) Ausfälle beim Gegner auf seiner Position
+  const oppOut = (f.injuries ?? []).filter((i) => i.status === "OUT" && i.teamAbbreviation?.toUpperCase() === opp)
+    .map((i) => ({ i, proj: allProj.find((x) => x.id === i.playerId) }))
+    .filter((x) => x.proj && x.proj.positionGroup === p.positionGroup && (x.proj.minutesPerGame ?? 0) >= 20);
+  if (oppOut.length && ["points", "rebounds", "pra"].includes(m)) {
+    out.push({ w: 5, good: over, seg: [`Beim Gegner fehlt `, B(oppOut.map((x) => lastNameOf(x.i.playerName)).join(" und ")), ` – ${oppOut.length > 1 ? "Stammspieler" : "ein Stammspieler"} auf seiner Position.`] });
+  }
+
+  // 14) Klare Kiste: Starter sitzen im 4. Viertel
+  const fav = p.venue === "home" ? f.homeWinProbability : f.awayWinProbability;
+  if (fav !== undefined && (fav >= 0.82 || fav <= 0.18) && (p.expectedMinutes ?? 0) >= 26) {
+    out.push({ w: 4, good: !over, seg: [`${fav >= 0.82 ? "Sein Team ist klarer Favorit" : "Sein Team ist klarer Außenseiter"} (${Math.round(fav * 100)} %) – bei einer klaren Kiste sitzen Starter im 4. Viertel oft draußen.`] });
+  }
+
+  return out.sort((a, b) => b.w - a.w).slice(0, 6).map(({ seg, good }) => ({ seg, good }));
+}
+
+/** Duelle gegen den heutigen Gegner aus dem Spielprotokoll (bis 3 Saisons) dazunehmen */
+export type DuelRow = { date: string; season: number; opponentAbbreviation: string; homeAway: string; minutes: number | null; points: number; rebounds: number; assists: number };
+export function withDuels(t: TipModel, row: Row, rows: DuelRow[]): TipModel {
+  const m = row.market;
+  if (!["points", "rebounds", "assists", "pra", "dd", "td"].includes(m)) return t;
+  const val = (g: DuelRow) => statOf(m, { ...g, date: g.date, opponent: "" } as PlayerGameStat);
+  const list = rows.filter((g) => g.opponentAbbreviation.toUpperCase() === t.opp && (g.minutes ?? 1) > 0)
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  if (!list.length) return t;
+  const ok = (g: DuelRow) => pickHit(row.pick, val(g));
+  const show = (g: DuelRow) => (t.yesNo ? (val(g) ? "Ja" : "Nein") : String(val(g)));
+  const dd = (d: string) => { const x = new Date(d); return Number.isNaN(x.getTime()) ? d : x.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" }); };
+  const hits = list.filter(ok).length;
+  const a = avg(list.map(val));
+  const duels: TipGame[] = list.map((g) => ({ val: show(g), ok: ok(g), ha: g.homeAway === "away" ? "@" : "vs", opp: t.opp, date: dd(g.date), vsOpp: false }));
+  const first = list[0];
+  const duelText: Seg[] = [`Gegen ${t.oppName}: `, { b: `${hits} von ${list.length}` }, ` Duellen getroffen`];
+  if (!t.yesNo) duelText.push(", Schnitt ", { b: `${de(a)} ${t.unit}` });
+  duelText.push(".");
+  return {
+    ...t,
+    duel: t.duel ?? { val: show(first) + (t.yesNo ? "" : ` ${t.unit}`), ok: ok(first), date: dd(first.date) },
+    duels, duelText,
+    reasons: t.reasons.length < 6 && !t.reasons.some((r) => r.seg.some((x) => typeof x === "string" && x.startsWith("Im letzten Duell")))
+      ? [{ seg: duelText, good: hits / list.length >= 0.6 }, ...t.reasons]
+      : t.reasons,
+  };
 }
 
 export function buildTipModel(row: Row, nba: TipData): TipModel {

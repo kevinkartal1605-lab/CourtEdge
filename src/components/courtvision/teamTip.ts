@@ -2,10 +2,12 @@
  * Team-Tipp-Analyse (NBA): Sieg, Handicap, Teampunkte, Gesamtpunkte.
  * Zwei Reihen mit den letzten 10 Spielen beider Teams, Tabellenplatz und Bilanzen.
  */
-import type { NbaGame, TeamGameSummary, TeamSeasonStat } from "@/lib/nba/types";
+import type { GameForecast, NbaGame, TeamGameSummary, TeamSeasonStat } from "@/lib/nba/types";
 import type { Row } from "@/lib/analyse/nba";
 import { teamLogo } from "./AnalysisBoard";
-import { de, type Seg } from "./tipModel";
+import { de, type Seg, type TipReason } from "./tipModel";
+
+export type Meeting = { date: string; homeAbbreviation: string; awayAbbreviation: string; homeScore: number; awayScore: number; winner: string };
 
 export type NbaStanding = { abbr: string; wins: number; losses: number; home: string; road: string; rank: number };
 export type TeamTile = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; sub: string; hi: boolean };
@@ -14,14 +16,14 @@ export type TeamTipModel = {
   title: string; away: string; home: string; awayName: string; homeName: string; team: string;
   logos: Record<string, string>; ranks: Record<string, number | undefined>;
   when?: Date; odds: number; chance: number; what: string;
-  sections: TeamSection[]; footer: Seg[];
+  sections: TeamSection[]; footer: Seg[]; reasons: TipReason[];
 };
 
 const nick = (full: string) => full.split(" ").slice(-1)[0] || full;
 const avg = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN);
 const parseRec = (s: string) => { const m = s.match(/(\d+)\s*-\s*(\d+)/); return m ? { w: +m[1], l: +m[2] } : null; };
 
-export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standings: NbaStanding[]): TeamTipModel | null {
+export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standings: NbaStanding[], f?: GameForecast, meetings: Meeting[] = []): TeamTipModel | null {
   const g: NbaGame = row.game;
   const H = g.homeTeam.abbreviation.toUpperCase(), A = g.awayTeam.abbreviation.toUpperCase();
   const fullName = (t: NbaGame["homeTeam"]) => (t.name.startsWith(t.city) ? t.name : `${t.city} ${t.name}`);
@@ -51,7 +53,7 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
     const covers = (margin: number, mine: boolean) => (mine ? margin + hc > 0 : margin < hc);
     for (const abbr of [team, other]) {
       const games = last(abbr), mine = abbr === team;
-      const tiles = games.map((x) => tile(abbr, x, `${x.pointsScored}:${x.pointsAllowed}`, m === "winner" ? (mine ? x.result === "W" : x.result === "L") : covers(x.pointsScored - x.pointsAllowed, mine)));
+      const tiles = games.map((x) => tile(abbr, x, `${x.pointsScored}:${x.pointsAllowed}`, m === "winner" ? x.result === "W" : covers(x.pointsScored - x.pointsAllowed, mine)));
       const wins = games.filter((x) => x.result === "W").length;
       sections.push({
         abbr, title: `${nick(names[abbr])}: ${m === "winner" ? "Siege" : mine ? `Handicap ${hc > 0 ? "+" : ""}${de(hc)}` : "Ergebnisse"}`,
@@ -88,15 +90,75 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
     if (row.forecast !== undefined) footer.push(" · Prognose ", { b: de(row.forecast) });
   }
 
+  // ---------- Warum? ----------
+  const reasons: (TipReason & { w: number })[] = [];
+  const B = (x: string) => ({ b: x });
+  const nT = nick(names[team]), nO = nick(names[other]);
+  // Richtung: spricht ein Punkt FÜR den Tipp? (bei Unter/Gegner umgedreht)
+  const forTeam = m === "winner" || m === "handicap" ? true : m === "team_total" ? over : over; // Teampunkte: mehr Punkte = Über
+  // Form letzte 5
+  const l5 = (abbr: string) => last(abbr).slice(0, 5);
+  const w5 = (abbr: string) => l5(abbr).filter((x) => x.result === "W").length;
+  if (m === "winner" || m === "handicap") {
+    const dT = avg(last(team).map((x) => x.pointsScored - x.pointsAllowed)), dO = avg(last(other).map((x) => x.pointsScored - x.pointsAllowed));
+    if (Number.isFinite(dT) && Number.isFinite(dO)) reasons.push({ w: 8, good: dT > dO, seg: ["Punktedifferenz letzte 10: ", B(`${nT} ${dT > 0 ? "+" : ""}${de(dT)}`), " gegen ", B(`${nO} ${dO > 0 ? "+" : ""}${de(dO)}`), " pro Spiel."] });
+    reasons.push({ w: 5, good: w5(team) >= w5(other), seg: ["Form letzte 5: ", B(`${nT} ${w5(team)}-${5 - w5(team)}`), ", ", B(`${nO} ${w5(other)}-${5 - w5(other)}`), "."] });
+  }
+  // Direkte Duelle
+  const mt = meetings.slice(0, 5);
+  if (mt.length) {
+    if (m === "winner" || m === "handicap") {
+      const wins = mt.filter((x) => x.winner === team).length;
+      const last1 = mt[0], sT = last1.homeAbbreviation === team ? last1.homeScore : last1.awayScore, sO = last1.homeAbbreviation === team ? last1.awayScore : last1.homeScore;
+      reasons.push({ w: 7, good: wins / mt.length >= 0.5, seg: ["Direkte Duelle: ", B(`${nT} gewann ${wins} von ${mt.length}`), `, zuletzt ${sT}:${sO} (${new Date(last1.date).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" })}).`] });
+    } else {
+      const vals = mt.map((x) => (m === "total" ? x.homeScore + x.awayScore : x.homeAbbreviation === team ? x.homeScore : x.awayScore));
+      const hits = vals.filter((v) => (over ? v >= line : v <= line)).length;
+      reasons.push({ w: 7, good: hits / vals.length >= 0.5, seg: [`Direkte Duelle: ${m === "total" ? "Gesamtpunkte" : `${nT} erzielte`} `, B(vals.join(", ")), ` – ${hits} von ${vals.length} ${over ? "über" : "unter"} ${de(line)}.`] });
+    }
+  }
+  // Prognose
+  const tp = (abbr: string) => f?.teamPointsProjections?.find((x) => x.teamAbbreviation.toUpperCase() === abbr)?.projectedPoints;
+  const pT = tp(team), pO = tp(other);
+  if (pT !== undefined && pO !== undefined) {
+    if (m === "team_total") reasons.push({ w: 9, good: over ? pT >= line : pT <= line, seg: ["Prognose: ", B(`${nT} ${de(pT)} Punkte`), ` – ${de(Math.abs(pT - line))} ${pT >= line ? "über" : "unter"} der Linie.`] });
+    else if (m === "total") reasons.push({ w: 9, good: over ? pT + pO >= line : pT + pO <= line, seg: ["Prognose: ", B(`${de(pT + pO)} Punkte`), ` gesamt (${A === team ? `${de(pT)}:${de(pO)}` : `${de(pO)}:${de(pT)}`}).`] });
+    else reasons.push({ w: 9, good: m === "winner" ? pT > pO : pT - pO + line > 0, seg: ["Prognose: ", B(`${nT} ${de(pT)} : ${de(pO)} ${nO}`), m === "handicap" ? ` – Handicap ${line > 0 ? "+" : ""}${de(line)} ${pT - pO + line > 0 ? "hält" : "wackelt"}.` : "."] });
+  }
+  // Ausfälle
+  const outOf = (abbr: string) => (f?.injuries ?? []).filter((i) => i.status === "OUT" && i.teamAbbreviation?.toUpperCase() === abbr)
+    .map((i) => ({ n: i.playerName.split(" ").slice(1).join(" ") || i.playerName, ppg: f?.playerProjections.find((p) => p.id === i.playerId)?.seasonAverage ?? 0 }))
+    .filter((x) => x.ppg >= 12).sort((a, b) => b.ppg - a.ppg);
+  for (const abbr of [team, other]) {
+    const o = outOf(abbr);
+    if (!o.length) continue;
+    const pts = o.reduce((a, x) => a + x.ppg, 0);
+    const bad = abbr === team ? (m === "winner" || m === "handicap" || (m === "team_total" && over) || (m === "total" && over)) : (m === "total" ? !over : m === "team_total" ? !over : false);
+    reasons.push({ w: 8, good: !bad, seg: [`${nick(names[abbr])} ohne `, B(o.slice(0, 3).map((x) => x.n).join(", ")), ` (zusammen ${de(pts)} Pkt. im Schnitt).`] });
+  }
+  // Ruhetage
+  const rest = f?.rest;
+  const b2b = (abbr: string) => (abbr === H ? rest?.home : rest?.away)?.backToBack;
+  if (b2b(team)) reasons.push({ w: 5, good: m === "total" || m === "team_total" ? !over : false, seg: [`${nT} spielt Back-to-Back (gestern schon im Einsatz).`] });
+  if (b2b(other)) reasons.push({ w: 5, good: m === "winner" || m === "handicap" ? true : over, seg: [`${nO} spielt Back-to-Back – müde Beine.`] });
+  void forTeam;
+
   const codes = new Set([H, A, ...sections.flatMap((s) => s.tiles.map((t) => t.opp))]);
   return {
     title, away: A, home: H, awayName: names[A], homeName: names[H], team,
     logos: Object.fromEntries([...codes].filter(Boolean).map((c) => [c, teamLogo(c)])),
     ranks: Object.fromEntries([...codes].map((c) => [c, rankOf(c)])),
     when: g.date ? new Date(g.date) : undefined, odds: row.odds, chance: row.chance, what: row.label,
-    sections, footer,
+    sections, footer, reasons: reasons.sort((a, b) => b.w - a.w).slice(0, 5).map(({ seg, good }) => ({ seg, good })),
   };
 }
 
 let standingsCache: Promise<NbaStanding[]> | null = null;
 export const loadStandings = () => (standingsCache ??= fetch("/api/nba-standings").then((r) => (r.ok ? r.json() : [])).catch(() => []));
+
+const h2hCache = new Map<string, Promise<Meeting[]>>();
+export const loadMeetings = (teamId: string, oppId: string) => {
+  const k = `${teamId}-${oppId}`;
+  if (!h2hCache.has(k)) h2hCache.set(k, fetch(`/api/h2h?team=${teamId}&opponent=${oppId}`).then((r) => (r.ok ? r.json() : {})).then((d) => (Array.isArray(d?.meetings) ? d.meetings : [])).catch(() => []));
+  return h2hCache.get(k)!;
+};

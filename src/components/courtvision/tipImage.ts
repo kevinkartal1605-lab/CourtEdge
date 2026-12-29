@@ -91,7 +91,8 @@ export async function tipAsImage(t: TipModel): Promise<Blob> {
   const reasonLines = t.reasons.map((r) => wrapSegs(tmp, r.seg, reasonSize, innerW - 70));
   const whyH = t.reasons.length ? 80 + reasonLines.reduce((a, l) => a + l.length * reasonLH + 16, 0) + 10 : 130;
   const headH = 300, oddsH = 130, gridH = t.games.length ? 70 + Math.ceil(t.games.length / 5) * 150 : 0, avgH = t.seasonAvg !== undefined ? 90 : 0;
-  const cardH = IN + headH + 24 + oddsH + 28 + whyH + 34 + gridH + (avgH ? 20 + avgH : 0) + IN;
+  const duelH = t.duels?.length ? 70 + 150 + 20 : 0;
+  const cardH = IN + headH + 24 + oddsH + 28 + whyH + 34 + duelH + gridH + (avgH ? 20 + avgH : 0) + IN;
   const H = P * 2 + cardH + 60;
 
   const canvas = document.createElement("canvas");
@@ -177,6 +178,34 @@ export async function tipAsImage(t: TipModel): Promise<Blob> {
   });
   y += whyH + 34;
 
+  // --- Duelle gegen den Gegner
+  const gap0 = 16, cw0 = (innerW - 4 * gap0) / 5;
+  const drawTile = (g: { val: string; ok: boolean; ha: string; opp: string; date: string }, cx: number, cy: number, glow: boolean) => {
+    const ch = 134;
+    if (glow) { ctx.shadowColor = K.glow; ctx.shadowBlur = 24; }
+    rr(ctx, cx, cy, cw0, ch, 18); ctx.fillStyle = g.ok ? K.green : K.red; ctx.fill(); ctx.shadowBlur = 0;
+    if (glow) { ctx.lineWidth = 5; ctx.strokeStyle = K.glow; ctx.stroke(); }
+    ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+    ctx.font = font(900, 44); const vw = ctx.measureText(g.val).width;
+    ctx.font = font(700, 22); const uw = t.yesNo ? 0 : ctx.measureText(` ${t.unit}`).width;
+    ctx.font = font(900, 44); ctx.fillText(g.val, cx + cw0 / 2 - uw / 2, cy + 52);
+    if (!t.yesNo) { ctx.font = font(700, 22); ctx.textAlign = "left"; ctx.fillText(` ${t.unit}`, cx + cw0 / 2 + vw / 2 - uw / 2, cy + 52); ctx.textAlign = "center"; }
+    const li = logo(g.opp);
+    ctx.font = font(800, 24);
+    const label = `${g.ha} `, lw = ctx.measureText(label).width, ow = ctx.measureText(g.opp).width, iw = li ? 30 : 0;
+    let lx = cx + cw0 / 2 - (lw + iw + ow) / 2;
+    ctx.textAlign = "left"; ctx.fillText(label, lx, cy + 92); lx += lw;
+    if (li) { ctx.drawImage(li, lx, cy + 70, 26, 26); lx += iw; }
+    ctx.fillText(g.opp, lx, cy + 92);
+    ctx.textAlign = "center"; ctx.font = font(700, 22); ctx.globalAlpha = 0.9; ctx.fillText(g.date, cx + cw0 / 2, cy + 122); ctx.globalAlpha = 1;
+    ctx.textAlign = "left";
+  };
+  if (t.duels?.length) {
+    ctx.font = font(900, 32); ctx.fillStyle = K.text; ctx.fillText(`Duelle gegen ${t.oppName}`, x0, y + 34, innerW);
+    t.duels.forEach((g, i) => drawTile(g, x0 + i * (cw0 + gap0), y + 60, i === 0));
+    y += duelH;
+  }
+
   // --- Letzte 10
   if (t.games.length) {
     ctx.font = font(900, 32); ctx.fillStyle = K.text; ctx.fillText(`Letzte ${t.games.length} Spiele · ${t.word}${t.yesNo ? "" : ` (Ziel ${t.target})`}`, x0, y + 34);
@@ -235,11 +264,21 @@ export async function teamTipAsImage(t: TeamTipModel): Promise<Blob> {
   const logo = (c: string) => imgs[codes.indexOf(c)] ?? null;
   const cardX = P, cardW = W - 2 * P, innerW = cardW - 2 * IN;
   const headH = 330, secTitleH = 64, tileH = 128, gap = 14, rows = (n: number) => Math.ceil(n / 5);
-  const secH = t.sections.reduce((a, sct) => a + secTitleH + rows(sct.tiles.length) * (tileH + gap) + 26, 0);
   const tmpc = document.createElement("canvas").getContext("2d")!;
+  // Abschnittstitel und Kennzahlen: passt beides nicht in eine Zeile, kommen die Zahlen darunter
+  const statW = (sct: TeamTipModel["sections"][number]) => {
+    tmpc.font = font(600, 24); let w = tmpc.measureText(` letzte ${sct.tiles.length}`).width;
+    tmpc.font = font(900, 34); w += tmpc.measureText(sct.last).width + 18;
+    if (sct.season) { w += tmpc.measureText(sct.season).width; tmpc.font = font(600, 24); w += tmpc.measureText(" Saison").width; }
+    return w;
+  };
+  const twoLine = (sct: TeamTipModel["sections"][number]) => { tmpc.font = font(900, 32); return 50 + tmpc.measureText(sct.title).width + 24 + statW(sct) > innerW; };
+  const secH = t.sections.reduce((a, sct) => a + secTitleH + (twoLine(sct) ? 44 : 0) + rows(sct.tiles.length) * (tileH + gap) + 26, 0);
+  const reasonLines = t.reasons.map((r) => wrapSegs(tmpc, r.seg, 28, innerW - 70));
+  const whyH = t.reasons.length ? 76 + reasonLines.reduce((a, l) => a + l.length * 39 + 12, 0) + 8 : 0;
   const footLines = wrapSegs(tmpc, t.footer, 28, innerW - 40).slice(0, 3);
   const footH = 44 + footLines.length * 40;
-  const cardH = IN + headH + secH + footH + IN;
+  const cardH = IN + headH + (whyH ? whyH + 26 : 0) + secH + footH + IN;
   const H = P * 2 + cardH + 60;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
@@ -296,12 +335,26 @@ export async function teamTipAsImage(t: TeamTipModel): Promise<Blob> {
     ctx.font = font(800, ws); ctx.fillStyle = "#fff"; ctx.fillText(`🕐 ${wt}`, tx + 15, gy + 55);
   }
   y += headH;
+  // Warum?
+  if (whyH) {
+    rr(ctx, x0, y, innerW, whyH, 24); ctx.fillStyle = K.greenSoft; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = K.border; ctx.stroke();
+    ctx.font = font(900, 34); ctx.fillStyle = K.green; ctx.fillText("Warum?", x0 + 30, y + 52);
+    let ry = y + 98;
+    t.reasons.forEach((r, i) => {
+      rr(ctx, x0 + 30, ry - 21, 15, 15, 4); ctx.fillStyle = r.good ? K.green : K.red; ctx.fill();
+      for (const line of reasonLines[i]) { drawWords(ctx, line, x0 + 60, ry, 28); ry += 39; }
+      ry += 12;
+    });
+    y += whyH + 26;
+  }
   // Abschnitte
   const cw = (innerW - 4 * gap) / 5;
   for (const sct of t.sections) {
     const li = logo(sct.abbr); if (li) ctx.drawImage(li, x0, y + 8, 40, 40);
-    ctx.font = font(900, 32); ctx.fillStyle = K.text; ctx.fillText(sct.title, x0 + 50, y + 40, innerW * 0.5);
-    // rechts: Saison + letzte 10
+    ctx.font = font(900, 32); ctx.fillStyle = K.text; ctx.fillText(sct.title, x0 + 50, y + 40, innerW - 60);
+    // rechts: Saison + letzte 10 (bei langem Titel in der Zeile darunter)
+    const two = twoLine(sct);
+    if (two) y += 44;
     ctx.textAlign = "right";
     let rx = x0 + innerW;
     ctx.font = font(600, 24); ctx.fillStyle = K.muted; const l10 = ` letzte ${sct.tiles.length}`; ctx.fillText(l10, rx, y + 40); rx -= ctx.measureText(l10).width;

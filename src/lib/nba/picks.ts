@@ -447,7 +447,7 @@ export function calculateTotalPick(
   const result = calculateHistoricalPick(history, value, undefined, true, undefined, usual + 2, usual - 8);
   return {
     id: `total-${gameId}`, gameId, gameLabel, type: "Gesamtpunkte",
-    name: "Spiel Gesamtpunkte", value, line: result.line,
+    name: `Gesamtpunkte ${gameLabel.replace(" vs. ", " @ ")}`, value, line: result.line,
     direction: result.direction, market: "TOTAL",
     quality: result.sampleSize >= 12 ? "high" : result.sampleSize >= 7 ? "medium" : result.sampleSize >= 5 ? "low" : "unknown",
     hitRate: result.hitRate, sampleSize: result.sampleSize, recentValues: history,
