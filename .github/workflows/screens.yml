@@ -20,26 +20,23 @@ jobs:
                   pg.on("pageerror", lambda e: print("PAGEERROR", e))
                   pg.set_default_timeout(30000)
                   await pg.goto("https://courtedge.kevinkartal1605.workers.dev/analyse", wait_until="networkidle"); await pg.wait_for_timeout(6000)
-                  c = await pg.evaluate("""() => { const b=[...document.querySelectorAll('button')].find(e=>e.textContent.trim().startsWith('Sieg (')); b?.click(); return b?.textContent }""")
-                  print("CHIP", c); await pg.wait_for_timeout(1500)
-                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); els[0]?.scrollIntoView(); els[0]?.click(); }"""); await pg.wait_for_timeout(4000)
-                  await pg.screenshot(path="s1.png")
+                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); els[2]?.scrollIntoView(); els[2]?.click(); }"""); await pg.wait_for_timeout(6000)
+                  await pg.screenshot(path="s1.png", full_page=False)
+                  await pg.mouse.wheel(0, 900); await pg.wait_for_timeout(800); await pg.screenshot(path="s2.png")
                   try:
                       async with pg.expect_download(timeout=30000) as dl:
                           await pg.get_by_text("Als Bild teilen").click()
-                      d = await dl.value; await d.save_as("s2.png"); print("DL", d.suggested_filename)
+                      d = await dl.value; await d.save_as("s3.png"); print("DL", d.suggested_filename)
                   except Exception as e: print("DLERR", e)
                   await pg.evaluate("() => document.querySelector('[role=dialog]')?.click()"); await pg.wait_for_timeout(1000)
-                  c = await pg.evaluate("""() => { const b=[...document.querySelectorAll('button')].find(e=>e.textContent.trim().startsWith('Teampunkte (')); b?.click(); return b?.textContent }""")
+                  c = await pg.evaluate("""() => { const b=[...document.querySelectorAll('button')].find(e=>e.textContent.trim().startsWith('Sieg (')); b?.click(); return b?.textContent }""")
                   print("CHIP", c); await pg.wait_for_timeout(1500)
-                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); els[0]?.scrollIntoView(); els[0]?.click(); }"""); await pg.wait_for_timeout(4000)
-                  await pg.screenshot(path="s3.png")
+                  await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); els[1]?.scrollIntoView(); els[1]?.click(); }"""); await pg.wait_for_timeout(5000)
                   try:
                       async with pg.expect_download(timeout=30000) as dl:
                           await pg.get_by_text("Als Bild teilen").click()
                       d = await dl.value; await d.save_as("s4.png"); print("DL", d.suggested_filename)
                   except Exception as e: print("DLERR", e)
-                  await pg.evaluate("() => document.querySelector('[role=dialog]')?.click()"); await pg.wait_for_timeout(1000)
                   await b.close()
           asyncio.run(main())
           PY
