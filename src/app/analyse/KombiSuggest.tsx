@@ -83,6 +83,9 @@ function build(cands: KombiCand[], n: number, target: number, sameGame = false, 
     }
   };
   walk(0, pinOdds, pinChance);
+  // Nichts im Rahmen? Dann nach oben offen (z. B. 5er aus Tipps zu je 1,5 liegt über dem Rahmen,
+  // soll aber trotzdem kommen – die Zielquote ist ja „ab“)
+  if (!found.length) { hiB = Infinity; walk(0, pinOdds, pinChance); }
   // Festgehaltene Tipps sprengen den Quotenrahmen? Dann ohne Rahmen die sicherste Ergänzung
   if (!found.length && pinned.length) { loB = 0; hiB = Infinity; walk(0, pinOdds, pinChance); }
   found.sort((a, b) => b.chance - a.chance || b.chance * b.odds - a.chance * a.odds);
