@@ -262,7 +262,7 @@ export default function CombinedPicks({
   const playerName = (pick: Pick, fontSize: number) => (
     <>
       {playerNameOnly(pick, fontSize)}
-      {onAnalyse && pick.type === "Spieler" && (canAnalyse ? canAnalyse(pick) : true) && (
+      {onAnalyse && (canAnalyse ? canAnalyse(pick) : pick.type === "Spieler") && (
         <button type="button" onClick={(event) => { event.stopPropagation(); onAnalyse(pick); }}
           style={{ all: "unset", cursor: "pointer", marginLeft: 8, fontSize: Math.max(11, fontSize - 3), fontWeight: 800, color: "#e8b339", whiteSpace: "nowrap" }}>
           Analyse ›

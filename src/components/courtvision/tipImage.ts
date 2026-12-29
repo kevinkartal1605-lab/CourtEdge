@@ -4,6 +4,7 @@
  */
 import { shareImage, type ShareOutcome } from "./shareSlip";
 import { de, whenText, type Seg, type TipModel } from "./tipModel";
+import type { TeamTipModel } from "./teamTip";
 
 const W = 1080, P = 44, IN = 34;
 const K = {
@@ -225,4 +226,119 @@ export async function shareTipImage(t: TipModel): Promise<ShareOutcome> {
   const blob = await tipAsImage(t);
   const file = `${t.name.replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, "-")}-${t.target.replace(/[^\p{L}\p{N}+]/gu, "")}.png`;
   return shareImage(blob, file, `${t.name} · ${t.what} · Betano ${de(t.odds, 2)}`);
+}
+
+/* ---------- Team-Tipp (Sieg, Handicap, Team-/Gesamtpunkte) ---------- */
+export async function teamTipAsImage(t: TeamTipModel): Promise<Blob> {
+  const codes = Object.keys(t.logos);
+  const imgs = await Promise.all(codes.map((c) => loadImage(t.logos[c])));
+  const logo = (c: string) => imgs[codes.indexOf(c)] ?? null;
+  const cardX = P, cardW = W - 2 * P, innerW = cardW - 2 * IN;
+  const headH = 330, secTitleH = 64, tileH = 128, gap = 14, rows = (n: number) => Math.ceil(n / 5);
+  const secH = t.sections.reduce((a, sct) => a + secTitleH + rows(sct.tiles.length) * (tileH + gap) + 26, 0);
+  const tmpc = document.createElement("canvas").getContext("2d")!;
+  const footLines = wrapSegs(tmpc, t.footer, 28, innerW - 40).slice(0, 3);
+  const footH = 44 + footLines.length * 40;
+  const cardH = IN + headH + secH + footH + IN;
+  const H = P * 2 + cardH + 60;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = K.page; ctx.fillRect(0, 0, W, H);
+  rr(ctx, cardX, P, cardW, cardH, 40); ctx.fillStyle = K.coral; ctx.fill();
+  rr(ctx, cardX, P + 8, cardW, cardH - 8, 40); ctx.fillStyle = K.card; ctx.fill();
+  const x0 = cardX + IN;
+  let y = P + IN;
+  const other = t.team === t.home ? t.away : t.home;
+  // Logos + Platz links
+  const badge = (abbr: string, cx: number, by: number) => {
+    const r = t.ranks[abbr]; if (!r) return;
+    ctx.font = font(900, 26); const txt = `Platz ${r}`; const bw = ctx.measureText(txt).width + 22;
+    rr(ctx, cx - bw / 2, by, bw, 38, 9); ctx.fillStyle = K.dark; ctx.fill();
+    ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText(txt, cx, by + 28);
+    ctx.font = font(700, 20); ctx.fillStyle = K.muted; ctx.fillText("von 30", cx, by + 60); ctx.textAlign = "left";
+  };
+  const lx = x0 + 60;
+  const l1 = logo(t.team), l2 = logo(other);
+  if (l1) ctx.drawImage(l1, lx - 50, y, 100, 100);
+  badge(t.team, lx, y + 104);
+  if (l2) ctx.drawImage(l2, lx - 45, y + 180, 90, 90);
+  badge(other, lx, y + 274);
+  // Betano rechts
+  const bw = 230, bx = cardX + cardW - IN - bw;
+  rr(ctx, bx, y + 40, bw, 130, 20); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#e2ddd5"; ctx.stroke();
+  ctx.fillStyle = K.coral; ctx.fillRect(bx + 10, y + 164, bw - 20, 6);
+  ctx.textAlign = "center"; ctx.font = font(700, 26); ctx.fillStyle = K.muted; ctx.fillText("Betano", bx + bw / 2, y + 80);
+  ctx.font = font(900, 62); ctx.fillStyle = K.text; ctx.fillText(t.odds ? de(t.odds, 2) : "–", bx + bw / 2, y + 145); ctx.textAlign = "left";
+  // Mitte
+  const tx = x0 + 150, tw = bx - 20 - tx;
+  ctx.font = font(800, 26); const pill = "🏀 Basketball · NBA"; const pw = ctx.measureText(pill).width + 30;
+  rr(ctx, tx, y, pw, 46, 10); ctx.fillStyle = K.greenSoft; ctx.fill(); ctx.fillStyle = K.green; ctx.fillText(pill, tx + 15, y + 33);
+  // Titel (max. 2 Zeilen)
+  ctx.font = font(900, 46); ctx.fillStyle = K.text;
+  const words = t.title.split(" "); const lines: string[] = []; let cur = "";
+  for (const w of words) { const nx = cur ? `${cur} ${w}` : w; if (ctx.measureText(nx).width > tw && cur) { lines.push(cur); cur = w; } else cur = nx; }
+  if (cur) lines.push(cur);
+  lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, tx, y + 100 + i * 52, tw));
+  let gy = y + 100 + Math.min(2, lines.length) * 52 + 4;
+  let gx = tx;
+  ctx.font = font(600, 26);
+  for (const [i, a] of [t.away, t.home].entries()) {
+    const li = logo(a); if (li) { ctx.drawImage(li, gx, gy - 26, 30, 30); gx += 36; }
+    const nm = i ? t.homeName : t.awayName; ctx.fillStyle = K.muted; ctx.fillText(nm, gx, gy, tw); gx += Math.min(tw, ctx.measureText(nm).width) + 10;
+    if (!i) { ctx.fillText("@", gx, gy); gx += ctx.measureText("@").width + 10; }
+    if (gx > tx + tw - 120 && !i) { gx = tx; gy += 38; }
+  }
+  const wt = whenText({ when: t.when } as TipModel);
+  if (wt) {
+    const ws = fitText(ctx, `🕐 ${wt}`, 800, 28, tw - 30);
+    rr(ctx, tx, gy + 18, Math.min(tw, ctx.measureText(`🕐 ${wt}`).width + 30), 54, 12); ctx.fillStyle = K.dark; ctx.fill();
+    ctx.font = font(800, ws); ctx.fillStyle = "#fff"; ctx.fillText(`🕐 ${wt}`, tx + 15, gy + 55);
+  }
+  y += headH;
+  // Abschnitte
+  const cw = (innerW - 4 * gap) / 5;
+  for (const sct of t.sections) {
+    const li = logo(sct.abbr); if (li) ctx.drawImage(li, x0, y + 8, 40, 40);
+    ctx.font = font(900, 32); ctx.fillStyle = K.text; ctx.fillText(sct.title, x0 + 50, y + 40, innerW * 0.5);
+    // rechts: Saison + letzte 10
+    ctx.textAlign = "right";
+    let rx = x0 + innerW;
+    ctx.font = font(600, 24); ctx.fillStyle = K.muted; const l10 = ` letzte ${sct.tiles.length}`; ctx.fillText(l10, rx, y + 40); rx -= ctx.measureText(l10).width;
+    ctx.font = font(900, 34); ctx.fillStyle = K.text; ctx.fillText(sct.last, rx, y + 40); rx -= ctx.measureText(sct.last).width + 18;
+    if (sct.season) { ctx.font = font(600, 24); ctx.fillStyle = K.muted; ctx.fillText(" Saison", rx, y + 40); rx -= ctx.measureText(" Saison").width; ctx.font = font(900, 34); ctx.fillStyle = K.text; ctx.fillText(sct.season, rx, y + 40); }
+    ctx.textAlign = "left";
+    y += secTitleH;
+    sct.tiles.forEach((g, i) => {
+      const cx = x0 + (i % 5) * (cw + gap), cy = y + Math.floor(i / 5) * (tileH + gap);
+      if (g.hi) { ctx.shadowColor = K.glow; ctx.shadowBlur = 24; }
+      rr(ctx, cx, cy, cw, tileH, 18); ctx.fillStyle = g.ok ? K.green : K.red; ctx.fill(); ctx.shadowBlur = 0;
+      if (g.hi) { ctx.lineWidth = 5; ctx.strokeStyle = K.glow; ctx.stroke(); }
+      ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+      const vs = fitText(ctx, g.val, 900, 44, cw - 14); ctx.font = font(900, vs); ctx.fillText(g.val, cx + cw / 2, cy + 50);
+      const ol = logo(g.opp); ctx.font = font(800, 24);
+      const lab = `${g.ha} `, lw = ctx.measureText(lab).width, ow = ctx.measureText(g.opp).width, iw = ol ? 30 : 0;
+      let px = cx + cw / 2 - (lw + iw + ow) / 2; ctx.textAlign = "left";
+      ctx.fillText(lab, px, cy + 88); px += lw;
+      if (ol) { ctx.drawImage(ol, px, cy + 66, 26, 26); px += iw; }
+      ctx.fillText(g.opp, px, cy + 88);
+      ctx.textAlign = "center"; ctx.font = font(g.hi ? 800 : 600, 22); ctx.fillText(g.sub, cx + cw / 2, cy + 116);
+      ctx.textAlign = "left";
+    });
+    y += rows(sct.tiles.length) * (tileH + gap) + 26;
+  }
+  // Fußzeile
+  rr(ctx, x0, y, innerW, footH - 10, 18); ctx.fillStyle = K.grey; ctx.fill();
+  footLines.forEach((line, i) => {
+    const lw2 = line.reduce((a, w) => { ctx.font = font(w.b ? 800 : 500, 28); return a + ctx.measureText(w.t).width; }, 0);
+    drawWords(ctx, line, x0 + innerW / 2 - lw2 / 2, y + 44 + i * 40, 28);
+  });
+  ctx.textAlign = "center"; ctx.font = font(800, 26); ctx.fillStyle = "#8a8a8a";
+  ctx.fillText(`CourtEdge · Chance laut Modell ${Math.round(t.chance * 100)} % · keine Garantie`, W / 2, H - 36);
+  return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("kein Bild"))), "image/png"));
+}
+
+export async function shareTeamTipImage(t: TeamTipModel): Promise<ShareOutcome> {
+  const blob = await teamTipAsImage(t);
+  return shareImage(blob, `${t.title.replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, "-")}.png`, `${t.title} · Betano ${t.odds ? de(t.odds, 2) : ""}`);
 }

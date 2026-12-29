@@ -5,11 +5,12 @@
  * den Gegner, „Warum?“-Gründe aus den echten Daten und die letzten 10 Spiele als Kacheln.
  * Teilen als Bild über tipImage.ts.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Share2, X } from "lucide-react";
 import type { Row } from "@/lib/analyse/nba";
-import { buildTipModel, de, whenText, type Seg, type TipData, type TipModel } from "./tipModel";
-import { shareTipImage } from "./tipImage";
+import { buildTipModel, de, isPlayerMarket, whenText, type Seg, type TipData, type TipModel } from "./tipModel";
+import { buildTeamTipModel, loadStandings, type NbaStanding, type TeamTipModel } from "./teamTip";
+import { shareTipImage, shareTeamTipImage } from "./tipImage";
 import { shareMessage } from "./shareSlip";
 
 export type { TipData } from "./tipModel";
@@ -23,7 +24,15 @@ const Logo = ({ src, size }: { src?: string; size: number }) => (src ? <img src=
 
 const Segs = ({ seg }: { seg: Seg[] }) => <>{seg.map((s, i) => (typeof s === "string" ? <span key={i}>{s}</span> : <b key={i} style={{ color: C.green }}>{s.b}</b>))}</>;
 
-export function TipAnalysis({ row, nba, model, onClose, onAdd, added }: { row?: Row; nba?: TipData; model?: TipModel; onClose: () => void; onAdd?: () => void; added?: boolean }) {
+type Props = { row?: Row; nba?: TipData; model?: TipModel; onClose: () => void; onAdd?: () => void; added?: boolean };
+
+/** Spieler-Tipp → Spieler-Karte, Sieg/Handicap/Team-/Gesamtpunkte → Team-Karte */
+export function TipAnalysis(props: Props) {
+  if (!props.model && props.row && !isPlayerMarket(props.row.market)) return <TeamTipAnalysis {...props} />;
+  return <PlayerTipAnalysis {...props} />;
+}
+
+function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
   const t = useMemo(() => model ?? buildTipModel(row!, nba!), [model, row, nba]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -134,5 +143,95 @@ function Box({ title, big, color, glow, children }: { title: string; big: string
       <div style={{ fontSize: 24, fontWeight: 900, color, lineHeight: 1.15 }}>{big}</div>
       {children}
     </div>
+  );
+}
+
+/* ---------- Team-Tipps ---------- */
+
+function Shell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div role="dialog" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.72)", overflowY: "auto", padding: "16px 10px 40px" }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: 560, margin: "0 auto", background: C.bg, border: `1px solid ${C.border}`, borderTop: `4px solid ${C.gold}`, borderRadius: 18, padding: 16, color: C.text, display: "grid", gap: 14 }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function TeamTipAnalysis({ row, nba, onClose, onAdd, added }: Props) {
+  const [standings, setStandings] = useState<NbaStanding[] | null>(null);
+  useEffect(() => { let ok = true; loadStandings().then((s) => { if (ok) setStandings(s); }); return () => { ok = false; }; }, []);
+  const t: TeamTipModel | null = useMemo(() => (row && standings ? buildTeamTipModel(row, nba?.teamStats ?? [], standings) : null), [row, nba, standings]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  if (!standings) return <Shell onClose={onClose}><div style={{ color: C.muted }}>Analyse lädt …</div></Shell>;
+  if (!t) return <Shell onClose={onClose}><div style={{ color: C.muted }}>Für diesen Tipp gibt es keine Team-Daten.</div><button type="button" onClick={onClose} style={{ border: 0, background: "transparent", color: C.gold, fontWeight: 800 }}>Schließen</button></Shell>;
+  const share = async () => {
+    setBusy(true); setMsg("");
+    try { const out = await shareTeamTipImage(t); setMsg(out === "cancelled" ? "" : shareMessage[out]); }
+    catch { setMsg("Bild konnte nicht erstellt werden."); }
+    setBusy(false);
+  };
+  const rankBadge = (abbr: string) => t.ranks[abbr] ? <div style={{ fontSize: 11, color: C.muted, textAlign: "center" }}><b style={{ background: "#1f3a2e", color: "#fff", borderRadius: 6, padding: "1px 5px" }}>Platz {t.ranks[abbr]}</b><br />von 30</div> : null;
+  return (
+    <Shell onClose={onClose}>
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+        <div style={{ display: "grid", gap: 6, justifyItems: "center", flexShrink: 0 }}>
+          <Logo src={t.logos[t.team]} size={48} />{rankBadge(t.team)}
+          <Logo src={t.logos[t.team === t.home ? t.away : t.home]} size={40} />{rankBadge(t.team === t.home ? t.away : t.home)}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>🏀 NBA · Tipp-Analyse</div>
+          <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.15 }}>{t.title}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, color: C.muted, fontSize: 13, marginTop: 4, flexWrap: "wrap" }}>
+            <Logo src={t.logos[t.away]} size={16} />{t.awayName}<span>@</span><Logo src={t.logos[t.home]} size={16} />{t.homeName}
+          </div>
+          {t.when && <div style={{ display: "inline-block", marginTop: 6, background: "#2a1214", borderRadius: 8, padding: "3px 8px", fontSize: 13, fontWeight: 800 }}>🕐 {whenText({ when: t.when } as TipModel)}</div>}
+        </div>
+        <div style={{ textAlign: "center", border: `1px solid ${C.border}`, borderRadius: 12, padding: "6px 10px", background: C.card }}>
+          <div style={{ fontSize: 11, color: C.muted }}>Betano</div>
+          <div style={{ fontSize: 24, fontWeight: 900 }}>{t.odds ? de(t.odds, 2) : "–"}</div>
+          <div style={{ fontSize: 11, color: C.muted }}>{Math.round(t.chance * 100)} %</div>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Schließen" style={{ border: 0, background: "transparent", color: C.muted, cursor: "pointer", padding: 2 }}><X size={22} /></button>
+      </div>
+
+      {t.sections.map((sec) => (
+        <div key={sec.abbr + sec.title}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+            <Logo src={t.logos[sec.abbr]} size={20} /><b style={{ fontSize: 15 }}>{sec.title}</b>
+            <span style={{ marginLeft: "auto", fontSize: 13, color: C.muted }}>
+              {sec.season && <><b style={{ color: C.text, fontSize: 16 }}>{sec.season}</b> Saison · </>}<b style={{ color: C.text, fontSize: 16 }}>{sec.last}</b> letzte {sec.tiles.length}
+            </span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+            {sec.tiles.map((g, i) => (
+              <div key={i} style={{ background: g.ok ? "#1d7a52" : "#b8432f", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.hi ? `0 0 0 2px ${C.glow}` : "none" }}>
+                <div style={{ fontWeight: 900, fontSize: g.val.length > 5 ? 15 : 19 }}>{g.val}</div>
+                <div style={{ fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>{g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}</div>
+                <div style={{ fontSize: 10, opacity: 0.85 }}>{g.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      <div style={{ background: "#241012", borderRadius: 10, padding: "8px 10px", textAlign: "center", fontSize: 14 }}><Segs seg={t.footer} /></div>
+
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" onClick={share} disabled={busy}
+          style={{ flex: 1, border: `1px solid ${C.gold}`, borderRadius: 999, padding: "12px 10px", fontWeight: 900, fontSize: 15, cursor: busy ? "default" : "pointer", background: "transparent", color: C.gold, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+          <Share2 size={17} /> {busy ? "Bild wird erstellt …" : "Als Bild teilen"}
+        </button>
+        {onAdd && (
+          <button type="button" onClick={onAdd} disabled={added}
+            style={{ flex: 1, border: 0, borderRadius: 999, padding: "12px 10px", fontWeight: 900, fontSize: 15, cursor: added ? "default" : "pointer", background: added ? "#2a1214" : "#ff6a00", color: added ? C.muted : "#fff" }}>
+            {added ? "✓ Im Schein" : "+ In den Schein"}
+          </button>
+        )}
+      </div>
+      {msg && <div style={{ color: C.muted, fontSize: 13, textAlign: "center" }}>{msg}</div>}
+    </Shell>
   );
 }

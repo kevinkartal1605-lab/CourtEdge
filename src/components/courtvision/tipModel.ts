@@ -9,7 +9,7 @@ import type { Comp, Game as BbGame, Player as BbPlayer } from "@/app/bb-eu/BbEuD
 import { teamLogo } from "./AnalysisBoard";
 
 /** reicht: Prognosen (und optional Saisonwerte für die Wichtigkeit von Ausfällen) */
-export type TipData = Pick<DashboardData, "forecasts"> & Partial<Pick<DashboardData, "playerStats">>;
+export type TipData = Pick<DashboardData, "forecasts"> & Partial<Pick<DashboardData, "playerStats" | "teamStats">>;
 
 /** Textstück: normal oder hervorgehoben */
 export type Seg = string | { b: string };
@@ -257,17 +257,21 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
 }
 
 /** Aus einem gespeicherten NBA-Tipp (Kombi/Schein) eine Analyse-Zeile bauen */
-const PICK_MARKET: Record<string, string> = { PTS: "points", REB: "rebounds", AST: "assists", "3PM": "threes", PRA: "pra", DD: "dd", TD: "td" };
+const PICK_MARKET: Record<string, string> = { PTS: "points", REB: "rebounds", AST: "assists", "3PM": "threes", PRA: "pra", DD: "dd", TD: "td",
+  TEAM: "team_total", TOTAL: "total", WINNER: "winner", HANDICAP: "handicap" };
 export function rowFromPick(pick: NbaPick, data: TipData & { games: NbaGame[] }): Row | null {
   const market = PICK_MARKET[pick.market ?? ""];
-  if (pick.type !== "Spieler" || !pick.playerId || !market) return null;
+  if (!market || (pick.type === "Spieler" && !pick.playerId)) return null;
+  if (pick.type === "Spieler" ? !["points", "rebounds", "assists", "threes", "pra", "dd", "td"].includes(market) : !data.teamStats?.length) return null;
   const game = data.games.find((g) => g.id === pick.gameId);
   if (!game) return null;
   const chance = pick.probability !== undefined ? pick.probability / 100 : pick.hitRate ?? 0.5;
   return {
     key: pick.id, itemKey: pick.id, market, subject: pick.name, teamAbbr: pick.teamAbbreviation, game,
-    label: pick.name, short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
+    label: pick.type === "Spieler" ? pick.name : pick.market === "WINNER" ? `${pick.name} gewinnt` : pick.market === "HANDICAP" ? `${pick.name} ${pick.line > 0 ? "+" : ""}${de(pick.line)} Handicap` : `${pick.market === "TOTAL" ? "Gesamtpunkte" : pick.name} ${pick.direction === "UNDER" ? "Unter" : "Über"} ${de(pick.line)}`, short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
     pick, history: [], forecast: Number.isFinite(pick.value) && market !== "dd" && market !== "td" ? pick.value : undefined, factors: [],
     image: pick.playerImage, minutes: pick.expectedMinutes,
   };
 }
+
+export const isPlayerMarket = (m: string) => ["points", "rebounds", "assists", "threes", "pra", "dd", "td"].includes(m);

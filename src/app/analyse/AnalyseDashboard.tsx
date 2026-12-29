@@ -416,7 +416,7 @@ function Analyse() {
   };
 
   const tipLabel = (r: Row, size: number) => {
-    const can = r.pick.type === "Spieler" && !!r.pick.playerId;
+    const can = (r.pick.type === "Spieler" && !!r.pick.playerId) || ["winner", "handicap", "team_total", "total"].includes(r.market);
     return (
       <div role={can ? "button" : undefined} onClick={can ? () => setTipKey(r.key) : undefined}
         style={{ fontWeight: 800, fontSize: size, color: colorOf(r.chance), cursor: can ? "pointer" : undefined }}>
