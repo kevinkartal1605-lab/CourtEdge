@@ -37,6 +37,8 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
   const line = row.pick.line, over = row.pick.direction !== "UNDER";
   const m = row.market;
   if (!["winner", "handicap", "team_total", "total"].includes(m)) return null;
+  // Fehlerhaft übernommene Tipps: „Gesamtpunkte“ mit Linie unter 160 ist kein Spiel-Gesamtwert
+  if (m === "total" && line < 160) return null;
   if (!stat(team) || !stat(other)) return null;
 
   const tile = (abbr: string, x: TeamGameSummary, val: string, ok: boolean): TeamTile => {

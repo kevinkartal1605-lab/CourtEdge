@@ -198,7 +198,9 @@ function TeamTipAnalysis({ row, nba, onClose, onAdd, added }: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   if (!standings) return <Shell onClose={onClose}><div style={{ color: C.muted }}>Analyse lädt …</div></Shell>;
-  if (!t) return <Shell onClose={onClose}><div style={{ color: C.muted }}>Für diesen Tipp gibt es keine Team-Daten.</div><button type="button" onClick={onClose} style={{ border: 0, background: "transparent", color: C.gold, fontWeight: 800 }}>Schließen</button></Shell>;
+  if (!t) return <Shell onClose={onClose}><div style={{ color: C.muted }}>{row?.market === "total" && row.pick.line < 160
+    ? `Dieser Tipp ist falsch übernommen: ${de(row.pick.line)} Gesamtpunkte gibt es in der NBA nicht – das sind die Punkte eines Teams. Bitte den Tipp löschen und den Schein-Screenshot neu einfügen.`
+    : "Für diesen Tipp gibt es keine Team-Daten."}</div><button type="button" onClick={onClose} style={{ border: 0, background: "transparent", color: C.gold, fontWeight: 800 }}>Schließen</button></Shell>;
   const share = async () => {
     setBusy(true); setMsg("");
     try { const out = await shareTeamTipImage(t); setMsg(out === "cancelled" ? "" : shareMessage[out]); }

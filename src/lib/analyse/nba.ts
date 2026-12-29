@@ -214,7 +214,8 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
   const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
   const tp = (abbr: string) => f.teamPointsProjections?.find((t) => t.teamAbbreviation === abbr);
   const home = tp(game.homeTeam.abbreviation), away = tp(game.awayTeam.abbreviation);
-  const market = item.market;
+  // „Gesamtpunkte“ unter 160 mit Team = Teampunkte (ein ganzes NBA-Spiel hat 200+)
+  const market = item.market === "total" && team && item.lines.every((l) => l.value < 160) ? "team_total" : item.market;
   const needsTeam = market !== "total";
   if (needsTeam && !team) return [];
   const T = team?.abbreviation ?? "";
