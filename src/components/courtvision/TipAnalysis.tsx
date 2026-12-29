@@ -8,8 +8,7 @@
 import { useMemo, useState } from "react";
 import { Share2, X } from "lucide-react";
 import type { Row } from "@/lib/analyse/nba";
-import { teamLogo } from "./AnalysisBoard";
-import { buildTipModel, de, whenText, type Seg, type TipData } from "./tipModel";
+import { buildTipModel, de, whenText, type Seg, type TipData, type TipModel } from "./tipModel";
 import { shareTipImage } from "./tipImage";
 import { shareMessage } from "./shareSlip";
 
@@ -20,10 +19,12 @@ const C = {
   green: "#4fca83", red: "#e25b4f", gold: "#e8b339", glow: "#c8ff3a",
 };
 
+const Logo = ({ src, size }: { src?: string; size: number }) => (src ? <img src={src} alt="" width={size} height={size} style={{ objectFit: "contain" }} /> : null);
+
 const Segs = ({ seg }: { seg: Seg[] }) => <>{seg.map((s, i) => (typeof s === "string" ? <span key={i}>{s}</span> : <b key={i} style={{ color: C.green }}>{s.b}</b>))}</>;
 
-export function TipAnalysis({ row, nba, onClose, onAdd, added }: { row: Row; nba: TipData; onClose: () => void; onAdd?: () => void; added?: boolean }) {
-  const t = useMemo(() => buildTipModel(row, nba), [row, nba]);
+export function TipAnalysis({ row, nba, model, onClose, onAdd, added }: { row?: Row; nba?: TipData; model?: TipModel; onClose: () => void; onAdd?: () => void; added?: boolean }) {
+  const t = useMemo(() => model ?? buildTipModel(row!, nba!), [model, row, nba]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const share = async () => {
@@ -44,11 +45,11 @@ export function TipAnalysis({ row, nba, onClose, onAdd, added }: { row: Row; nba
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>🏀 {t.sport} · Tipp-Analyse</div>
             <div style={{ fontSize: 24, fontWeight: 900, lineHeight: 1.1, display: "flex", alignItems: "center", gap: 6 }}>
-              {t.team && <img src={teamLogo(t.team)} alt="" width={26} height={26} />}{t.name}
+              <Logo src={t.logos[t.team]} size={26} />{t.name}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 5, color: C.muted, fontSize: 14, marginTop: 3 }}>
-              <img src={teamLogo(t.away)} alt="" width={18} height={18} />{t.away}<span>@</span>
-              <img src={teamLogo(t.home)} alt="" width={18} height={18} />{t.home}
+              <Logo src={t.logos[t.away]} size={18} />{t.away}<span>@</span>
+              <Logo src={t.logos[t.home]} size={18} />{t.home}
             </div>
             {t.when && <div style={{ display: "inline-block", marginTop: 6, background: "#2a1214", borderRadius: 8, padding: "3px 8px", fontSize: 13, fontWeight: 800 }}>🕐 {whenText(t)}</div>}
           </div>
@@ -94,7 +95,7 @@ export function TipAnalysis({ row, nba, onClose, onAdd, added }: { row: Row; nba
               <div key={i} style={{ background: g.ok ? "#1d7a52" : "#b8432f", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.vsOpp ? `0 0 0 2px ${C.glow}` : "none" }}>
                 <div style={{ fontWeight: 900, fontSize: 19 }}>{g.val}{!t.yesNo && <span style={{ fontSize: 10, fontWeight: 700 }}> {t.unit}</span>}</div>
                 <div style={{ fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>
-                  {g.ha}{g.opp && <img src={teamLogo(g.opp)} alt="" width={13} height={13} />}{g.opp}
+                  {g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
               </div>

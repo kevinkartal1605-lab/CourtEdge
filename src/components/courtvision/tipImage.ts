@@ -2,7 +2,6 @@
  * Tipp-Analyse als Bild (1080 breit, hell – zum Teilen, z. B. TikTok/WhatsApp).
  * Fotos und Logos vom ESPN-CDN (CORS erlaubt), fehlt eins, bleibt die Stelle leer.
  */
-import { teamLogo } from "./AnalysisBoard";
 import { shareImage, type ShareOutcome } from "./shareSlip";
 import { de, whenText, type Seg, type TipModel } from "./tipModel";
 
@@ -81,7 +80,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, weight: number, si
 
 export async function tipAsImage(t: TipModel): Promise<Blob> {
   const logos = [...new Set([t.team, t.away, t.home, ...t.games.map((g) => g.opp)].filter(Boolean))];
-  const [photo, ...logoImgs] = await Promise.all([loadImage(t.img), ...logos.map((a) => loadImage(teamLogo(a)))]);
+  const [photo, ...logoImgs] = await Promise.all([loadImage(t.img), ...logos.map((a) => loadImage(t.logos[a]))]);
   const logo = (a: string) => logoImgs[logos.indexOf(a)] ?? null;
 
   // Höhe vorab: Warum-Block umbrechen

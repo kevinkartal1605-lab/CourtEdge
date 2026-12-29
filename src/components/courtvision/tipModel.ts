@@ -5,6 +5,8 @@
 import type { DashboardData, GameForecast, PlayerGameStat, PlayerProjection } from "@/lib/nba/types";
 import { pickHit } from "@/lib/nba/picks";
 import type { Row } from "@/lib/analyse/nba";
+import type { Comp, Game as BbGame, Player as BbPlayer } from "@/app/bb-eu/BbEuDashboard";
+import { teamLogo } from "./AnalysisBoard";
 
 /** reicht: Prognosen (und optional Saisonwerte für die Wichtigkeit von Ausfällen) */
 export type TipData = Pick<DashboardData, "forecasts"> & Partial<Pick<DashboardData, "playerStats">>;
@@ -15,6 +17,8 @@ export type TipReason = { seg: Seg[]; good: boolean };
 export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; date: string; vsOpp: boolean };
 export type TipModel = {
   sport: string; name: string; lastName: string; team: string; img?: string;
+  /** Logo je Teamkürzel (NBA: ESPN, BB Int.: Wappen) */
+  logos: Record<string, string | undefined>;
   away: string; home: string; opp: string; oppName: string; when?: Date; tonight: boolean;
   what: string; target: string; word: string; unit: string; yesNo: boolean;
   odds: number; chance: number;
@@ -157,6 +161,7 @@ export function buildTipModel(row: Row, nba: TipData): TipModel {
   const what = whatOf(row);
   return {
     sport: "NBA", name, lastName: lastNameOf(name), team,
+    logos: Object.fromEntries([team, away.abbreviation, home.abbreviation, ...last10.map((g) => (g.opponentAbbreviation ?? "").toUpperCase())].filter(Boolean).map((a) => [a, teamLogo(a)])),
     img: row.image ?? (row.pick.playerId ? `https://a.espncdn.com/i/headshots/nba/players/full/${row.pick.playerId}.png` : undefined),
     away: away.abbreviation, home: home.abbreviation, opp, oppName, when,
     tonight: !!when && when.getTime() - Date.now() < 20 * 3600e3,
@@ -175,3 +180,70 @@ export function buildTipModel(row: Row, nba: TipData): TipModel {
 
 /** Datum/Uhrzeit für Kopfzeile */
 export const whenText = (t: TipModel) => t.when ? `${t.tonight ? "Heute Nacht · " : ""}${t.when.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "";
+
+/* ---------- BB Int. (Euroleague, Eurocup, BBL, NBL, Lega A, GBL) ---------- */
+// Log: [Datum, Gegner, H/A, Min, Pkt, Reb, Ast, 3er, FGM, FGA, 3PA, FTM, FTA], neueste zuerst
+export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line: number; dir: "OVER" | "UNDER"; plus: boolean; odds: number; chance: number; mean: number }): TipModel {
+  const { comp, game: g, pid, line, dir, plus, odds, chance, mean } = o;
+  const pl: BbPlayer = comp.players[pid];
+  const short = (c: string) => { const n = comp.teams[c]?.name ?? c; const w = n.split(" ").find((x) => x.length >= 3) ?? n; return w.length > 11 ? w.slice(0, 10) + "." : w; };
+  const team = pl.t, opp = g.home === team ? g.away : g.home, oppName = comp.teams[opp]?.name ?? opp;
+  const over = dir === "OVER";
+  const ok = (v: number) => (over ? v >= line : v <= line);
+  const target = plus ? `${line}+` : over ? `${Math.ceil(line)}+` : `Unter ${de(line)}`;
+  const what = `${target} Punkte`;
+  const logs = pl.log, last10 = logs.slice(0, 10);
+  const dayOf = (d: string) => { const t = new Date(d); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); };
+  const tsOf = (d: string) => Date.parse(d);
+  const duel = logs.find((r) => r[1] === opp);
+  const ln = lastNameOf(pl.n);
+  const B = (x: string) => ({ b: x });
+  const rs: (TipReason & { w: number })[] = [];
+  if (duel) {
+    const seg: Seg[] = [`Im letzten Duell mit ${oppName} (${dayOf(duel[0])}) machte er `, B(`${duel[4]} Punkte`)];
+    const bits: string[] = [];
+    if (duel[9]) bits.push(`${duel[9]} Würfe`);
+    if (duel[12]) bits.push(`${duel[12]} Freiwürfe`);
+    if (bits.length) seg.push(" – mit ", B(bits.join(" und ")));
+    if (duel[3]) seg.push(` in ${Math.round(duel[3])} Minuten`);
+    seg.push(".");
+    rs.push({ w: 8, good: ok(duel[4]), seg });
+  }
+  const pts = logs.map((r) => r[4]);
+  const a5 = avg(pts.slice(0, 5)), aAll = pl.season?.all?.pts ?? avg(pts);
+  if (pts.length >= 6 && Number.isFinite(aAll) && Math.abs(a5 - aAll) >= Math.max(1, aAll * 0.12)) {
+    const up = a5 > aAll;
+    rs.push({ w: 5, good: up === over, seg: ["Form: zuletzt ", B(`${de(a5)} Pkt`), ` in 5 Spielen – ${up ? "über" : "unter"} seinem Schnitt von ${de(aAll)}.`] });
+  }
+  const isHome = g.home === team, split = isHome ? pl.season?.H : pl.season?.A;
+  if (split && split.g >= 3 && Number.isFinite(aAll) && Math.abs(split.pts - aAll) >= 1.5) {
+    const up = split.pts > aAll;
+    rs.push({ w: 4, good: up === over, seg: [`${isHome ? "Heimspiel" : "Auswärtsspiel"}: da macht ${ln} `, B(`${de(split.pts)} Pkt`), ` im Schnitt (${split.g} Spiele).`] });
+  }
+  if (pl.proj.min && pl.proj.minSeason && Math.abs(pl.proj.min - pl.proj.minSeason) >= 3) {
+    const more = pl.proj.min > pl.proj.minSeason;
+    rs.push({ w: 5, good: more === over, seg: ["Zuletzt ", B(`~${Math.round(pl.proj.min)} Minuten`), ` – ${more ? "mehr" : "weniger"} als im Saisonschnitt (${Math.round(pl.proj.minSeason)}).`] });
+  }
+  const gapIdx = logs.slice(0, 6).findIndex((r, i) => i > 0 && tsOf(logs[i - 1][0]) - tsOf(r[0]) > 16 * 86400e3);
+  if (gapIdx > 0) rs.push({ w: 9, good: false, seg: ["Kommt aus einer Pause zurück – erst ", B(`${gapIdx} ${gapIdx === 1 ? "Spiel" : "Spiele"}`), " seitdem."] });
+  const shots = logs.slice(0, 5).map((r) => r[9]).filter((v): v is number => typeof v === "number");
+  if (shots.length >= 4 && pl.season?.all?.fga && Math.abs(avg(shots) - pl.season.all.fga) >= 2) {
+    const more = avg(shots) > pl.season.all.fga;
+    rs.push({ w: 6, good: more === over, seg: ["Würfe: zuletzt ", B(`${de(avg(shots))} pro Spiel`), ` – ${more ? "mehr" : "weniger"} als sonst (${de(pl.season.all.fga)}).`] });
+  }
+  const when = g.date ? new Date(g.date) : undefined;
+  const codes = [team, g.away, g.home, ...last10.map((r) => r[1])];
+  return {
+    sport: "BB Int.", name: pl.n, lastName: ln, team: short(team), img: undefined,
+    logos: Object.fromEntries(codes.map((c) => [short(c), comp.teams[c]?.crest])),
+    away: short(g.away), home: short(g.home), opp: short(opp), oppName, when,
+    tonight: !!when && when.getTime() - Date.now() < 20 * 3600e3,
+    what, target, word: "Punkte", unit: "Pkt", yesNo: false, odds, chance,
+    hits: last10.filter((r) => ok(r[4])).length, n: last10.length, dots: last10.slice().reverse().map((r) => ok(r[4])),
+    duel: duel ? { val: `${duel[4]} Pkt`, ok: ok(duel[4]), date: dayOf(duel[0]) } : undefined,
+    reasons: rs.sort((a, b) => b.w - a.w).slice(0, 4).map(({ seg, good }) => ({ seg, good })),
+    forecast: mean, minutes: pl.proj.min,
+    games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp })),
+    seasonAvg: pl.season?.all?.pts, seasonLabel: "diese Saison", seasonGames: pl.season?.all?.g,
+  };
+}

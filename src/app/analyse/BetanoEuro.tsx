@@ -8,6 +8,8 @@ import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { atLeast, over, under } from "@/lib/sport/settle";
 import { normalCdf } from "@/lib/nba/picks";
 import { rate, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
+import { buildBbTipModel } from "@/components/courtvision/tipModel";
 
 /**
  * Euroleague/Eurocup-Linien von Betano in der Analyse. Bewertet mit den kostenlosen BB-EU-Daten:
@@ -18,7 +20,9 @@ const C = { border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339
 const colorOf = (c: number) => (c >= 0.8 ? C.green : c >= 0.65 ? C.gold : c >= 0.5 ? C.orange : C.red);
 const de = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
-export type Row = { key: string; ev: BEvent; label: string; sub: string; odds: number; chance: number; market: string; player?: string; leg?: SlipLeg };
+export type Row = { key: string; ev: BEvent; label: string; sub: string; odds: number; chance: number; market: string; player?: string; leg?: SlipLeg;
+  /** für die Tipp-Analyse (nur Spieler-Punkte) */
+  tip?: { cid: string; gid: string; pid: string; line: number; dir: "OVER" | "UNDER"; plus: boolean; mean: number } };
 
 const MARKETS = [
   { id: "points", label: "Punkte" },
@@ -56,6 +60,7 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
           out.push({
             key, ev, label: `${pl.n} ${pick} Punkte`, sub: `${r.hits}/${r.games} zuletzt · Prognose ${de(r.mean)} · ~${Math.round(pl.proj.min)} Min.`,
             odds: p.odds, chance: r.chance, market: "points", player: pid,
+            tip: { cid, gid: g.id, pid, line: p.value, dir, plus: p.kind === "plus", mean: r.mean },
             leg: { ...base, id: key, label: `${pl.n} ${pick} Punkte`, rate: Math.round(r.chance * 100), values: r.hist, line: p.value, dir, market: "Punkte", pick, playerId: pid, projection: r.mean, odds: p.odds, image: comp.teams[pl.t]?.crest,
               spec: dir === "OVER" ? atLeast(`P:${num}:pts`, p.kind === "plus" ? p.value : Math.ceil(p.value)) : { all: [{ e: `P:${num}:pts`, op: "<=", v: p.value }] } },
           });
@@ -99,6 +104,7 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
   const [open, toggleOpen] = useOpen("res-euro");
   const [market, setMarket] = useState("points");
   const [best, setBest] = useState(true);
+  const [tipKey, setTipKey] = useState("");
   const [league, setLeague] = useState("alle");
   const [game, setGame] = useState("alle");
   useEffect(() => {
@@ -131,8 +137,16 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
   });
   const when = (s: string) => new Date(s).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
+  const tipRow = tipKey ? rows.find((r) => r.key === tipKey) : undefined;
+  const tipComp = tipRow?.tip ? data?.comps[tipRow.tip.cid] : undefined;
+  const tipGame = tipRow?.tip ? tipComp?.upcoming.find((g) => g.id === tipRow.tip!.gid) : undefined;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+      {tipRow?.tip && tipComp && tipGame && (
+        <TipAnalysis model={buildBbTipModel({ comp: tipComp, game: tipGame, pid: tipRow.tip.pid, line: tipRow.tip.line, dir: tipRow.tip.dir, plus: tipRow.tip.plus, odds: tipRow.odds, chance: tipRow.chance, mean: tipRow.tip.mean })}
+          onClose={() => setTipKey("")} onAdd={tipRow.leg ? () => add(tipRow.leg!) : undefined} added={has(tipRow.key)} />
+      )}
       <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
@@ -164,7 +178,10 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
           <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
             <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+              <div role={r.tip ? "button" : undefined} onClick={r.tip ? () => setTipKey(r.key) : undefined}
+                style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance), cursor: r.tip ? "pointer" : undefined }}>
+                {r.label}{r.tip && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
+              </div>
               <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.home} - {r.ev.away} · {when(r.ev.start)}</div>
               <div style={{ color: C.muted, fontSize: 13 }}>
                 Betano {r.odds.toFixed(2).replace(".", ",")} · {r.sub} · <span style={{ color: value >= 0 ? C.green : C.red }}>{value >= 0 ? `Wert +${Math.round(value * 100)} %` : "Quote zu niedrig"}</span>
