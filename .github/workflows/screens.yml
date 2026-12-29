@@ -21,7 +21,8 @@ jobs:
                   el = pg.get_by_text("Analyse ›").first
                   print("ANALYSE-LINKS", await pg.get_by_text("Analyse ›").count())
                   await pg.wait_for_timeout(4000)
-                  await pg.get_by_text("Analyse ›").first.click(timeout=20000); await pg.wait_for_timeout(2500)
+                  n = await pg.evaluate("""() => { const els=[...document.querySelectorAll('[role=button]')].filter(e=>e.textContent.includes('Analyse ›')); if(!els.length) return 0; els[0].scrollIntoView(); els[0].click(); return els.length }""")
+                  print("CLICKED", n); await pg.wait_for_timeout(3000)
                   await pg.screenshot(path="s1.png")
                   await pg.mouse.wheel(0, 700); await pg.wait_for_timeout(800)
                   await pg.screenshot(path="s2.png")
