@@ -12,6 +12,7 @@ import { useFinalBoxscore, evaluatePick, RESULT_GREEN, RESULT_RED } from "../../
 import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
 import { useBetano, findBetanoGame, loadBetanoGame } from "../../lib/nba/betano";
 import { betanoGameTips } from "../../lib/nba/betanoTips";
+import { TipAnalysis } from "./TipAnalysis";
 import type { Row as BetanoRow } from "../../lib/analyse/nba";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import SlateShareBar from "./SlateShareBar";
@@ -270,6 +271,8 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   const [betanoBusy, setBetanoBusy] = useState(false);
   const [betanoMsg, setBetanoMsg] = useState("");
   const betanoEvent = game ? findBetanoGame(betano, game.homeTeam, game.awayTeam) : undefined;
+  const [tipKey, setTipKey] = useState("");
+  useBackNavigation("nba-tip", tipKey, setTipKey, "");
   const tips: BetanoRow[] = useMemo(
     () => (game && betanoEvent ? betanoGameTips(betanoEvent, game, forecasts, teamStats) : []),
     [game, betanoEvent, forecasts, teamStats],
@@ -620,7 +623,11 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
             <div key={tip.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
               <span style={{ minWidth: 34, textAlign: "center", fontSize: 13, fontWeight: 900, color: resColor ?? (score >= 80 ? C.green : score >= 70 ? "#e7bc57" : C.orange) }}>{score}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3, color: resColor }}>{tip.label}</div>
+                <div role={tip.pick.type === "Spieler" && tip.pick.playerId ? "button" : undefined}
+                  onClick={tip.pick.type === "Spieler" && tip.pick.playerId ? () => setTipKey(tip.key) : undefined}
+                  style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3, color: resColor, cursor: tip.pick.type === "Spieler" ? "pointer" : undefined }}>
+                  {tip.label}{tip.pick.type === "Spieler" && tip.pick.playerId && <span style={{ fontSize: 11, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
+                </div>
                 {result && <div style={{ fontSize: 11, fontWeight: 800, color: resColor, marginTop: 2 }}>{result.hit ? "✓ Getroffen" : "✗ Nicht getroffen"} · {result.text}</div>}
                 <div style={{ fontSize: 11, color: C.muted, marginTop: 2, lineHeight: 1.35 }}>
                   Betano {tip.odds.toFixed(2).replace(".", ",")} · {tip.games ? `${tip.hits}/${tip.games} zuletzt` : "wenig Daten"}
@@ -639,6 +646,12 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           );
         })}
       </Card>
+
+      {(() => {
+        const t = tipKey ? tips.find((x) => x.key === tipKey) : undefined;
+        return t ? <TipAnalysis row={t} nba={{ forecasts }} onClose={() => setTipKey("")}
+          onAdd={canAdd ? () => addRows([t]) : undefined} added={selectedIds.includes(t.pick.id)} /> : null;
+      })()}
 
       {/* Prognosen zum Spiel mit eigener Linie */}
       {propsHandlers && (
