@@ -10,7 +10,7 @@ import { de, type Seg, type TipReason } from "./tipModel";
 export type Meeting = { date: string; homeAbbreviation: string; awayAbbreviation: string; homeScore: number; awayScore: number; winner: string };
 
 export type NbaStanding = { abbr: string; wins: number; losses: number; home: string; road: string; rank: number };
-export type TeamTile = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; sub: string; hi: boolean };
+export type TeamTile = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; sub: string; hi: boolean; res: "W" | "L" };
 export type TeamSection = { abbr: string; title: string; season?: string; last: string; tiles: TeamTile[] };
 export type TeamTipModel = {
   title: string; away: string; home: string; awayName: string; homeName: string; team: string;
@@ -43,7 +43,7 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
 
   const tile = (abbr: string, x: TeamGameSummary, val: string, ok: boolean): TeamTile => {
     const opp = x.opponentAbbreviation.toUpperCase(), r = rankOf(opp);
-    return { val, ok, ha: x.homeAway === "away" ? "@" : "vs", opp, sub: r ? `Platz ${r}` : "", hi: opp === (abbr === team ? other : team) };
+    return { val, ok, ha: x.homeAway === "away" ? "@" : "vs", opp, sub: r ? `Platz ${r}` : "", hi: opp === (abbr === team ? other : team), res: x.result };
   };
   const seasonWins = (abbr: string) => { const s = st(abbr); return s ? `${s.wins}/${s.wins + s.losses}` : undefined; };
   const sections: TeamSection[] = [];

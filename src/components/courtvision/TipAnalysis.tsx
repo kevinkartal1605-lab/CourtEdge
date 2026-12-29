@@ -255,8 +255,9 @@ function TeamTipAnalysis({ row, nba, onClose, onAdd, added }: Props) {
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
             {sec.tiles.map((g, i) => (
-              <div key={i} style={{ background: g.ok ? "#1d7a52" : "#b8432f", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.hi ? `0 0 0 2px ${C.glow}` : "none" }}>
-                <div style={{ fontWeight: 900, fontSize: g.val.length > 5 ? 15 : 19 }}>{g.val}</div>
+              <div key={i} style={{ position: "relative", background: g.ok ? "#1d7a52" : "#b8432f", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.hi ? `0 0 0 2px ${C.glow}` : "none" }}>
+                <span style={{ position: "absolute", top: 3, right: 4, fontSize: 9, fontWeight: 900, lineHeight: 1, padding: "2px 3px", borderRadius: 4, background: g.res === "W" ? "#fff" : "#1a0b0c", color: g.res === "W" ? "#1d7a52" : "#ff8a7a" }}>{g.res}</span>
+                <div style={{ fontWeight: 900, fontSize: g.val.length > 5 ? 15 : 19, marginTop: 4 }}>{g.val}</div>
                 <div style={{ fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>{g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}</div>
                 <div style={{ fontSize: 10, opacity: 0.85 }}>{g.sub}</div>
               </div>

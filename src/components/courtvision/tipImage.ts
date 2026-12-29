@@ -367,8 +367,12 @@ export async function teamTipAsImage(t: TeamTipModel): Promise<Blob> {
       if (g.hi) { ctx.shadowColor = K.glow; ctx.shadowBlur = 24; }
       rr(ctx, cx, cy, cw, tileH, 18); ctx.fillStyle = g.ok ? K.green : K.red; ctx.fill(); ctx.shadowBlur = 0;
       if (g.hi) { ctx.lineWidth = 5; ctx.strokeStyle = K.glow; ctx.stroke(); }
-      ctx.textAlign = "center"; ctx.fillStyle = "#fff";
-      const vs = fitText(ctx, g.val, 900, 44, cw - 14); ctx.font = font(900, vs); ctx.fillText(g.val, cx + cw / 2, cy + 50);
+      // Sieg/Niederlage-Kennzeichen oben rechts
+      ctx.font = font(900, 18); const rw = ctx.measureText(g.res).width + 12;
+      rr(ctx, cx + cw - rw - 8, cy + 8, rw, 24, 6); ctx.fillStyle = g.res === "W" ? "#fff" : "#2a0d0d"; ctx.fill();
+      ctx.textAlign = "center"; ctx.fillStyle = g.res === "W" ? K.green : "#ff8a7a"; ctx.fillText(g.res, cx + cw - rw / 2 - 8, cy + 26);
+      ctx.fillStyle = "#fff";
+      const vs = fitText(ctx, g.val, 900, 42, cw - 14); ctx.font = font(900, vs); ctx.fillText(g.val, cx + cw / 2, cy + 56);
       const ol = logo(g.opp); ctx.font = font(800, 24);
       const lab = `${g.ha} `, lw = ctx.measureText(lab).width, ow = ctx.measureText(g.opp).width, iw = ol ? 30 : 0;
       let px = cx + cw / 2 - (lw + iw + ow) / 2; ctx.textAlign = "left";
