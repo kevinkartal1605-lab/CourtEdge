@@ -18,6 +18,7 @@ import { useOpen, FoldHead, useMinOdds, MinOddsChips } from "./Fold";
 import type { BEvent } from "@/app/bb-eu/BbEuDashboard";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
 import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
 
 /**
  * Analyse: Screenshot vom Buchmacher (z. B. Betano „Punkte 19+ / 20+ …“) hochladen,
@@ -133,6 +134,9 @@ export default function AnalyseDashboard() {
 function Analyse() {
   const [view, setView] = useState<View>("analyse");
   useBackNavigation("analyse-view", view, setView, "analyse");
+  // Tipp-Analyse (Karte mit „Warum?“) für einen NBA-Spielertipp
+  const [tipKey, setTipKey] = useState("");
+  useBackNavigation("analyse-tip", tipKey, setTipKey, "");
   const slip = useSportSlip("alle");
   const [nba, setNba] = useState<DashboardData | null | "error">(null);
   const [status, setStatus] = useState<string>("");
@@ -402,6 +406,16 @@ function Analyse() {
     slip.add(leg);
   };
 
+  const TipLabel = ({ r, size }: { r: Row; size: number }) => {
+    const can = r.pick.type === "Spieler" && !!r.pick.playerId;
+    return (
+      <div role={can ? "button" : undefined} onClick={can ? () => setTipKey(r.key) : undefined}
+        style={{ fontWeight: 800, fontSize: size, color: colorOf(r.chance), cursor: can ? "pointer" : undefined }}>
+        {r.label}{can && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
+      </div>
+    );
+  };
+  const tipRow = tipKey ? [...betanoRows.all, ...rows].find((x) => x.key === tipKey) : undefined;
   const AddBtn = ({ r }: { r: Row }) => {
     const on = inSlip(r);
     return (
@@ -419,6 +433,7 @@ function Analyse() {
   return (
     <SportShell sport="analyse" sportName="Analyse" nav={NAV} active={view} onChange={setView} titles={TITLES} dayInfo={items.length ? `${items.length} Märkte` : "Screenshot"}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 90 }}>
+        {tipRow && nba && nba !== "error" && <TipAnalysis row={tipRow} nba={nba} onClose={() => setTipKey("")} onAdd={() => add(tipRow)} added={inSlip(tipRow)} />}
         {view === "combined" && <SportKombi onSaved={() => setView("slips")} introText="Gemeinsame Kombi aus Top-Tipps und Analyse – hinzufügen mit „+“." />}
         {view === "slips" && <SportSlips onRestored={() => setView("combined")} />}
 
@@ -576,7 +591,7 @@ function Analyse() {
                 <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
                   <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+                    <TipLabel r={r} size={17} />
                     <GameLine game={r.game} team={r.teamAbbr} />
                     <div style={{ color: C.muted, fontSize: 13 }}>
                       Betano {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""}{r.minutes ? ` · ~${Math.round(r.minutes)} Min.` : ""} · {valueText(r)}
@@ -626,7 +641,7 @@ function Analyse() {
                 <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
                   <div style={{ width: 54, textAlign: "center", fontSize: 24, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 18, color: colorOf(r.chance) }}>{r.label}</div>
+                    <TipLabel r={r} size={18} />
                     <GameLine game={r.game} team={r.teamAbbr} />
                     <div style={{ color: C.muted, fontSize: 13 }}>
                       Quote {odd(r.odds)} · {r.games ? `${r.hits}/${r.games} zuletzt` : "wenig Daten"}{r.forecast !== undefined ? ` · Prognose ${r.forecast.toFixed(1).replace(".", ",")}` : ""}{r.minutes ? ` · ~${Math.round(r.minutes)} Min.` : ""} · {valueText(r)}
