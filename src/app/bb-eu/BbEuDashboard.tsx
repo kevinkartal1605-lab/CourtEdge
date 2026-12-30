@@ -167,7 +167,8 @@ function BbEu() {
 
   const compInfo = COMPS.find((c) => c.id === compId) ?? COMPS[0];
   const comp = data && data !== "error" ? data.comps[compId] : undefined;
-  const games = comp?.upcoming ?? [];
+  // Spiele, die vor mehr als 3 Std. angefangen haben, sind vorbei (Daten werden nachts nicht erneuert)
+  const games = (comp?.upcoming ?? []).filter((g) => Date.parse(g.date) > Date.now() - 3 * 3600e3);
   const game = games.find((g) => g.id === gameId) ?? games[0];
   const teams = useMemo(() => data && data !== "error"
     ? Object.values(data.comps).flatMap((c) => Object.entries(c.teams).map(([code, t]) => ({ name: t.name, abbr: code, logo: t.crest, sport: "BB EU" })))
@@ -303,6 +304,7 @@ function BbEu() {
     </button>
   );
   const openGame = (g: Game) => { setGameId(g.id); setView("games"); };
+  const [showAllDays, setShowAllDays] = useState(false);
   const leagueBar = (
     <section style={{ padding: "6px 2px" }}>
       <div style={{ fontSize: 12, letterSpacing: 5, color: C.red, fontWeight: 800 }}>BASKETBALL INTERNATIONAL</div>
@@ -377,12 +379,48 @@ function BbEu() {
         {view === "teams" && comp && <BbTeams comp={comp} nextGame={nextGame} onAddTeam={addTeamPoints} onPlayer={openPlayer} focus={teamFocus} />}
 
         {view === "games" && comp && games.length === 0 && <section style={card}>Keine {comp.name}-Spiele in den nächsten 8 Tagen.</section>}
-        {view === "games" && comp && games.length > 0 && (
-          <section style={{ ...card, display: "flex", flexDirection: "column", gap: 2 }}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Nächste Spiele</h2>
-            {games.map((g) => <GameLine key={g.id} g={g} active={game?.id === g.id} onClick={() => setGameId(g.id)} right={<><div>{when(g.date)}</div><div style={{ color: C.gold, fontWeight: 800, fontSize: 15 }}>{de(g.projAway, 0)} : {de(g.projHome, 0)}</div></>} />)}
-          </section>
-        )}
+        {view === "games" && comp && games.length > 0 && (() => {
+          // wie bei der NBA: nach Tagen gruppiert, kompakt (Auswärts – Uhrzeit – Heim)
+          const dayKey = (d: string) => new Date(d).toLocaleDateString("de-DE");
+          const today = new Date(), tomorrow = new Date(Date.now() + 86400e3);
+          const label = (d: string) => dayKey(d) === today.toLocaleDateString("de-DE") ? "Heute" : dayKey(d) === tomorrow.toLocaleDateString("de-DE") ? "Morgen"
+            : new Date(d).toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" });
+          const days: { key: string; label: string; list: Game[] }[] = [];
+          for (const g of games) { const k = dayKey(g.date); const d = days.find((x) => x.key === k); if (d) d.list.push(g); else days.push({ key: k, label: label(g.date), list: [g] }); }
+          const shown = showAllDays ? days : days.slice(0, 2);
+          const rest = days.slice(2).reduce((a, d) => a + d.list.length, 0);
+          const short = (code: string) => (/^[A-Z]{2,5}$/.test(code) ? code : name(code).split(" ").find((w) => w.length >= 3) ?? name(code));
+          return (
+            <section style={{ ...card, display: "flex", flexDirection: "column", gap: 4 }}>
+              {shown.map((d) => (
+                <div key={d.key} style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
+                  <div style={{ fontWeight: 900, letterSpacing: 3, color: C.muted, fontSize: 15, textTransform: "uppercase" }}>{d.label}</div>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: C.muted, fontSize: 12, padding: "0 10px" }}><span>Auswärts</span><span>Heim</span></div>
+                  {d.list.map((g) => {
+                    const active = game?.id === g.id;
+                    return (
+                      <button key={g.id} type="button" onClick={() => setGameId(g.id)}
+                        style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8, padding: "9px 10px", borderRadius: 12, border: `1px solid ${active ? C.red : C.border}`, background: active ? "rgba(225,60,60,.12)" : "transparent", color: C.text, cursor: "pointer", width: "100%" }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, minWidth: 0 }}><Crest comp={comp} code={g.away} size={24} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{short(g.away)}</span></span>
+                        <span style={{ textAlign: "center", color: C.muted, fontWeight: 800, lineHeight: 1.1 }}>
+                          {new Date(g.date).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
+                          <div style={{ fontSize: 11, color: C.gold }}>{de(g.projAway, 0)}:{de(g.projHome, 0)}</div>
+                        </span>
+                        <span style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, fontWeight: 800, minWidth: 0 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{short(g.home)}</span><Crest comp={comp} code={g.home} size={24} /></span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+              {rest > 0 && (
+                <button type="button" onClick={() => setShowAllDays(!showAllDays)}
+                  style={{ border: `1px solid ${C.border}`, borderRadius: 12, background: "transparent", color: C.text, fontWeight: 800, padding: "10px", cursor: "pointer" }}>
+                  {showAllDays ? "Weniger anzeigen" : `Weitere Tage anzeigen (${rest} Spiele)`}
+                </button>
+              )}
+            </section>
+          );
+        })()}
 
         {view === "games" && comp && game && (() => {
           const { bev, tips } = betanoTips(game);
