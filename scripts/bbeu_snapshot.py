@@ -744,6 +744,21 @@ def ncaa_box(eid):
 
 
 def build_ncaa(now):
+    """Nur alle 3 Std. neu bauen (spart Actions-Minuten), dazwischen den letzten Stand nehmen."""
+    path = f"{CACHE}/ncaa_out.json"
+    rpath = f"{CACHE}/ncaa_res.json"
+    if os.path.exists(path) and os.path.exists(rpath) and time.time() - os.path.getmtime(path) < 3 * 3600 - 300:
+        print("NCAA: letzter Stand (jünger als 3 Std.)")
+        r = json.load(open(rpath))
+        RES.update(r.get("games", {})); BOX.update(r.get("box", {}))
+        return json.load(open(path))
+    out = build_ncaa_now(now)
+    json.dump(out, open(path, "w"), separators=(",", ":"))
+    json.dump({"games": {k: v for k, v in RES.items() if k.startswith("NCAA_")}, "box": {k: v for k, v in BOX.items() if k.startswith("NCAA_")}}, open(rpath, "w"))
+    return out
+
+
+def build_ncaa_now(now):
     """Gleiches Format wie NBL; Spiel-IDs „NCAA_<espn-id>“. Wegen ~360 Teams nur die Teams der nächsten Spiele."""
     from concurrent.futures import ThreadPoolExecutor
     teams, games, focus = {}, {}, set()
