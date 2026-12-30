@@ -99,7 +99,11 @@ const sameTeam = (a: string, b: string) => { const x = teamTokens(a), y = teamTo
 export function betanoEvent(events: BEvent[], home: string, away: string, date?: string) {
   const eu = events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"].includes(e.league ?? ""));
   const sameTime = (e: BEvent) => !!date && Math.abs(Date.parse(e.start) - Date.parse(date)) < 20 * 60e3;
-  return eu.find((e) => sameTeam(e.home, home) && sameTeam(e.away, away)) ?? eu.find((e) => sameTime(e) && (sameTeam(e.home, home) || sameTeam(e.away, away)));
+  // NCAA: viele ähnliche Namen („Oregon Ducks“, „Oregon State Beavers“, „Western Oregon Wolves“) – nur exakt gleiche Namen zählen
+  const same = (e: BEvent, x: string, y: string) => (e.league === "ncaa" ? normN(x) === normN(y) : sameTeam(x, y));
+  return eu.find((e) => same(e, e.home, home) && same(e, e.away, away))
+    ?? eu.find((e) => same(e, e.home, away) && same(e, e.away, home))
+    ?? eu.find((e) => sameTime(e) && (same(e, e.home, home) || same(e, e.away, away)));
 }
 const cleanN = (s: string) => normN(s).replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
 export function samePlayer(a: string, b: string) {
