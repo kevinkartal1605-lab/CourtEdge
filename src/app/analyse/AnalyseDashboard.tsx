@@ -509,7 +509,8 @@ function Analyse() {
                   ))}
                 </div>
                 {loadMode === "spiel" && (() => {
-                  const lgs = LEAGUES.filter((l) => gameOptions.some((g) => g.league === l.id));
+                  // NCAA steht immer zur Auswahl – die (großen) Daten werden erst geladen, wenn sie gewählt ist
+                  const lgs = LEAGUES.filter((l) => l.id === "ncaa" || gameOptions.some((g) => g.league === l.id));
                   const list = gameOptions.filter((g) => g.league === oneLeague);
                   const sel: import("react").CSSProperties = { minHeight: 46, borderRadius: 12, border: `1px solid ${C.border}`, background: "#110607", color: C.text, padding: "0 10px", fontSize: 16, width: "100%" };
                   return (
@@ -519,7 +520,7 @@ function Analyse() {
                         {!lgs.some((l) => l.id === oneLeague) && <option value={oneLeague}>{LEAGUES.find((l) => l.id === oneLeague)?.label ?? oneLeague}</option>}
                       </select>
                       <select value={oneGame} onChange={(e) => setOneGame(e.target.value)} style={sel} aria-label="Spiel">
-                        <option value="">{list.length ? "Spiel auswählen …" : "Keine Spiele in den nächsten Tagen"}</option>
+                        <option value="">{list.length ? "Spiel auswählen …" : oneLeague === "ncaa" && !euroGames.ncaa?.length ? "NCAA-Spiele werden geladen …" : "Keine Spiele in den nächsten Tagen"}</option>
                         {list.map((g) => {
                           const v = `${g.league}|${g.home}|${g.away}|${g.date}`;
                           return <option key={v} value={v}>{new Date(g.date).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {g.home} – {g.away}</option>;
