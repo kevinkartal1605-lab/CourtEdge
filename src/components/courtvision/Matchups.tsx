@@ -13,6 +13,7 @@ import GamePropsInput, { type GamePropsHandlers } from "./GamePropsInput";
 import { useBetano, findBetanoGame, loadBetanoGame } from "../../lib/nba/betano";
 import { betanoGameTips } from "../../lib/nba/betanoTips";
 import { TipAnalysis } from "./TipAnalysis";
+import { loadGameTips, saveGameTips } from "../../lib/nba/tipsMemory";
 import type { Row as BetanoRow } from "../../lib/analyse/nba";
 import { FactorList, RestBadge } from "./ProjectionFactors";
 import SlateShareBar from "./SlateShareBar";
@@ -274,10 +275,15 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
   const [tipKey, setTipKey] = useState("");
   const canTip = (t: BetanoRow) => (t.pick.type === "Spieler" && !!t.pick.playerId) || ["winner", "handicap", "team_total", "total"].includes(t.market);
   useBackNavigation("nba-tip", tipKey, setTipKey, "");
-  const tips: BetanoRow[] = useMemo(
+  const liveTips: BetanoRow[] = useMemo(
     () => (game && betanoEvent ? betanoGameTips(betanoEvent, game, forecasts, teamStats) : []),
     [game, betanoEvent, forecasts, teamStats],
   );
+  // vor dem Spiel merken, nach dem Spiel (Betano-Linien weg) die gemerkten zeigen – mit ✓/✗
+  useEffect(() => { if (game && liveTips.length && game.status !== "completed") saveGameTips(game.id, liveTips); }, [game, liveTips]);
+  const [savedTips, setSavedTips] = useState<BetanoRow[]>([]);
+  useEffect(() => { setSavedTips(game && !betanoEvent ? loadGameTips(game.id) : []); }, [game, betanoEvent]);
+  const tips: BetanoRow[] = liveTips.length ? liveTips : savedTips;
   const addRows = (rows: BetanoRow[]) => {
     for (const r of rows) {
       if (propsHandlers) {
@@ -594,7 +600,7 @@ export default function Matchups({ games, forecasts, teamStats = [], selectedIds
           Alle in Kombi
         </button>
       ) : undefined}>
-        {!betanoEvent ? (
+        {!betanoEvent && !savedTips.length ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>
               Tipps gibt es nur mit echten Betano-Linien – so siehst du nur Wetten, die Betano auch anbietet.
