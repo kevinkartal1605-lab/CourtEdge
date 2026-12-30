@@ -1,6 +1,6 @@
 "use client";
 
-import { sportName, sportPickText } from "../../lib/nba/picks";
+import { pickTitle, sportName, sportPickText } from "../../lib/nba/picks";
 import { useState } from "react";
 import { Activity, CalendarDays, CircleDot, Layers3, Share2, Trophy, Undo2 } from "lucide-react";
 import type { GameForecast } from "../../lib/nba/types";
@@ -159,8 +159,8 @@ export default function SlipsView({ savedSlips, setSavedSlips, sync, forecasts, 
                               {pick.teamLogo ? <img src={pick.teamLogo} alt={pick.name} loading="lazy" /> : teamCode && !pick.sport ? <img src={getTeamLogo(teamCode)} alt={pick.name} loading="lazy" /> : <Layers3 size={25} />}
                             </div>}
                             <div className={styles.slipLegMain}>
-                              <strong>{pick.name}</strong>
-                              <div className={styles.slipLegMeta}><span>{pick.sport ? sportName(pick.sport) : pick.type}{pick.sport ? (pick.statLabel ? ` · ${pick.statLabel}` : "") : pick.market ? ` · ${pick.market}` : ""}</span>
+                              <strong>{pickTitle(pick).name}</strong>
+                              <div className={styles.slipLegMeta}><span>{pick.sport ? sportName(pick.sport) : pick.type}{pick.sport ? (pickTitle(pick).stat ? ` · ${pickTitle(pick).stat}` : "") : pick.market ? ` · ${pick.market}` : ""}</span>
                                 {awayCode && homeCode && <span className={styles.slipMatchupLogos}><img src={getTeamLogo(awayCode)} alt={awayCode} loading="lazy" /><small>vs.</small><img src={getTeamLogo(homeCode)} alt={homeCode} loading="lazy" /></span>}
                               </div>
                               <span className={`${styles.slipDirectionText} ${pick.direction === "UNDER" ? styles.slipUnderText : styles.slipOverText}`}>{pick.sport ? `${sportPickText(pick)} · ${pick.gameLabel}` : pick.market === "WINNER" ? "Sieger" : pick.market === "HANDICAP" ? `Handicap ${pick.line > 0 ? "+" : ""}${pick.line}` : `${pick.market === "PTS" ? "Punkte" : pick.market === "REB" ? "Rebounds" : pick.market === "AST" ? "Assists" : pick.market ?? pick.type} · ${pick.direction} ${pick.line}`}</span>

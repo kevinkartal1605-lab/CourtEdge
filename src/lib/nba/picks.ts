@@ -914,3 +914,12 @@ export function sportPickText(pick: Pick): string {
   if (label.toLowerCase().includes(st.toLowerCase())) return label;
   return `${label} ${st}`;
 }
+
+/** Ältere Torschützen-/Touchdown-Tipps haben als Namen nur den Markt – Spieler steckt in der Tipp-Id (us:…:scorer:Team:Spieler:…) */
+export function pickTitle(pick: Pick): { name: string; stat?: string } {
+  if (/^(Torschütze|Touchdown|2\+ Tore)$/.test(pick.name)) {
+    const m = String(pick.id).match(/:(?:scorer|td|scorer2)[^:]*:[^:]*:([^:]+):/);
+    if (m && m[1]) return { name: m[1], stat: pick.name };
+  }
+  return { name: pick.name, stat: pick.statLabel };
+}

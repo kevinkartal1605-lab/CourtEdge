@@ -108,7 +108,9 @@ export function legToPick(leg: SlipLeg, teams: TeamLogo[] = []): Pick {
     let rest = leg.label.trim();
     if (rest.endsWith(` ${leg.market}`)) rest = rest.slice(0, -leg.market.length - 1).trim();
     if (leg.pick && rest.endsWith(` ${leg.pick}`)) rest = rest.slice(0, -leg.pick.length - 1).trim();
-    if (rest && rest !== leg.label) player = rest;
+    // Torschütze/Touchdown: Label ist „Name trifft“ / „Name Touchdown“
+    rest = rest.replace(/\s+(trifft|Touchdown|trifft 2\+)$/i, "").trim();
+    if (rest && (rest !== leg.label || /^(Torschütze|Touchdown|2\+ Tore)$/.test(leg.market))) player = rest;
   }
   const ou = choice.match(/^(Über|Unter)\s+([\d.,]+)/);
   const hc = choice.match(/([+\-−]\s*[\d.,]+)$/);
