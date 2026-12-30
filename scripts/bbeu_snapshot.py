@@ -29,7 +29,7 @@ os.makedirs(CACHE, exist_ok=True)
 RES, BOX = {}, {}
 
 
-def keep_result(gid, date, hs, as_, rows, now):
+def keep_result(gid, date, hs, as_, rows, now, days=5):
     """rows: [(pid, pts, reb, ast, tpm)]"""
     try:
         when = dt.datetime.fromisoformat(str(date).replace(".000Z", "Z").replace("Z", "+00:00"))
@@ -37,7 +37,7 @@ def keep_result(gid, date, hs, as_, rows, now):
         return
     if when.tzinfo is None:
         when = when.replace(tzinfo=dt.timezone.utc)
-    if now - when > dt.timedelta(days=5):
+    if now - when > dt.timedelta(days=days):
         return
     RES[gid] = {"hs": hs, "as": as_}
     BOX[gid] = {pid: [pts, reb, ast, tpm] for pid, pts, reb, ast, tpm in rows}
@@ -877,8 +877,10 @@ def build_ncaa(now):
                     if not any(r[0] == date and r[1] == opp for r in pl["log"]):
                         pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm, fgm, fga, tpa, ftm, fta])
         keep_result(f"NCAA_{gid}", g["date"], int(float(g["hs"])) if g["hs"] not in (None, "") else None,
-                    int(float(g["as"])) if g["as"] not in (None, "") else None, rows, now)
+                    int(float(g["as"])) if g["as"] not in (None, "") else None, rows, now, days=2)
     print("NCAA Teams", len(focus), "Spiele offen", sum(1 for g in games.values() if not g["done"]), "Boxscores", len(want), "neu", new, "Spieler", len(players))
+    # nur Rotationsspieler (im Schnitt 8+ Minuten) – sonst wird die Datei zu groß
+    players = {pid: p for pid, p in players.items() if avg([r[3] for r in p["log"]]) >= 8}
     # nur Teams, die im Spielplan/Log vorkommen
     used = focus | {r[1] for rows in team_log.values() for r in rows}
     return finish("NCAA (USA College)", "NCAA", {k: v for k, v in teams.items() if k in used}, players, team_log,
@@ -903,7 +905,11 @@ def main():
     # Kleine Ergebnisliste für die Auswertung der Tipps (NBL/BBL): letzte 5 Tage
     out_res = {"at": out["at"], "games": RES, "box": BOX}
     json.dump(out_res, open("bbint-results.json", "w"), separators=(",", ":"))
+    # NCAA ist groß (viele Teams) – eigener Speicher-Schlüssel, die App lädt es nur bei Bedarf dazu
+    ncaa = out["comps"].pop("C", None)
+    json.dump(ncaa or {}, open("ncaa.json", "w"), separators=(",", ":"))
     json.dump(out, open("bbeu.json", "w"), separators=(",", ":"))
+    print("NCAA-Größe:", os.path.getsize("ncaa.json"), "Bytes")
     print("Größe:", os.path.getsize("bbeu.json"), "Bytes;",
           {c: (len(v["upcoming"]), len(v["players"])) for c, v in out["comps"].items()})
 

@@ -85,8 +85,8 @@ async function toLegs(items: ShotItem[]): Promise<{ out: Out[]; missing: string[
   if (bb.length) {
     // Spiel ohne erkennbare Teams: NBA findet Spieler trotzdem über den Namen – nur melden, was am Ende fehlt
     const { events } = toEvents(bb, sameTeam);
-    const data = await get<EuroData>("/api/bbeu");
-    const copies = events.flatMap((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].map((lg) => ({ ...e, id: `${e.id}-${lg}`, league: lg, start: "" })));
+    const data = await get<EuroData>("/api/bbeu?with=ncaa");
+    const copies = events.flatMap((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"].map((lg) => ({ ...e, id: `${e.id}-${lg}`, league: lg, start: "" })));
     const euro = data ? euroRows(data, copies) : [];
     take(euro);
     const done = new Set(euro.map((r) => r.ev.id.split("-")[0]));

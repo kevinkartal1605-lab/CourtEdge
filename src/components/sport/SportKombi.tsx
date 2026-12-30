@@ -12,7 +12,8 @@ import type { DashboardData } from "@/lib/nba/types";
 import type { Data as BbData } from "@/app/bb-eu/BbEuDashboard";
 
 /** Daten für die Tipp-Analyse nur einmal laden (erst beim ersten Antippen) */
-let nbaCache: Promise<DashboardData | null> | null = null, bbCache: Promise<BbData | null> | null = null;
+let nbaCache: Promise<DashboardData | null> | null = null;
+const bbCache = new Map<string, Promise<BbData | null>>();
 const getJson = <T,>(u: string) => fetch(u).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
 type TipOpen = { model: TipModel } | { row: Row; nba: DashboardData };
 async function tipModelFor(leg: SlipLeg): Promise<TipOpen | null> {
@@ -22,7 +23,9 @@ async function tipModelFor(leg: SlipLeg): Promise<TipOpen | null> {
     return row && data ? { row, nba: data } : null;
   }
   if (leg.sport === "BB EU" && leg.playerId && leg.line !== undefined) {
-    const data = await (bbCache ??= getJson<BbData>("/api/bbeu"));
+    const url = /^NCAA_/.test(String(leg.eventId)) ? "/api/bbeu?with=ncaa" : "/api/bbeu";
+    if (!bbCache.has(url)) bbCache.set(url, getJson<BbData>(url));
+    const data = await bbCache.get(url)!;
     for (const comp of Object.values(data?.comps ?? {})) {
       const game = comp.upcoming.find((g) => g.id === leg.eventId);
       if (game && comp.players[leg.playerId]) {

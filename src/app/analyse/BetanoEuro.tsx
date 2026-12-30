@@ -37,7 +37,7 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
     const out: Row[] = [];
     if (!data) return out;
     for (const [cid, comp] of Object.entries(data.comps) as [string, Comp][]) {
-      const lg = ({ E: "el", U: "ec", B: "bbl", N: "nbl", I: "lba", G: "gbl" } as Record<string, string>)[cid] ?? "el";
+      const lg = ({ E: "el", U: "ec", B: "bbl", N: "nbl", I: "lba", G: "gbl", C: "ncaa" } as Record<string, string>)[cid] ?? "el";
       for (const g of comp.upcoming as Game[]) {
         const name = (c: string) => comp.teams[c]?.name ?? c;
         const ev = betanoEvent(events.filter((e) => e.league === lg), name(g.home), name(g.away), g.date);
@@ -109,8 +109,9 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
   const [game, setGame] = useState("alle");
   useEffect(() => {
     if (!events.length) return;
-    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => d?.comps && setData(d)).catch(() => {});
-  }, [events.length]);
+    const ncaa = events.some((e) => e.league === "ncaa");
+    fetch(ncaa ? "/api/bbeu?with=ncaa" : "/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => d?.comps && setData(d)).catch(() => {});
+  }, [events.length, events.some((e) => e.league === "ncaa")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => euroRows(data, events), [data, events]);
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
@@ -151,7 +152,7 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
-        {[["alle", "Alle"], ["el", "Euroleague"], ["ec", "Eurocup"], ["bbl", "BBL"], ["nbl", "NBL"], ["lba", "Lega A"], ["gbl", "GBL"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
+        {[["alle", "Alle"], ["el", "Euroleague"], ["ec", "Eurocup"], ["bbl", "BBL"], ["nbl", "NBL"], ["lba", "Lega A"], ["gbl", "GBL"], ["ncaa", "NCAA"]].filter(([id]) => id === "alle" || events.some((e) => e.league === id)).map(([id, l]) => (
           <button key={id} type="button" style={chip(league === id, true)} onClick={() => { setLeague(id); setGame("alle"); }}>{l}</button>
         ))}
       </div>

@@ -116,6 +116,7 @@ const BASKET_LEAGUES = [
   { id: "nbl", label: "NBL (AUS)" },
   { id: "lba", label: "Lega A (ITA)" },
   { id: "gbl", label: "GBL (GRE)" },
+  { id: "ncaa", label: "NCAA (USA)" },
 ];
 const US_LEAGUES = [
   { id: "nhl", label: "NHL" },
@@ -172,18 +173,20 @@ function Analyse() {
   const [loadMode, setLoadMode] = useState<"ligen" | "spiel">("ligen");
   const [oneLeague, setOneLeague] = useState("nba");
   const [oneGame, setOneGame] = useState("");
+  // NCAA-Daten (groß) nur holen, wenn NCAA gewählt ist
+  const wantNcaa = leagueSel.includes("ncaa") || oneLeague === "ncaa";
   useEffect(() => {
     // Spiele der nächsten 24 h in Euroleague/Eurocup (kostenlos) – nur für die Kostenschätzung
-    fetch("/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => {
+    fetch(wantNcaa ? "/api/bbeu?with=ncaa" : "/api/bbeu").then((r) => (r.ok ? r.json() : null)).then((d) => {
       if (!d?.comps) return;
       const within = (list: { date: string }[], h: number) => list.filter((g) => { const t = Date.parse(g.date); return t > Date.now() - 3 * 3600e3 && t < Date.now() + h * 3600e3; }).length;
       const soon = (list: { date: string }[] = []) => within(list, 48);
-      setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming), bbl: soon(d.comps.B?.upcoming), nbl: soon(d.comps.N?.upcoming), lba: soon(d.comps.I?.upcoming), gbl: soon(d.comps.G?.upcoming) });
+      setEuroCounts({ el: soon(d.comps.E?.upcoming), ec: soon(d.comps.U?.upcoming), bbl: soon(d.comps.B?.upcoming), nbl: soon(d.comps.N?.upcoming), lba: soon(d.comps.I?.upcoming), gbl: soon(d.comps.G?.upcoming), ncaa: within(d.comps.C?.upcoming ?? [], 30) });
       const list = (cid: string, lg: string): OneGame[] => (d.comps[cid]?.upcoming ?? []).map((g: { home: string; away: string; date: string }) => ({
         league: lg, home: d.comps[cid].teams[g.home]?.name ?? g.home, away: d.comps[cid].teams[g.away]?.name ?? g.away, date: g.date }));
-      setEuroGames({ el: list("E", "el"), ec: list("U", "ec"), bbl: list("B", "bbl"), nbl: list("N", "nbl"), lba: list("I", "lba"), gbl: list("G", "gbl") });
+      setEuroGames({ el: list("E", "el"), ec: list("U", "ec"), bbl: list("B", "bbl"), nbl: list("N", "nbl"), lba: list("I", "lba"), gbl: list("G", "gbl"), ncaa: list("C", "ncaa") });
     }).catch(() => {});
-  }, []);
+  }, [wantNcaa]);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
   const [usFix, setUsFix] = useState<{ nhl?: Fixtures; nfl?: Fixtures }>({});
   useEffect(() => {
@@ -233,7 +236,7 @@ function Analyse() {
     const now = Date.now();
     const out: OneGame[] = [];
     if (nba && nba !== "error") for (const g of nba.games ?? []) if (g.status !== "completed" && g.date) out.push({ league: "nba", home: fullTeam(g.homeTeam), away: fullTeam(g.awayTeam), date: g.date });
-    for (const lg of ["el", "ec", "bbl", "nbl", "lba", "gbl"]) out.push(...(euroGames[lg] ?? []));
+    for (const lg of ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"]) out.push(...(euroGames[lg] ?? []));
     for (const [lg, f] of [["nhl", usFix.nhl], ["nfl", usFix.nfl]] as const) for (const g of f?.games ?? []) out.push({ league: lg, home: g.h, away: g.a, date: g.d });
     for (const l of FOOT_LEAGUES) for (const g of fixtures?.games ?? []) if (g.l === l.espn) out.push({ league: l.id, home: g.h, away: g.a, date: g.d });
     return out.filter((g) => { const t = Date.parse(g.date); return t > now - 2 * 3600e3 && t < now + 6 * 86400e3; }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
@@ -408,7 +411,7 @@ function Analyse() {
     return sig(prev[src]) === sig(c) ? prev : { ...prev, [src]: c };
   });
   // gefilterte Spiel-Listen fest halten (neues Array bei jedem Render löste ständig Neuberechnungen aus)
-  const evEuro = useMemo(() => (betano?.events ?? []).filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].includes(e.league ?? "")) as unknown as BEvent[], [betano]);
+  const evEuro = useMemo(() => (betano?.events ?? []).filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"].includes(e.league ?? "")) as unknown as BEvent[], [betano]);
   const evHockey = useMemo(() => (betano?.events ?? []).filter((e) => e.sport === "hockey") as unknown as FootEvent[], [betano]);
   const evNfl = useMemo(() => (betano?.events ?? []).filter((e) => e.sport === "nfl") as unknown as FootEvent[], [betano]);
   const evFoot = useMemo(() => (betano?.events ?? []).filter((e) => e.sport === "football") as unknown as FootEvent[], [betano]);
@@ -488,7 +491,7 @@ function Analyse() {
               // Spielerwetten gibt's bei Betano nur für die Spiele der nächsten Nacht – die Spiele von übermorgen
               // werden gar nicht abgefragt, also auch nicht mitzählen (sonst z. B. „13 Spiele“ statt 4)
               const nbaSoon = nbaIn(24) || nbaIn(48);
-              const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec, bbl: euroCounts.bbl, nbl: euroCounts.nbl, lba: euroCounts.lba, gbl: euroCounts.gbl };
+              const games: Record<string, number | undefined> = { nba: nbaSoon, el: euroCounts.el, ec: euroCounts.ec, bbl: euroCounts.bbl, nbl: euroCounts.nbl, lba: euroCounts.lba, gbl: euroCounts.gbl, ncaa: euroCounts.ncaa };
               // Fußball: Spiele der nächsten 3 Tage je Liga (aus der kostenlosen Spielliste)
               const soonUs = (f?: Fixtures, hours = 24) => (f ? f.games.filter((g) => { const t = Date.parse(g.d); return t > Date.now() - 3 * 3600e3 && t < Date.now() + hours * 3600e3; }).length : undefined);
               games.nhl = soonUs(usFix.nhl, 120); games.nfl = soonUs(usFix.nfl, 120);

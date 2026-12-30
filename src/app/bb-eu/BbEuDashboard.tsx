@@ -52,6 +52,7 @@ const COMPS: { id: string; label: string; betano: string }[] = [
   { id: "N", label: "NBL (AUS)", betano: "nbl" },
   { id: "I", label: "Lega A (ITA)", betano: "lba" },
   { id: "G", label: "GBL (GRE)", betano: "gbl" },
+  { id: "C", label: "NCAA (USA)", betano: "ncaa" },
 ];
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607", soft: "#1f1112" };
 
@@ -96,7 +97,7 @@ const teamTokens = (s: string) => { const t = tokens(s); return t.length ? t : r
 const sameTeam = (a: string, b: string) => { const x = teamTokens(a), y = teamTokens(b); return normN(a) === normN(b) || x.some((w) => y.some((v) => v === w || (w.length >= 5 && v.length >= 5 && (v.startsWith(w.slice(0, 5)) || w.startsWith(v.slice(0, 5)))))); };
 /** Spiel finden: beide Teams passen – oder gleiche Anstoßzeit (±20 Min.) und ein Team passt (Namen wie „Skyliners“/„Frankfurt“ weichen ab) */
 export function betanoEvent(events: BEvent[], home: string, away: string, date?: string) {
-  const eu = events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl"].includes(e.league ?? ""));
+  const eu = events.filter((e) => ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"].includes(e.league ?? ""));
   const sameTime = (e: BEvent) => !!date && Math.abs(Date.parse(e.start) - Date.parse(date)) < 20 * 60e3;
   return eu.find((e) => sameTeam(e.home, home) && sameTeam(e.away, away)) ?? eu.find((e) => sameTime(e) && (sameTeam(e.home, home) || sameTeam(e.away, away)));
 }
@@ -151,6 +152,13 @@ function BbEu() {
     try { const c = localStorage.getItem("courtedge-bbint-comp"); if (c && COMPS.some((x) => x.id === c)) { setCompIdRaw(c); window.history.replaceState({ ...window.history.state, "cv:bbint-comp": c }, ""); } } catch { /* egal */ }
     fetch("/api/bbeu").then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => setData("error"));
   }, []);
+  // NCAA (groß) erst laden, wenn der Bereich gewählt ist
+  const [ncaaLoaded, setNcaaLoaded] = useState(false);
+  useEffect(() => {
+    if (compId !== "C" || ncaaLoaded) return;
+    setNcaaLoaded(true);
+    fetch("/api/bbeu?with=ncaa").then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => {});
+  }, [compId, ncaaLoaded]);
   const setCompId = (c: string) => { setCompIdRaw(c); setGameId(null); try { localStorage.setItem("courtedge-bbint-comp", c); } catch { /* egal */ } };
 
   const compInfo = COMPS.find((c) => c.id === compId) ?? COMPS[0];
@@ -479,7 +487,7 @@ function LiveView({ comp, compId }: { comp: Comp; compId: string }) {
   const next = comp.upcoming.filter((g) => Date.parse(g.date) >= Date.now()).slice(0, 4);
   useEffect(() => {
     let alive = true;
-    const url = compId === "N" ? "/api/bbint-live?comp=N"
+    const url = compId === "N" || compId === "C" ? `/api/bbint-live?comp=${compId}`
       : (compId === "E" || compId === "U") && started.length ? `/api/bbint-live?comp=${compId}&season=${comp.season}&gc=${started.map((g) => g.gc).join(",")}` : null;
     if (!url) { setLive([]); return; }
     const read = () => fetch(url, { cache: "no-store" }).then((r) => r.json()).then((d) => alive && setLive(d.games ?? [])).catch(() => alive && setLive([]));

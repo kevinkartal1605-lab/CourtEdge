@@ -16,15 +16,16 @@ export async function GET(request: Request) {
   const comp = u.searchParams.get("comp") ?? "";
   const out: LiveGame[] = [];
   try {
-    if (comp === "N") {
-      const r = await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard", UA);
+    if (comp === "N" || comp === "C") {
+      const r = await fetch(comp === "N" ? "https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard"
+        : "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?groups=50&limit=300", UA);
       const d: any = r.ok ? await r.json() : {};
       for (const e of d?.events ?? []) {
         const c = e?.competitions?.[0];
         const side = (h: string) => (c?.competitors ?? []).find((x: any) => x?.homeAway === h);
         const st = c?.status?.type ?? e?.status?.type ?? {};
         out.push({
-          key: `NBL_${e.id}`, home: side("home")?.team?.abbreviation ?? "", away: side("away")?.team?.abbreviation ?? "",
+          key: `${comp === "N" ? "NBL" : "NCAA"}_${e.id}`, home: String(side("home")?.team?.abbreviation ?? "").toUpperCase(), away: String(side("away")?.team?.abbreviation ?? "").toUpperCase(),
           hs: Number(side("home")?.score), as: Number(side("away")?.score),
           state: st.completed ? "post" : st.state === "in" ? "in" : "pre", clock: st.shortDetail ?? st.detail,
         });

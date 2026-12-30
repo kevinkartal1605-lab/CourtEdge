@@ -143,12 +143,12 @@ export async function POST(request: Request) {
   const games = new Map<string, Promise<GameVars>>();
   const results: Record<string, LegResult> = {};
   for (const leg of legs) {
-    const euro = leg?.sport === "bbeu" && /^([EU]\d{4}_\d{1,4}|(NBL|BBL|LBA|GBL|LNB|ACB|BSL)_\d{3,12})$/.test(String(leg?.eventId));
+    const euro = leg?.sport === "bbeu" && /^([EU]\d{4}_\d{1,4}|(NBL|BBL|LBA|GBL|LNB|ACB|BSL|NCAA)_\d{3,12})$/.test(String(leg?.eventId));
     if (!leg?.eventId || (!euro && (!/^\d{1,14}$/.test(String(leg.eventId)) || !["soccer", "nhl", "nfl"].includes(leg.sport)))) continue;
     const key = `${leg.sport}:${leg.eventId}`;
     if (!games.has(key)) {
       if (games.size >= 3) break; // Cloudflare-Rechenlimit: wenige Spiele pro Abfrage
-      games.set(key, (euro ? (/^(NBL|BBL|LBA|GBL|LNB|ACB|BSL)_/.test(String(leg.eventId)) ? loadIntl(String(leg.eventId)) : loadEuro(String(leg.eventId))) : loadGame(leg.sport, leg.league, String(leg.eventId))).catch(() => ({ state: "unknown" as const, vars: {} })));
+      games.set(key, (euro ? (/^(NBL|BBL|LBA|GBL|LNB|ACB|BSL|NCAA)_/.test(String(leg.eventId)) ? loadIntl(String(leg.eventId)) : loadEuro(String(leg.eventId))) : loadGame(leg.sport, leg.league, String(leg.eventId))).catch(() => ({ state: "unknown" as const, vars: {} })));
     }
   }
   for (const leg of legs) {
