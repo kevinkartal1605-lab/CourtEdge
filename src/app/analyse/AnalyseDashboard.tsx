@@ -138,15 +138,6 @@ function Analyse() {
   useBackNavigation("analyse-view", view, setView, "analyse");
   // Tipp-Analyse (Karte mit „Warum?“) für einen NBA-Spielertipp
   const [tipKey, setTipKey] = useState("");
-  // „Beste Tipps zum Spiel“ für jedes geladene NBA-Spiel merken – damit sie nach dem Spiel noch auswertbar sind
-  useEffect(() => {
-    if (!betano || !nba || nba === "error") return;
-    for (const g of nba.games) {
-      if (g.status === "completed") continue;
-      const ev = findBetanoGame(betano as never, g.homeTeam, g.awayTeam);
-      if (ev) saveGameTips(g.id, betanoGameTips(ev as never, g, nba.forecasts, nba.teamStats));
-    }
-  }, [betano, nba]);
   useBackNavigation("analyse-tip", tipKey, setTipKey, "");
   const slip = useSportSlip("alle");
   const [nba, setNba] = useState<DashboardData | null | "error">(null);
@@ -402,6 +393,15 @@ function Analyse() {
   });
   // Kombi-Vorschlag: Tipps aller Sportarten sammeln (NBA hier, die anderen melden ihre Listen)
   const [otherCands, setOtherCands] = useState<Record<string, KombiCand[]>>({});
+  // „Beste Tipps zum Spiel“ für jedes geladene NBA-Spiel merken – damit sie nach dem Spiel noch auswertbar sind
+  useEffect(() => {
+    if (!betano || !nba || nba === "error") return;
+    for (const g of nba.games) {
+      if (g.status === "completed") continue;
+      const ev = findBetanoGame(betano as never, g.homeTeam, g.awayTeam);
+      if (ev) saveGameTips(g.id, betanoGameTips(ev as never, g, nba.forecasts, nba.teamStats ?? []));
+    }
+  }, [betano, nba]);
   // nur aktualisieren, wenn sich die Tipps wirklich geändert haben – sonst Render-Schleife
   const candsFrom = (src: string) => (c: KombiCand[]) => setOtherCands((prev) => {
     const sig = (l?: KombiCand[]) => (l ?? []).map((x) => `${x.key}:${x.odds}:${x.chance}`).join("|");
