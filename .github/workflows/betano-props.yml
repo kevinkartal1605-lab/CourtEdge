@@ -46,7 +46,7 @@ jobs:
           curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${ID}/values/betano-props" -o old.json || echo '{}' > old.json
           python3 - <<'PY'
-          import json, os, time, urllib.request, urllib.parse
+          import json, os, time, urllib.request, urllib.parse, urllib.error
           LEAGUE_IDS = {"nba": "441g", "el": "439g", "ec": "455g", "bbl": "458g", "nbl": "564g", "lba": "465g", "gbl": "445g", "ncaa": "443g",
                         "bl1": "216", "bl2": "217", "epl": "1", "ch": "2", "liga": "5", "sa": "1635", "l1": "215",
                         "ere": "17067", "por": "17083", "cl": "432g", "uel": "433g", "uecl": "434g",
@@ -163,7 +163,15 @@ jobs:
               def api(path, **qq):
                   req = urllib.request.Request(f"https://blackfalcondata--betano-odds-api.apify.actor{path}?{urllib.parse.urlencode(qq)}",
                       headers={"Authorization": f"Bearer {os.environ['APIFY_TOKEN']}", "User-Agent": "courtedge"})
-                  d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+                  # Apify antwortet manchmal kurz mit 502/503/429 – bis zu 4 Versuche mit Pause
+                  for attempt in range(4):
+                      try:
+                          d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+                          break
+                      except urllib.error.HTTPError as err:
+                          if err.code not in (429, 500, 502, 503, 504) or attempt == 3: raise
+                          print("Apify", err.code, "– neuer Versuch in", 15 * (attempt + 1), "s")
+                          time.sleep(15 * (attempt + 1))
                   out["lookups"] += int((d.get("meta") or {}).get("lookups") or 0)
                   return d
               if GAME:
