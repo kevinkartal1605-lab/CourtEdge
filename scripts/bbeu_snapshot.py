@@ -729,6 +729,163 @@ def build_gbl(now):
                   lambda g: g["date"], lambda g: (g["home"]["tlc"], g["away"]["tlc"]), lambda g: f"GBL_{int(g['gid'], 16)}", lambda g: g["gid"])
 
 
+# ---------- NCAA (USA College, Männer) über ESPN – nur Teams mit Spielen in den nächsten 2 Tagen ----------
+ESPN_C = "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball"
+
+
+def ncaa_box(eid):
+    path = f"{CACHE}/ncaa_{eid}.json"
+    if os.path.exists(path):
+        return json.load(open(path)), True
+    s = get(f"{ESPN_C}/summary?event={eid}")
+    box = {"players": (s.get("boxscore") or {}).get("players") or []}
+    json.dump(box, open(path, "w"))
+    return box, False
+
+
+def build_ncaa(now):
+    """Gleiches Format wie NBL; Spiel-IDs „NCAA_<espn-id>“. Wegen ~360 Teams nur die Teams der nächsten Spiele."""
+    from concurrent.futures import ThreadPoolExecutor
+    teams, games, focus = {}, {}, set()
+
+    def code_of(t):
+        return (t.get("abbreviation") or t.get("id") or "").upper()
+
+    def remember(t):
+        c = code_of(t)
+        if c and c not in teams:
+            logo = t.get("logo") or ((t.get("logos") or [{}])[0]).get("href")
+            teams[c] = {"name": t.get("displayName") or t.get("name") or c, "crest": logo}
+        return c
+
+    sc = lambda x: (x.get("score") or {}).get("value") if isinstance(x.get("score"), dict) else x.get("score")
+    # 1) Spiele der nächsten 2 Tage (Division I)
+    team_ids = {}
+    for d in range(0, 3):
+        day = (now + dt.timedelta(days=d)).strftime("%Y%m%d")
+        try:
+            sb = get(f"{ESPN_C}/scoreboard?dates={day}&groups=50&limit=500")
+        except Exception as e:  # noqa: BLE001
+            print("NCAA Spielplan fehlt", day, e)
+            continue
+        for e in sb.get("events") or []:
+            c = (e.get("competitions") or [{}])[0]
+            comp = {x.get("homeAway"): x for x in c.get("competitors") or []}
+            if "home" not in comp or "away" not in comp:
+                continue
+            done = bool(((c.get("status") or e.get("status") or {}).get("type") or {}).get("completed"))
+            when = e.get("date") or ""
+            try:
+                w = dt.datetime.fromisoformat((when[:-1] + ":00Z" if len(when) == 17 else when).replace("Z", "+00:00"))
+            except Exception:  # noqa: BLE001
+                continue
+            if done or w > now + dt.timedelta(hours=48) or w < now - dt.timedelta(hours=3):
+                continue
+            h, a = remember(comp["home"]["team"]), remember(comp["away"]["team"])
+            team_ids[h], team_ids[a] = comp["home"]["team"]["id"], comp["away"]["team"]["id"]
+            focus |= {h, a}
+            games[e["id"]] = {"id": e["id"], "date": when, "done": False, "home": h, "away": a, "hs": None, "as": None}
+
+    # 2) Spielpläne dieser Teams (Ergebnisse der Saison)
+    def schedule(code):
+        try:
+            return code, get(f"{ESPN_C}/teams/{team_ids[code]}/schedule")
+        except Exception as e:  # noqa: BLE001
+            print("NCAA Spielplan fehlt", code, e)
+            return code, {}
+    with ThreadPoolExecutor(6) as ex:
+        for code, sch in ex.map(schedule, sorted(focus)):
+            for e in sch.get("events") or []:
+                c = (e.get("competitions") or [{}])[0]
+                comp = {x.get("homeAway"): x for x in c.get("competitors") or []}
+                if "home" not in comp or "away" not in comp:
+                    continue
+                done = bool(((c.get("status") or e.get("status") or {}).get("type") or {}).get("completed"))
+                if not done:
+                    continue
+                h, a = remember(comp["home"]["team"]), remember(comp["away"]["team"])
+                games[e["id"]] = {"id": e["id"], "date": e.get("date"), "done": True, "home": h, "away": a, "hs": sc(comp["home"]), "as": sc(comp["away"])}
+
+    players, team_log, recent = {}, {}, []
+    played = sorted([g for g in games.values() if g["done"]], key=lambda g: g["date"])
+    for g in played:
+        date, home, away = g["date"][:10], g["home"], g["away"]
+        hs = int(float(g["hs"])) if g["hs"] not in (None, "") else None
+        as_ = int(float(g["as"])) if g["as"] not in (None, "") else None
+        if home in focus:
+            team_log.setdefault(home, []).append([date, away, hs, as_, "H"])
+        if away in focus:
+            team_log.setdefault(away, []).append([date, home, as_, hs, "A"])
+        recent.append({"id": f"NCAA_{g['id']}", "gc": g["id"], "date": g["date"], "home": home, "away": away, "hs": hs, "as": as_})
+    # 3) Boxscores: je Team die letzten 12 Spiele (zwischengespeichert)
+    want = {}
+    for code in focus:
+        mine = [g for g in played if code in (g["home"], g["away"])][-12:]
+        for g in mine:
+            want[g["id"]] = g
+    def box(gid):
+        try:
+            b, cached = ncaa_box(gid)
+            return gid, b, cached
+        except Exception as e:  # noqa: BLE001
+            print("NCAA Boxscore fehlt", gid, e)
+            return gid, None, True
+    new = 0
+    with ThreadPoolExecutor(6) as ex:
+        boxes = list(ex.map(box, sorted(want)))
+    for gid, b, cached in boxes:
+        if b is None:
+            continue
+        new += 0 if cached else 1
+        g = want[gid]
+        date, home, away = g["date"][:10], g["home"], g["away"]
+        rows = []
+        for tb in b["players"]:
+            team = code_of(tb.get("team") or {})
+            for st in tb.get("statistics") or []:
+                lab = st.get("labels") or st.get("names") or []
+                ix = {k: i for i, k in enumerate(lab)}
+                for a in st.get("athletes") or []:
+                    v = a.get("stats") or []
+                    if not v or "MIN" not in ix:
+                        continue
+                    try:
+                        mins = float(v[ix["MIN"]] or 0)
+                    except ValueError:
+                        mins = 0
+                    if mins <= 0:
+                        continue
+                    num = lambda k: int(float(v[ix[k]])) if k in ix and v[ix[k]] not in ("", "-", None) else 0
+                    def ma(k):
+                        x = str(v[ix[k]]) if k in ix else ""
+                        try:
+                            m_, a_ = x.split("-")
+                            return int(m_), int(a_)
+                        except ValueError:
+                            return None, None
+                    fgm, fga = ma("FG")
+                    tpm, tpa = ma("3PT")
+                    ftm, fta = ma("FT")
+                    tpm = tpm or 0
+                    pid = str(a["athlete"]["id"])
+                    rows.append((pid, num("PTS"), num("REB"), num("AST"), tpm))
+                    if team not in focus:
+                        continue
+                    opp = away if team == home else home
+                    pl = players.setdefault(pid, {"n": a["athlete"].get("displayName"), "t": team, "log": []})
+                    pl["t"] = team
+                    if not any(r[0] == date and r[1] == opp for r in pl["log"]):
+                        pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm, fgm, fga, tpa, ftm, fta])
+        keep_result(f"NCAA_{gid}", g["date"], int(float(g["hs"])) if g["hs"] not in (None, "") else None,
+                    int(float(g["as"])) if g["as"] not in (None, "") else None, rows, now)
+    print("NCAA Teams", len(focus), "Spiele offen", sum(1 for g in games.values() if not g["done"]), "Boxscores", len(want), "neu", new, "Spieler", len(players))
+    # nur Teams, die im Spielplan/Log vorkommen
+    used = focus | {r[1] for rows in team_log.values() for r in rows}
+    return finish("NCAA (USA College)", "NCAA", {k: v for k, v in teams.items() if k in used}, players, team_log,
+                  [r for r in recent if r["home"] in focus or r["away"] in focus],
+                  [g for g in games.values() if not g["done"]], now, lambda g: g["date"], lambda g: (g["home"], g["away"]), lambda g: f"NCAA_{g['id']}", lambda g: g["id"])
+
+
 def main():
     now = dt.datetime.now(dt.timezone.utc)
     year = season_year(now)
@@ -738,7 +895,7 @@ def main():
             out["comps"][comp] = build(comp, year, now)
         except Exception as e:  # noqa: BLE001
             print("Fehler", comp, e)
-    for key, fn in (("N", build_nbl), ("B", build_bbl), ("I", build_lba), ("G", build_gbl)):
+    for key, fn in (("N", build_nbl), ("B", build_bbl), ("I", build_lba), ("G", build_gbl), ("C", build_ncaa)):
         try:
             out["comps"][key] = fn(now)
         except Exception as e:  # noqa: BLE001
