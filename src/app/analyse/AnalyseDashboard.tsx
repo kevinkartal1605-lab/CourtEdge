@@ -497,7 +497,9 @@ function Analyse() {
               games.nhl = soonUs(usFix.nhl, 120); games.nfl = soonUs(usFix.nfl, 120);
               if (fixtures) for (const l of FOOT_LEAGUES) games[l.id] = fixtures.games.filter((g) => { const t = Date.parse(g.d); return g.l === l.espn && t > Date.now() - 2 * 3600e3 && t < Date.now() + 120 * 3600e3; }).length;
               // 1 Abfrage Spielliste + 1 + 1 je Spiel
-              const cost = (id: string) => (games[id] !== undefined ? (2 + (games[id] as number)) * LOOKUP_CENT : undefined);
+              // NCAA: nur die 12 größten Spiele, einzeln (1 Spielliste + 2 je Spiel)
+              if (games.ncaa !== undefined) games.ncaa = Math.min(12, games.ncaa);
+              const cost = (id: string) => (games[id] !== undefined ? (id === "ncaa" ? 1 + 2 * (games[id] as number) : 2 + (games[id] as number)) * LOOKUP_CENT : undefined);
               const total = leagueSel.reduce((s, id) => s + (games[id] === 0 ? LOOKUP_CENT : cost(id) ?? 4), 0);
               return <>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>

@@ -185,7 +185,18 @@ jobs:
                   lst = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=6)
                   rich = [e for e in lst.get("events", []) if not e.get("isLive") and int(e.get("totalMarketsAvailable") or 0) >= 60]
                   print(lg, "Spiele:", len(lst.get("events", [])), "mit Spielerwetten:", len(rich))
-                  if not rich:
+                  if lg == "ncaa" and rich:
+                      # NCAA hat sehr viele Spiele: nur die 12 größten (meiste Märkte) der nächsten 24 Std., einzeln (je 2 Abfragen)
+                      rich = sorted([e for e in rich if iso_ms(e.get("startTime")) < now + 24 * 3600e3], key=lambda e: -int(e.get("totalMarketsAvailable") or 0))[:12]
+                      evs2 = []
+                      for e in rich:
+                          try:
+                              full = api(f"/event/{e['eventId']}", country="DE", sport=sport, markets="all")
+                              evs2.append({**e, **(full.get("events") or [full])[0]})
+                          except Exception as err:
+                              print("NCAA Spiel fehlt", e.get("eventId"), err)
+                      data = {"events": evs2}
+                  elif not rich:
                       data = {"events": []}
                   else:
                       # 2) alle Märkte bis zum Tag des letzten Spiels mit Spielerwetten (1 + 1 je Spiel)
