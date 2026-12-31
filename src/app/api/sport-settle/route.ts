@@ -110,7 +110,10 @@ async function loadEuro(id: string): Promise<GameVars> {
 
 /** NBL/BBL: Ergebnisse + Spielerwerte aus dem BB-Int.-Abruf (KV „bbint-results“, alle 2 Stunden neu) */
 let intl: Promise<any> | null = null;
+let intlAt = 0;
 async function loadIntl(id: string): Promise<GameVars> {
+  // höchstens 5 Minuten im Speicher halten, sonst sieht ein langlebiger Worker neue Ergebnisse nie
+  if (Date.now() - intlAt > 5 * 60e3) { intl = null; intlAt = Date.now(); }
   intl ??= getDataStore().then((s) => (s ? s.get("bbint-results", "json") : null)).catch(() => null);
   const d: any = await intl;
   const g = d?.games?.[id];

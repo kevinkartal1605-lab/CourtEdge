@@ -3,6 +3,11 @@ name: BB Int. Daten (Euroleague, Eurocup, NBL, BBL)
 # Kostenlos: Euroleague-Schnittstelle, ESPN (NBL), Spielseiten easycredit-bbl.de (BBL). Angestoßen vom Cloudflare-Cron (custom-worker.ts) und von Hand.
 on:
   workflow_dispatch:
+    inputs:
+      ncaa_force:
+        description: "NCAA sofort neu bauen (ohne 3-Std.-Pause)"
+        required: false
+        default: ""
 
 concurrency:
   group: bbeu-snapshot
@@ -25,6 +30,8 @@ jobs:
           restore-keys: bbeu-
       - name: Daten bauen
         run: python3 scripts/bbeu_snapshot.py
+        env:
+          NCAA_FORCE: ${{ inputs.ncaa_force }}
       - name: In Cloudflare-KV speichern
         run: |
           ID=$(bash scripts/cf-kv-id.sh)

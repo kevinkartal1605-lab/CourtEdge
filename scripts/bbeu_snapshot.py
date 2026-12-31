@@ -747,7 +747,7 @@ def build_ncaa(now):
     """Nur alle 3 Std. neu bauen (spart Actions-Minuten), dazwischen den letzten Stand nehmen."""
     path = f"{CACHE}/ncaa_out.json"
     rpath = f"{CACHE}/ncaa_res.json"
-    if os.path.exists(path) and os.path.exists(rpath) and time.time() - os.path.getmtime(path) < 3 * 3600 - 300:
+    if os.path.exists(path) and os.path.exists(rpath) and time.time() - os.path.getmtime(path) < 3 * 3600 - 300 and not os.environ.get("NCAA_FORCE"):
         print("NCAA: letzter Stand (jünger als 3 Std.)")
         r = json.load(open(rpath))
         RES.update(r.get("games", {})); BOX.update(r.get("box", {}))
@@ -776,7 +776,8 @@ def build_ncaa_now(now):
     sc = lambda x: (x.get("score") or {}).get("value") if isinstance(x.get("score"), dict) else x.get("score")
     # 1) Spiele der nächsten 2 Tage (Division I)
     team_ids = {}
-    for d in range(0, 3):
+    finished = {}  # Spiele der letzten 2 Tage: nur für die Auswertung der Tipps (auch Teams ohne nächstes Spiel)
+    for d in range(-2, 3):
         day = (now + dt.timedelta(days=d)).strftime("%Y%m%d")
         try:
             sb = get(f"{ESPN_C}/scoreboard?dates={day}&groups=50&limit=500")
@@ -794,7 +795,13 @@ def build_ncaa_now(now):
                 w = dt.datetime.fromisoformat((when[:-1] + ":00Z" if len(when) == 17 else when).replace("Z", "+00:00"))
             except Exception:  # noqa: BLE001
                 continue
-            if done or w > now + dt.timedelta(hours=48) or w < now - dt.timedelta(hours=3):
+            if done:
+                if w >= now - dt.timedelta(days=2):
+                    h, a = remember(comp["home"]["team"]), remember(comp["away"]["team"])
+                    finished[e["id"]] = {"id": e["id"], "date": when, "done": True, "home": h, "away": a,
+                                         "hs": sc(comp["home"]), "as": sc(comp["away"])}
+                continue
+            if w > now + dt.timedelta(hours=48) or w < now - dt.timedelta(hours=3):
                 continue
             h, a = remember(comp["home"]["team"]), remember(comp["away"]["team"])
             team_ids[h], team_ids[a] = comp["home"]["team"]["id"], comp["away"]["team"]["id"]
@@ -821,6 +828,9 @@ def build_ncaa_now(now):
                 h, a = remember(comp["home"]["team"]), remember(comp["away"]["team"])
                 games[e["id"]] = {"id": e["id"], "date": e.get("date"), "done": True, "home": h, "away": a, "hs": sc(comp["home"]), "as": sc(comp["away"])}
 
+    for gid, g in finished.items():
+        games.setdefault(gid, g)
+
     players, team_log, recent = {}, {}, []
     played = sorted([g for g in games.values() if g["done"]], key=lambda g: g["date"])
     for g in played:
@@ -838,6 +848,8 @@ def build_ncaa_now(now):
         mine = [g for g in played if code in (g["home"], g["away"])][-12:]
         for g in mine:
             want[g["id"]] = g
+    for gid in finished:
+        want[gid] = games[gid]
     def box(gid):
         try:
             b, cached = ncaa_box(gid)
