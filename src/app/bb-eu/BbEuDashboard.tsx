@@ -381,10 +381,12 @@ function BbEu() {
         {view === "games" && comp && games.length === 0 && <section style={card}>Keine {comp.name}-Spiele in den nächsten 8 Tagen.</section>}
         {view === "games" && comp && games.length > 0 && (() => {
           // wie bei der NBA: nach Tagen gruppiert, kompakt (Auswärts – Uhrzeit – Heim)
-          const dayKey = (d: string) => new Date(d).toLocaleDateString("de-DE");
-          const today = new Date(), tomorrow = new Date(Date.now() + 86400e3);
-          const label = (d: string) => dayKey(d) === today.toLocaleDateString("de-DE") ? "Heute" : dayKey(d) === tomorrow.toLocaleDateString("de-DE") ? "Morgen"
-            : new Date(d).toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" });
+          // Spieltag läuft bis 6 Uhr morgens: Nachtspiele (z. B. 02:00) gehören noch zu „Heute“
+          const shift = (t: number) => new Date(t - 6 * 3600e3);
+          const dayKey = (d: string) => shift(Date.parse(d)).toLocaleDateString("de-DE");
+          const today = shift(Date.now()).toLocaleDateString("de-DE"), tomorrow = shift(Date.now() + 86400e3).toLocaleDateString("de-DE");
+          const label = (d: string) => dayKey(d) === today ? "Heute" : dayKey(d) === tomorrow ? "Morgen"
+            : shift(Date.parse(d)).toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" });
           const days: { key: string; label: string; list: Game[] }[] = [];
           for (const g of games) { const k = dayKey(g.date); const d = days.find((x) => x.key === k); if (d) d.list.push(g); else days.push({ key: k, label: label(g.date), list: [g] }); }
           const shown = showAllDays ? days : days.slice(0, 2);
