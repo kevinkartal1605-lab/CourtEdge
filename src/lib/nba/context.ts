@@ -249,6 +249,8 @@ export type Redistribution = {
 // die Mitspieler im Schnitt 0,7 Pkt. zu hoch; ~30 % trifft es ohne Verzerrung.
 // Ein Star-Ausfall verteilt sich in der Praxis breit (Tempo, Ersatz-Minuten, Defense).
 export const REDISTRIBUTION_SHARE = { points: 0.3, rebounds: 0.35, assists: 0.3 };
+/** Anteil der ausgefallenen Punkte, den das Team insgesamt verliert (wie vor der Anpassung: ~20 %). */
+export const TEAM_LOSS_SHARE = 0.2;
 /** Team-Punkte sinken höchstens um diesen Anteil ihrer Basis-Prognose. */
 export const MAX_TEAM_LOSS_SHARE = 0.1;
 
@@ -374,7 +376,12 @@ export function redistributeAbsences(members: TeamMember[]): {
   }
 
   const teamBase = members.reduce((sum, member) => sum + member.points * (1 - member.missFraction * member.freshness), 0) + vacatedPoints;
-  const teamLoss = clamp(vacatedPoints - distributedPoints, 0, teamBase * MAX_TEAM_LOSS_SHARE);
+  // Das Team verliert nur einen kleinen Teil der Punkte: Die Stammspieler fangen ~30 % auf
+  // (Saison-Test), den Rest holen Bankspieler mit neuen Minuten und das Tempo. Früher ergab
+  // sich der Verlust aus „ausgefallen minus verteilt“ – mit dem kleineren Auffang-Anteil
+  // wären die Teampunkte sonst viel zu tief (z. B. 92 statt ~105).
+  void distributedPoints;
+  const teamLoss = clamp(vacatedPoints * TEAM_LOSS_SHARE, 0, teamBase * MAX_TEAM_LOSS_SHARE);
 
   return { gains, vacatedPoints, teamLoss };
 }
