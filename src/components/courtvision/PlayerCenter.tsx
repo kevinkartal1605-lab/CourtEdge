@@ -379,6 +379,7 @@ function PlayerProfile({
 
   // Wert eines Spiels für den gewählten Markt (Dreier = getroffene Dreier im Spiel)
   const valueOf = (game: (typeof recentGames)[number]) => metric === "threes" ? (game.threePointersMadePerGame ?? 0) : metric === "points" || metric === "rebounds" || metric === "assists" ? game[metric] : 0;
+  const mateId = (name: string) => projection?.withoutSplits?.find((split) => split.name.endsWith(name))?.id;
   const recentValues = useMemo(
     () => venueGames.slice(0, period).map((game) => {
       const categories = [game.points, game.rebounds, game.assists];
@@ -680,19 +681,31 @@ function PlayerProfile({
                     <span>{shortDate(game.date).slice(0, 5)}</span>
                     {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
                     <span title="Gespielte Minuten">{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
-                    {game.without?.length ? (
-                      <span title={`Ohne ${game.without.join(", ")}`} style={{ fontSize: 9, fontWeight: 800, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 3px", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        ohne {game.without.join(", ")}
-                      </span>
-                    ) : null}
+                    {/* feste Zeile in jeder Spalte, damit alle Spalten gleich hoch bleiben */}
+                    <span style={{ height: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }} title={game.without?.length ? `Ohne ${game.without.join(", ")}` : undefined}>
+                      {(game.without ?? []).slice(0, 2).map((name) => <MissingMate key={name} name={name} id={mateId(name)} />)}
+                    </span>
                   </div>
                 );
               })}
             </div>
 
-            {recentValues.some((g) => g.without?.length) && (
-              <p className={styles.dataNote}>Gelb = in dem Spiel fehlte ein wichtiger Mitspieler.</p>
-            )}
+            {(() => {
+              // Wer hat in welchen Spielen gefehlt? („ohne Wembanyama: 28.12., 22.12.“)
+              const byName = new Map<string, string[]>();
+              for (const g of recentValues) for (const name of g.without ?? []) byName.set(name, [...(byName.get(name) ?? []), shortDate(g.date).slice(0, 5)]);
+              if (!byName.size) return null;
+              return (
+                <div style={{ display: "grid", gap: 6, margin: "4px 0 12px" }}>
+                  {[...byName].map(([name, dates]) => (
+                    <div key={name} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <MissingMate name={name} id={mateId(name)} />
+                      <span><b>Ohne {name}</b> <span style={{ opacity: 0.7 }}>({dates.length} {dates.length === 1 ? "Spiel" : "Spiele"}: {dates.join(", ")})</span></span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
             <div className={styles.thresholdSummary}>
               <strong>{successfulGames} von {recentValues.length} Spielen</strong>
@@ -853,5 +866,19 @@ function PlayerProfile({
         <p className={styles.dataNote} style={{ marginTop: 12 }}>Die Wurfstatistiken zeigen Treffer / Versuche und die jeweilige Trefferquote pro Spiel.</p>
       </div>
     </section>
+  );
+}
+
+/** Kleines Spielerbild eines fehlenden Mitspielers (rot durchgestrichen), sonst Initialen */
+function MissingMate({ name, id }: { name: string; id?: string }) {
+  const [broken, setBroken] = useState(false);
+  const initials = name.split(/[\s-]+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <span style={{ position: "relative", width: 22, height: 22, borderRadius: "50%", overflow: "hidden", background: "#3a1c1e", border: "2px solid #e8b339", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      {id && !broken
+        ? <img src={getPlayerImage(id)} alt={name} onError={() => setBroken(true)} style={{ width: "140%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+        : <b style={{ fontSize: 9, color: "#e8b339" }}>{initials}</b>}
+      <i style={{ position: "absolute", left: -2, right: -2, top: "50%", height: 2, background: "#e25b4f", transform: "rotate(-45deg)" }} />
+    </span>
   );
 }
