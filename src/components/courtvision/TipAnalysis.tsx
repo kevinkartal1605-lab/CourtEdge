@@ -132,9 +132,11 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
                   {g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
+                {g.without && <div style={{ fontSize: 9, fontWeight: 800, marginTop: 2, background: "rgba(0,0,0,.35)", borderRadius: 6, padding: "1px 2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>ohne {g.without}</div>}
               </div>
             ))}
           </div>
+          {t.games.some((g) => g.without) && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>„ohne …“ = in dem Spiel fehlte ein wichtiger Mitspieler.</div>}
         </div>}
 
         {t.seasonAvg !== undefined && (

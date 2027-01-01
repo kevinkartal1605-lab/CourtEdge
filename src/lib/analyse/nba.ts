@@ -5,7 +5,7 @@
  * Spieler-Märkte: Punkte, Rebounds, Assists, Dreier, Pkt+Reb+Ast, Double-Double
  * Spiel-Märkte:   Sieg, Handicap, Gesamtpunkte, Teampunkte
  */
-import { getPlayerImage, normalCdf, pickHit, projectedValue, type Pick } from "@/lib/nba/picks";
+import { getPlayerImage, normalCdf, pickHit, pointsOverChance, projectedValue, type Pick } from "@/lib/nba/picks";
 import type { DashboardData, GameForecast, NbaGame, PlayerProjection, ProjectionAdjustment, TeamSeasonStat } from "@/lib/nba/types";
 
 export type LineKind = "plus" | "over" | "under" | "yes" | "no" | "pick";
@@ -126,7 +126,9 @@ function finish(row: Omit<Row, "chance" | "value" | "suspect" | "hits" | "games"
   const hits = h.filter((v) => pickHit(row.pick, v)).length;
   const hit = h.length >= 5 ? hits / h.length : undefined;
   const { injuryOut, ...rest } = row;
-  let chance = hit === undefined ? row.model : 0.5 * hit + 0.5 * row.model;
+  // Trefferquote der letzten Spiele nur zu 20 %: im Saison-Test machte ein höherer
+  // Anteil die Chancen schlechter (zufällige Serien zählten zu viel).
+  let chance = hit === undefined ? row.model : 0.2 * hit + 0.8 * row.model;
   if (injuryOut) chance = 0;
   row.pick.hitRate = hit; row.pick.sampleSize = h.length; row.pick.recentValues = h;
   row.pick.probability = Math.round(chance * 100); row.pick.modelProbability = Math.round(row.model * 100);
@@ -188,7 +190,9 @@ function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForec
       if (!Number.isFinite(mean)) return [];
       model = market === "threes"
         ? (dir === "OVER" ? poissonAtLeast(mean, Math.ceil(line)) : 1 - poissonAtLeast(mean, Math.floor(line) + 1))
-        : normalChance(dir, line, mean, sd);
+        : market === "points"
+          ? (dir === "OVER" ? pointsOverChance(Math.ceil(line) - 0.5, mean, sd) : 1 - pointsOverChance(Math.floor(line) + 0.5, mean, sd))
+          : normalChance(dir, line, mean, sd);
     }
     const key = `betano-${game.id}-${p.id}-${nm}-${dir}-${line}`;
     const pick: Pick = {

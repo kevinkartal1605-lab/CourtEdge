@@ -19,6 +19,18 @@ export interface PlayerGameStat extends ShootingStats {
   date: string; opponent: string; opponentAbbreviation?: string; homeAway?: "home" | "away"; points: number; rebounds: number; assists: number;
   /** gespielte Minuten in dem Spiel */
   minutes?: number;
+  /** Wichtige Mitspieler, die in diesem Spiel gefehlt haben (Nachnamen) */
+  without?: string[];
+}
+/** Punkte eines Spielers mit und ohne einen wichtigen Mitspieler (diese Saison) */
+export interface WithoutSplit {
+  id: string; name: string;
+  /** Spiele ohne ihn und Punkte-Schnitt darin */
+  games: number; points: number;
+  /** Spiele mit ihm und Punkte-Schnitt darin */
+  withGames: number; withPoints: number;
+  /** Status, falls er im anstehenden Spiel fehlt (OUT, DOUBTFUL …) */
+  today?: InjuryStatus;
 }
 export interface PlayerAvailability {
   playerId: string; playerName: string; teamAbbreviation: string; status: InjuryStatus;
@@ -111,6 +123,10 @@ export interface PlayerProjection extends ShootingStats {
   /** Gegner im anstehenden Spiel und Positionsgruppe (für Defense vs. Position) */
   opponentAbbreviation?: string; positionGroup?: PositionGroup;
   shotShare?: ShotShare;
+  /** Mit/ohne wichtige Mitspieler (nur Mitspieler, die mind. 2 Spiele gefehlt haben) */
+  withoutSplits?: WithoutSplit[];
+  /** nur intern beim Bauen: alle Saisonspiele (Tag + Gegner), wird vor dem Speichern entfernt */
+  playedGames?: { d: string; o: string }[];
 }
 export interface TeamPointsProjection {
   teamId: string; teamAbbreviation: string; opponentAbbreviation: string; projectedPoints: number;

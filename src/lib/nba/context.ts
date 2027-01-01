@@ -245,7 +245,10 @@ export type Redistribution = {
  * Der Rest geht dem Team verloren (Ersatzspieler sind schwächer).
  * Minuten müssen komplett verteilt werden.
  */
-export const REDISTRIBUTION_SHARE = { points: 0.8, rebounds: 0.85, assists: 0.75 };
+// Saison-Test (Jan. 2027, ~2.900 Spieler-Spiele mit frischem Ausfall): Mit 80 % lagen
+// die Mitspieler im Schnitt 0,7 Pkt. zu hoch; ~30 % trifft es ohne Verzerrung.
+// Ein Star-Ausfall verteilt sich in der Praxis breit (Tempo, Ersatz-Minuten, Defense).
+export const REDISTRIBUTION_SHARE = { points: 0.3, rebounds: 0.35, assists: 0.3 };
 /** Team-Punkte sinken höchstens um diesen Anteil ihrer Basis-Prognose. */
 export const MAX_TEAM_LOSS_SHARE = 0.1;
 

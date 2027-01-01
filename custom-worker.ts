@@ -11,7 +11,8 @@ type Env = { GH_DISPATCH_TOKEN?: string; DATA?: Parameters<typeof runNotificatio
 /** Welche Pakete zu welcher (UTC-)Stunde neu gebaut werden */
 function jobsFor(hour: number): string[] {
   const jobs: string[] = [];
-  if (hour % 2 === 0) jobs.push("espn-snapshot.yml"); // NBA: alle 2 Std.
+  // NBA: alle 2 Std., von 16 bis 5 Uhr UTC (Verletzungsmeldungen vor den Spielen) jede Stunde
+  if (hour % 2 === 0 || hour >= 16 || hour <= 5) jobs.push("espn-snapshot.yml");
   if (hour % 4 === 1) jobs.push("nhl-snapshot.yml"); // Eishockey: alle 4 Std.
   if (hour % 6 === 3) jobs.push("nfl-snapshot.yml"); // NFL: alle 6 Std.
   if (hour % 8 === 5) jobs.push("football-snapshot.yml"); // Fußball: alle 8 Std. (dauert am längsten)

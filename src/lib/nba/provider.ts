@@ -17,6 +17,7 @@ import type {
   PositionDefense,
   PositionGroup,
   ShotShare,
+  WithoutSplit,
 } from "./types";
 import { POSITION_LABEL, buildPositionDefense, parseBoxGame, positionGroup, type BoxGame } from "./position-defense";
 import {
@@ -994,19 +995,18 @@ async function createPlayerProjection(
 
     const minutesAverage = average(recentMinutes);
 
+    // Gewichte aus dem Saison-Test (Jan. 2027, ~4.400 Spieler-Spiele): Der Saisonschnitt
+    // sagt mehr voraus als die letzten 5 Spiele – zu viel Form machte die Prognose unruhig.
     const expectedMinutes =
       minutesAverage !== null && recentMinutes.length >= 3
-        ? player.minutesPerGame * 0.4 + minutesAverage * 0.6
+        ? player.minutesPerGame * 0.7 + minutesAverage * 0.3
         : player.minutesPerGame;
 
     const sampleFactor = clamp(lastGames.length / 15, 0, 1);
 
-    const recentForm =
-      last5Average * 0.50 +
-      last10Average * 0.30 +
-      last15Average * 0.20;
+    const recentForm = (last5Average + last10Average + last15Average) / 3;
 
-    const recentWeight = 0.35 + sampleFactor * 0.35;
+    const recentWeight = 0.15 + sampleFactor * 0.15;
     const seasonWeight = 1 - recentWeight;
 
     const minutesFactor =
@@ -1024,7 +1024,7 @@ async function createPlayerProjection(
       const l5 = average(last5Games.map((game: any) => game[key])) ?? 0;
       const l10 = average(last10Games.map((game: any) => game[key])) ?? l5;
       const l15 = average(lastGames.map((game: any) => game[key])) ?? l10;
-      return l5 * 0.5 + l10 * 0.3 + l15 * 0.2;
+      return (l5 + l10 + l15) / 3;
     };
     const projectedRebounds =
       (player.reboundsPerGame * seasonWeight + statForm("rebounds") * recentWeight) *
@@ -1116,6 +1116,9 @@ async function createPlayerProjection(
       lastPlayedDate: gamesWithMetadata[0]?.date || undefined,
       position: player.position,
       pointsSpread: round1(pointsSpread),
+      playedGames: gamesWithMetadata
+        // gleiche Reihenfolge wie seasonPoints/recentGames (neueste zuerst)
+        .map((game: any) => ({ d: easternDayKey(game.date) ?? "", o: normalizeTeam(game.opponentAbbreviation ?? "") })),
     };
   } catch (error) {
     console.error(`Spieler-Gamelog nicht verfügbar: ${player.playerName}`, error);
@@ -1557,6 +1560,9 @@ function formatPointsChange(value: number): string {
   return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("de-DE")}`;
 }
 
+/** Abschlag, falls er trotz Status spielt */
+const PLAYING_PENALTY: Record<string, number> = { DOUBTFUL: 0.08, QUESTIONABLE: 0.03, GTD: 0.03, PROBABLE: 0, AVAILABLE: 0, OUT: 0 };
+
 function adjustPlayerForGame(
   projection: PlayerProjection,
   game: NbaGame,
@@ -1586,14 +1592,20 @@ function adjustPlayerForGame(
   };
 
   // 1. Eigener Verletzungsstatus
+  // Prognose gilt für den Fall, dass er spielt: Spielt er nicht, wird eine Spielerwette
+  // meist erstattet. Früher wurde z. B. „fraglich“ pauschal mit −25 % gerechnet – das
+  // erzeugte falsche Unter-Tipps. Jetzt nur ein kleiner Abschlag (angeschlagen,
+  // evtl. weniger Minuten); das Ausfallrisiko steht als Warnung beim Tipp.
   const injuryRecord = findInjuryRecord(projection.id, projection.playerName, injuries);
-  const ownMiss = injuryRecord ? MISS_FRACTION[injuryRecord.status] : 0;
-  if (ownMiss > 0) {
-    applyAll(1 - ownMiss);
+  const ownMiss = injuryRecord?.status === "OUT" ? 1 : 0;
+  const ownPenalty = injuryRecord ? PLAYING_PENALTY[injuryRecord.status] : 0;
+  if (ownMiss > 0 || ownPenalty > 0) {
+    const cut = ownMiss > 0 ? 1 : ownPenalty;
+    applyAll(1 - cut);
     adjustments.push({
       kind: "injury",
-      label: `Eigener Status: ${injuryRecord!.status}`,
-      percent: -ownMiss * 100,
+      label: ownMiss > 0 ? "Fällt aus (OUT)" : `Angeschlagen: ${injuryRecord!.status}`,
+      percent: -cut * 100,
     });
   }
 
@@ -2018,6 +2030,73 @@ async function loadTeamInjuries(team: Team): Promise<InjuryRecord[]> {
   });
 }
 
+
+/* MIT/OHNE MITSPIELER */
+
+/** Wichtiger Mitspieler: viel Spielzeit oder viele Punkte, mind. 5 Spiele */
+function isKeyPlayer(p: PlayerProjection): boolean {
+  return (p.gamesPlayed ?? 0) >= 5 && ((p.minutesPerGame ?? 0) >= 26 || (p.seasonAverage ?? 0) >= 15);
+}
+
+/**
+ * Markiert in den letzten Spielen jedes Spielers, welche wichtigen Mitspieler gefehlt haben,
+ * und rechnet seinen Punkteschnitt mit/ohne sie. Ein Spiel zählt für das Team, wenn ein
+ * zweiter Spieler des Teams am selben Tag gegen denselben Gegner gespielt hat – so werden
+ * Spiele bei einem früheren Team (nach einem Trade) nicht mitgezählt.
+ */
+function addWithoutTeammates(projections: PlayerProjection[]): void {
+  const byTeam = new Map<string, PlayerProjection[]>();
+  for (const p of projections) {
+    const team = normalizeTeam(p.teamAbbreviation);
+    byTeam.set(team, [...(byTeam.get(team) ?? []), p]);
+  }
+  const key = (g: { d: string; o: string }) => `${g.d}|${g.o}`;
+  for (const members of byTeam.values()) {
+    const count = new Map<string, number>();
+    for (const p of members) for (const g of new Set((p.playedGames ?? []).filter((x) => x.d).map(key))) count.set(g, (count.get(g) ?? 0) + 1);
+    const teamGame = (g: { d: string; o: string }) => !!g.d && (count.get(key(g)) ?? 0) >= 2;
+    const keys = members.filter(isKeyPlayer).map((k) => {
+      const own = (k.playedGames ?? []).filter(teamGame);
+      return { p: k, days: new Set(own.map((g) => g.d)), first: own.length ? own[own.length - 1].d : "" };
+    }).filter((k) => k.first);
+    if (!keys.length) continue;
+    for (const p of members) {
+      const games = p.playedGames ?? [];
+      const mates = keys.filter((k) => k.p.id !== p.id);
+      const missing = (g: { d: string; o: string }) =>
+        teamGame(g) ? mates.filter((k) => g.d >= k.first && !k.days.has(g.d)) : [];
+      p.recentGames.forEach((rg, i) => {
+        const g = games[i];
+        if (!g) return;
+        const out = missing(g).map((k) => lastNameOf(k.p.playerName));
+        if (out.length) rg.without = out;
+      });
+      const splits: WithoutSplit[] = [];
+      for (const k of mates) {
+        const w: number[] = [], wo: number[] = [];
+        games.forEach((g, i) => {
+          const pts = p.seasonPoints[i];
+          if (!teamGame(g) || g.d < k.first || !Number.isFinite(pts)) return;
+          (k.days.has(g.d) ? w : wo).push(pts);
+        });
+        if (wo.length >= 2 && w.length >= 2) {
+          splits.push({
+            id: k.p.id, name: k.p.playerName,
+            games: wo.length, points: round1(average(wo) ?? 0),
+            withGames: w.length, withPoints: round1(average(w) ?? 0),
+          });
+        }
+      }
+      if (splits.length) p.withoutSplits = splits.sort((a, b) => b.games - a.games).slice(0, 4);
+    }
+  }
+}
+
+function lastNameOf(name: string): string {
+  const parts = name.split(" ");
+  return parts.length > 1 ? parts.slice(1).join(" ") : name;
+}
+
 /* SPIELPROGNOSEN */
 
 /** Ruhetage beider Teams aus dem kompletten Spielplan (+ Spiele der nächsten Tage). */
@@ -2167,6 +2246,7 @@ export async function getGameForecasts(
   );
 
   console.log("Gültige Spielerprotokolle:", projections.length);
+  addWithoutTeammates(projections);
 
   // Marktlinien der Buchmacher (nur mit ODDS_API_KEY, sonst leer).
   const marketLines = await getMarketLines(games);
@@ -2237,6 +2317,13 @@ export async function getGameForecasts(
           });
           const share = shotShares.get(projection.id);
           if (share) adjusted.shotShare = share;
+          if (projection.withoutSplits?.length) {
+            adjusted.withoutSplits = projection.withoutSplits.map((split) => {
+              const record = findInjuryRecord(split.id, split.name, teamInjuries);
+              return record && MISS_FRACTION[record.status] >= 0.5 ? { ...split, today: record.status } : split;
+            });
+          }
+          delete adjusted.playedGames;
           playerProjections.push(adjusted);
         }
 

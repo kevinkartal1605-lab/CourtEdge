@@ -14,7 +14,9 @@ export type TipData = Pick<DashboardData, "forecasts"> & Partial<Pick<DashboardD
 /** Textstück: normal oder hervorgehoben */
 export type Seg = string | { b: string };
 export type TipReason = { seg: Seg[]; good: boolean };
-export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; date: string; vsOpp: boolean };
+export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; date: string; vsOpp: boolean;
+  /** Wichtige Mitspieler, die in dem Spiel gefehlt haben („ohne Giannis“) */
+  without?: string };
 export type TipModel = {
   sport: string; name: string; lastName: string; team: string; img?: string;
   /** Logo je Teamkürzel (NBA: ESPN, BB Int.: Wappen) */
@@ -67,13 +69,29 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
   const what = isYesNo(m) ? whatOf(r) : over ? `${Math.ceil(r.pick.line)}+` : `unter ${de(r.pick.line)}`;
   const ln = lastNameOf(p.playerName);
 
-  // 1) Ausfälle wichtiger Mitspieler: Spiele ohne sie
+  // 1a) Mitspieler fehlt heute: Punkte mit/ohne ihn über die ganze Saison
   const allProj = nba.forecasts.flatMap((x) => x.playerProjections);
+  const todayOut = (p.withoutSplits ?? []).filter((s) => s.today && s.games >= 2);
+  if (todayOut.length && m === "points") {
+    for (const s of todayOut.slice(0, 2)) {
+      const nm = lastNameOf(s.name);
+      const gms = games.filter((g) => g.without?.includes(nm));
+      const hits = gms.filter(hit).length;
+      const up = s.points > s.withPoints;
+      out.push({
+        w: 11, good: up === over,
+        seg: [`${nm} ${s.today === "OUT" ? "fällt aus" : "fehlt wohl"}. Ohne ihn macht ${ln} `, B(`${de(s.points)} Pkt`), ` in ${s.games} Spielen, mit ihm ${de(s.withPoints)}.`,
+          ...(gms.length >= 2 ? [` Zuletzt ohne ihn: `, B(`${hits} von ${gms.length}`), ` auf ${what}.`] : [])],
+      });
+    }
+  }
+
+  // 1b) Ausfälle wichtiger Mitspieler: Spiele ohne sie (andere Märkte / ohne Saisondaten)
   const outMates = (f.injuries ?? []).filter((i) => i.status === "OUT" && i.teamAbbreviation === p.teamAbbreviation && i.playerId !== p.id)
     .map((i) => ({ i, proj: allProj.find((x) => x.id === i.playerId), season: nba.playerStats?.find((s) => s.id === i.playerId) }))
     .filter((x) => (x.season?.pointsPerGame ?? x.proj?.seasonAverage ?? 0) >= 12 && x.proj?.recentGames?.length)
     .slice(0, 2);
-  if (outMates.length) {
+  if (outMates.length && !(todayOut.length && m === "points")) {
     const without = games.slice(0, 15).filter((g) => outMates.every((o) => !o.proj!.recentGames.some((t) => day(t.date) === day(g.date))));
     const vals = without.map((g) => statOf(m, g)).filter(Number.isFinite);
     if (vals.length >= 3) {
@@ -263,7 +281,7 @@ export function buildTipModel(row: Row, nba: TipData): TipModel {
     duel: duelG ? { val: valOf(duelG) + (yesNo ? "" : ` ${UNIT[m] ?? ""}`), ok: ok(duelG), date: day(duelG.date) } : undefined,
     reasons: p && f ? reasons(row, p, f, nba, opp, oppName) : [],
     forecast: yesNo ? undefined : row.forecast, minutes: row.minutes,
-    games: last10.map((g) => ({ val: valOf(g), ok: ok(g), ha: g.homeAway === "away" ? "@" : "vs", opp: (g.opponentAbbreviation ?? "").toUpperCase(), date: day(g.date), vsOpp: (g.opponentAbbreviation ?? "").toUpperCase() === opp })),
+    games: last10.map((g) => ({ val: valOf(g), ok: ok(g), ha: g.homeAway === "away" ? "@" : "vs", opp: (g.opponentAbbreviation ?? "").toUpperCase(), date: day(g.date), vsOpp: (g.opponentAbbreviation ?? "").toUpperCase() === opp, without: g.without?.length ? g.without.join(", ") : undefined })),
     seasonAvg: yesNo || !Number.isFinite(seasonAvg) ? undefined : seasonAvg,
     seasonLabel: m === "points" ? "diese Saison" : "zuletzt",
     seasonGames: m === "points" && p?.gamesPlayed ? p.gamesPlayed : allVals.length,

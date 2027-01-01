@@ -680,10 +680,19 @@ function PlayerProfile({
                     <span>{shortDate(game.date).slice(0, 5)}</span>
                     {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
                     <span title="Gespielte Minuten">{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
+                    {game.without?.length ? (
+                      <span title={`Ohne ${game.without.join(", ")}`} style={{ fontSize: 9, fontWeight: 800, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 3px", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        ohne {game.without.join(", ")}
+                      </span>
+                    ) : null}
                   </div>
                 );
               })}
             </div>
+
+            {recentValues.some((g) => g.without?.length) && (
+              <p className={styles.dataNote}>Gelb = in dem Spiel fehlte ein wichtiger Mitspieler.</p>
+            )}
 
             <div className={styles.thresholdSummary}>
               <strong>{successfulGames} von {recentValues.length} Spielen</strong>
@@ -716,6 +725,29 @@ function PlayerProfile({
           );
         })()}
       </div>
+
+      {projection?.withoutSplits?.length ? (
+        <div className={styles.profilePanel}>
+          <span className={styles.sectionEyebrow}>MIT / OHNE</span>
+          <h3>Punkte ohne wichtige Mitspieler</h3>
+          {projection.withoutSplits.map((split) => {
+            const diff = split.points - split.withPoints;
+            return (
+              <div key={split.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
+                <span>
+                  Ohne <b>{split.name}</b>
+                  {split.today && <b style={{ marginLeft: 6, fontSize: 11, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 5px" }}>fehlt heute</b>}
+                  <br /><small style={{ opacity: 0.7 }}>{split.games} Spiele ohne · {split.withGames} mit ihm ({valueText(split.withPoints)} Pkt)</small>
+                </span>
+                <strong style={{ whiteSpace: "nowrap", color: diff >= 1 ? "#4fca83" : diff <= -1 ? "#e25b4f" : undefined }}>
+                  {valueText(split.points)} Pkt <small>({diff >= 0 ? "+" : ""}{diff.toFixed(1).replace(".", ",")})</small>
+                </strong>
+              </div>
+            );
+          })}
+          <p className={styles.dataNote}>Diese Saison, nur Spiele fürs aktuelle Team. Bei wenigen Spielen ohne ihn ist das Zufall – die Prognose rechnet Ausfälle deshalb vorsichtig ein.</p>
+        </div>
+      ) : null}
 
       <VsPanel playerId={player.id} metric={metric === "threes" ? "points" : metric} defaultOpponent={projection?.opponentAbbreviation} />
 
