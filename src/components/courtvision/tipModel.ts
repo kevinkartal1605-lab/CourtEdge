@@ -32,6 +32,9 @@ export type TipModel = {
   duels?: TipGame[]; duelText?: Seg[];
   reasons: TipReason[]; forecast?: number; minutes?: number;
   games: TipGame[]; seasonAvg?: number; seasonLabel: string; seasonGames?: number;
+  /** Letzte Spiele des Gegners (Sport-Tipps): mit Treffer = Tipp wäre aufgegangen, ohne = nur Ergebnis */
+  oppGames?: (Omit<TipGame, "ok"> & { ok?: boolean })[];
+  oppNote?: string;
 };
 
 export function statOf(market: string, g: PlayerGameStat): number {

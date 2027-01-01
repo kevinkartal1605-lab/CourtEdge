@@ -204,6 +204,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     const tile = (x: (typeof rows)[number]): TipGame => ({ val: String(val(x)), ok: x.r.hit, ha: x.g.home ? "vs" : "@", opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: isOpp(x.g), without: x.g.without?.join(", ") });
     const logos: Record<string, string | undefined> = { [own.abbr]: own.logo, [opp.abbr]: opp.logo, [up.home.abbr]: up.home.logo, [up.away.abbr]: up.away.logo };
     for (const x of rows) logos[abbrOf(x.g.oppName)] = x.g.logo ?? logoOf(x.g.oppName);
+    for (const g of oppGames) logos[abbrOf(g.oppName)] ??= logoOf(g.oppName);
     return {
       ...common, name: p.name, lastName: lastNameOf(p.name), team: own.abbr, img: p.img, logos,
       opp: opp.abbr, oppName: opp.name, what, target: what, word: leg.market ?? unit, unit, yesNo: false,
@@ -213,6 +214,8 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
       reasons: rs.sort((a, b) => b.w - a.w).slice(0, 5).map(({ seg, good }) => ({ seg, good })),
       forecast: leg.projection, games: last10.map(tile),
       seasonAvg: Number.isFinite(aAll) ? aAll : undefined, seasonLabel: `in den letzten ${rows.length}`, seasonGames: undefined,
+      oppGames: oppGames.map((g) => ({ val: `${g.gf}:${g.ga}`, ha: g.home ? "vs" as const : "@" as const, opp: abbrOf(g.oppName), date: dayOf(g.date), vsOpp: g.oppName === own.abbr || norm(g.oppName) === norm(own.name) })),
+      oppNote: `Ergebnisse von ${opp.name} – rechts die Gegentore.`,
     };
   }
 
@@ -241,7 +244,8 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   // Gegenseite: dieselbe Regel auf die Spiele des Gegners (Gegner auf seiner Seite)
   const oppSide = side === "home" ? "away" : "home";
   // (Gegner auf seiner Seite; die andere Seite belegen seine damaligen Gegner)
-  const oppRows = w.teamGames(opp.id).slice(0, 10).map((g) => evalSpec(spec, teamVars(g, oppSide))).filter((r): r is NonNullable<typeof r> => !!r);
+  const oppList = w.teamGames(opp.id).slice(0, 10).map((g) => ({ g, r: evalSpec(spec, teamVars(g, oppSide)) }));
+  const oppRows = oppList.map((x) => x.r).filter((r): r is NonNullable<typeof r> => !!r);
   if (oppRows.length >= 5) {
     const h = oppRows.filter((r) => r.hit).length;
     rs.push({ w: 7, good: h / oppRows.length >= 0.6, seg: [`In den letzten ${oppRows.length} Spielen von ${opp.name} wäre der Tipp `, B(`${h}×`), " aufgegangen."] });
@@ -255,6 +259,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   const tile = (x: (typeof rows)[number]): TipGame => ({ val: score(x.g), ok: x.r.hit, ha: x.g.home ? "vs" : "@", opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: isOpp(x.g) });
   const logos: Record<string, string | undefined> = { [own.abbr]: own.logo, [opp.abbr]: opp.logo, [up.home.abbr]: up.home.logo, [up.away.abbr]: up.away.logo };
   for (const x of rows) logos[abbrOf(x.g.oppName)] = logoOf(x.g.oppName);
+  for (const x of oppList) logos[abbrOf(x.g.oppName)] = logoOf(x.g.oppName);
   // Tipp auf beide Teams (z. B. Tore Gesamt): Spiel als Titel
   const both = !/(^|[^A-Z0-9])(R|H1|S2|P1)?[HAD]\b|C[HA]\b/.test(ex);
   return {
@@ -265,5 +270,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     duels: duels.length > 1 ? duels.slice(0, 5).map(tile) : undefined,
     reasons: rs.sort((a, b) => b.w - a.w).slice(0, 5).map(({ seg, good }) => ({ seg, good })),
     forecast: undefined, games: last10.map(tile), seasonAvg: undefined, seasonLabel: "", seasonGames: undefined,
+    oppGames: oppList.map((x) => ({ val: score(x.g), ok: x.r?.hit, ha: x.g.home ? "vs" as const : "@" as const, opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: x.g.oppName === own.abbr || norm(x.g.oppName) === norm(own.name) })),
+    oppNote: "Grün = der Tipp wäre in dem Spiel aufgegangen (gegen den damaligen Gegner).",
   };
 }

@@ -139,6 +139,23 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
           {t.games.some((g) => g.without) && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>„ohne …“ = in dem Spiel fehlte ein wichtiger Mitspieler.</div>}
         </div>}
 
+        {/* Letzte Spiele des Gegners (Fußball, Eishockey, NFL) */}
+        {t.oppGames && t.oppGames.length > 0 && <div>
+          <div style={{ fontWeight: 900, marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>Letzte {t.oppGames.length} Spiele · <Logo src={t.logos[t.opp]} size={18} />{t.oppName}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+            {t.oppGames.map((g, i) => (
+              <div key={i} style={{ background: g.ok === undefined ? "#2a1a1c" : g.ok ? "#1d7a52" : "#b8432f", border: g.ok === undefined ? `1px solid ${C.border}` : "none", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.vsOpp ? `0 0 0 2px ${C.glow}` : "none" }}>
+                <div style={{ fontWeight: 900, fontSize: 19 }}>{g.val}</div>
+                <div style={{ fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>
+                  {g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}
+                </div>
+                <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
+              </div>
+            ))}
+          </div>
+          {t.oppNote && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>{t.oppNote}</div>}
+        </div>}
+
         {t.seasonAvg !== undefined && (
           <div style={{ background: "#241012", borderRadius: 10, padding: "8px 10px", textAlign: "center", fontSize: 14 }}>
             Schnitt {t.seasonLabel} <b style={{ color: C.green }}>{de(t.seasonAvg)} {t.word}</b>{t.seasonGames ? ` in ${t.seasonGames} Spielen` : ""}
