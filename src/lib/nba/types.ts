@@ -149,6 +149,10 @@ export interface PerformanceSnapshot { hitRate: number; settledPredictions: numb
 export interface TeamGameSummary {
   date: string; opponentId: string; opponentName: string; opponentAbbreviation: string;
   pointsScored: number; pointsAllowed: number; homeAway: "home" | "away"; result: "W" | "L";
+  /** Punkte je Viertel (1–4) eigenes Team / Gegner; Verlängerungen nicht enthalten */
+  quarters?: number[]; oppQuarters?: number[];
+  /** Spiel ging in die Verlängerung */
+  overtime?: boolean;
 }
 export interface TeamSeasonStat {
   team: Team; games: TeamGameSummary[]; pointsScoredAverage: number; pointsAllowedAverage: number;

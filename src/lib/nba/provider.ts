@@ -1272,8 +1272,46 @@ async function getTeamScheduleAnalysis(
   );
 }
 
+/**
+ * Punkte je Viertel aus dem ESPN-Spielplan (Scoreboard, ein Abruf pro Tag) für die letzten
+ * QUARTER_DAYS Tage. Schlüssel: Team-ID + Spieltag (US-Ostküste), Wert: Viertel beider Teams.
+ */
+const QUARTER_DAYS = 40;
+async function getQuarterScores(): Promise<Map<string, { own: number[]; opp: number[]; ot: boolean }>> {
+  return getCached("quarter-scores", 60 * 60 * 1000, async () => {
+    const out = new Map<string, { own: number[]; opp: number[]; ot: boolean }>();
+    const days = Array.from({ length: QUARTER_DAYS }, (_, i) => {
+      const d = new Date(Date.now() - (i + 1) * 86400e3);
+      return easternDayKey(d.toISOString()) ?? d.toISOString().slice(0, 10);
+    });
+    await mapWithLimit([...new Set(days)], 6, async (day: string) => {
+      try {
+        const data = await fetchJson(`${API}/scoreboard?dates=${day.replace(/-/g, "")}`);
+        for (const event of asArray(data?.events)) {
+          const comp = event?.competitions?.[0];
+          if (!comp?.status?.type?.completed) continue;
+          const sides = asArray(comp.competitors).map((c: any) => ({
+            id: String(c?.team?.id ?? ""),
+            q: asArray(c?.linescores).map((l: any) => Number(l?.value ?? l?.displayValue)),
+          }));
+          if (sides.length !== 2 || sides.some((x: { q: number[] }) => x.q.length < 4 || x.q.slice(0, 4).some((v) => !Number.isFinite(v)))) continue;
+          const key = easternDayKey(String(event.date ?? comp.date ?? "")) ?? day;
+          for (const [a, b] of [[sides[0], sides[1]], [sides[1], sides[0]]]) {
+            out.set(`${a.id}|${key}`, { own: a.q.slice(0, 4), opp: b.q.slice(0, 4), ot: a.q.length > 4 });
+          }
+        }
+      } catch (error) {
+        console.warn("ESPN Viertel nicht verfügbar:", day, error);
+      }
+    });
+    console.log("Spiele mit Vierteln:", out.size / 2);
+    return out;
+  });
+}
+
 export async function getTeamSeasonStats(): Promise<TeamSeasonStat[]> {
   return getCached("all-team-season-stats", 30 * 60 * 1000, async () => {
+    const quarters = await getQuarterScores().catch(() => new Map<string, { own: number[]; opp: number[]; ot: boolean }>());
     const data = await fetchJson(`${API}/teams?limit=100`);
     const rawTeams = asArray(data?.sports?.[0]?.leagues?.[0]?.teams);
     const teams: Team[] = rawTeams.flatMap((entry: any) => {
@@ -1301,6 +1339,10 @@ export async function getTeamSeasonStats(): Promise<TeamSeasonStat[]> {
           pointsAllowed: game.pointsAllowed,
           homeAway: game.homeAway,
           result: game.pointsScored > game.pointsAllowed ? "W" as const : "L" as const,
+          ...(() => {
+            const q = quarters.get(`${team.id}|${easternDayKey(game.date) ?? ""}`);
+            return q ? { quarters: q.own, oppQuarters: q.opp, ...(q.ot ? { overtime: true } : {}) } : {};
+          })(),
         })),
         pointsScoredAverage: analysis.pointsScoredAverage,
         pointsAllowedAverage: analysis.pointsAllowedAverage,

@@ -98,6 +98,7 @@ export default function TeamStatistics({
             </div>
           ))}
         </div>
+        <QuarterPanel games={teamRecentGames} label={`${venue === "all" ? "Alle" : venue === "home" ? "Heim" : "Auswärts"} · letzte ${period} Spiele`} />
         <div className={styles.profilePanel}>
           <div className={styles.profilePanelHeader}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}><div><span className={styles.sectionEyebrow}>PUNKTE-VERLAUF</span><h3>{pointsKind === "scored" ? "Erzielt" : "Zugelassen"} · {venue === "all" ? "Alle" : venue === "home" ? "Heim" : "Auswärts"} · letzte {period} Spiele</h3></div><PickerStyleSwitch value={pickerStyle} onChange={setPickerStyle} /></div>
@@ -190,6 +191,12 @@ export default function TeamStatistics({
                 <div className={styles.teamResultScore}>
                   <strong style={{color: !validTeamLine ? "#625c53" : teamDirection === "OVER" ? (pointsOf(game) >= teamLine! ? "#4fca83" : "#d65d5d") : (pointsOf(game) < teamLine! ? "#4fca83" : "#d65d5d")}}>{game.pointsScored} : {game.pointsAllowed}</strong>
                   <span className={game.result === "W" ? styles.teamWin : styles.teamLoss}>{game.result === "W" ? "Sieg" : "Niederlage"}</span>
+                  {game.quarters && game.oppQuarters && (
+                    <span style={{ fontSize: 11, color: "#a39c92", whiteSpace: "nowrap" }}>
+                      {game.quarters.map((q, i) => <b key={i} style={{ fontWeight: 700, color: q > game.oppQuarters![i] ? "#4fca83" : q < game.oppQuarters![i] ? "#d65d5d" : "#a39c92", marginLeft: i ? 5 : 0 }}>{q}:{game.oppQuarters![i]}</b>)}
+                      {game.overtime ? " · OT" : ""}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -216,6 +223,59 @@ export default function TeamStatistics({
           <span className={styles.teamStatsGames}>{item.games.length} Spiele ausgewertet</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Viertel-Statistik: Punkte je Viertel/Halbzeit, gewonnene Viertel, 4. Viertel in klaren Spielen */
+function QuarterPanel({ games, label }: { games: TeamSeasonStat["games"]; label: string }) {
+  const list = games.filter((g) => g.quarters?.length === 4 && g.oppQuarters?.length === 4);
+  if (!list.length) return null;
+  const avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+  const f = (x: number) => x.toFixed(1).replace(".", ",");
+  const parts = [
+    { name: "1. Viertel", idx: [0] }, { name: "2. Viertel", idx: [1] }, { name: "3. Viertel", idx: [2] }, { name: "4. Viertel", idx: [3] },
+    { name: "1. Halbzeit", idx: [0, 1] }, { name: "2. Halbzeit", idx: [2, 3] },
+  ].map((p) => {
+    const own = list.map((g) => p.idx.reduce((s, i) => s + g.quarters![i], 0));
+    const opp = list.map((g) => p.idx.reduce((s, i) => s + g.oppQuarters![i], 0));
+    const won = own.filter((v, i) => v > opp[i]).length, tie = own.filter((v, i) => v === opp[i]).length;
+    return { ...p, own: avg(own), opp: avg(opp), won, tie };
+  });
+  // 4. Viertel, wenn es nach 3 Vierteln schon klar war (15+ Punkte Abstand)
+  const lead3 = (g: (typeof list)[number]) => g.quarters!.slice(0, 3).reduce((a, b) => a + b, 0) - g.oppQuarters!.slice(0, 3).reduce((a, b) => a + b, 0);
+  const clear = list.filter((g) => Math.abs(lead3(g)) >= 15), close = list.filter((g) => Math.abs(lead3(g)) < 15);
+  const q4 = (l: typeof list) => avg(l.map((g) => g.quarters![3] + g.oppQuarters![3]));
+  const cell: React.CSSProperties = { padding: "7px 4px", textAlign: "center", borderTop: "1px solid rgba(255,255,255,.08)" };
+  return (
+    <div className={styles.profilePanel}>
+      <span className={styles.sectionEyebrow}>VIERTEL</span>
+      <h3>Punkte je Viertel · {label}</h3>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+        <thead>
+          <tr style={{ color: "#a39c92", fontSize: 12 }}>
+            <th style={{ ...cell, textAlign: "left", borderTop: 0 }}>Abschnitt</th><th style={{ ...cell, borderTop: 0 }}>Erzielt</th><th style={{ ...cell, borderTop: 0 }}>Zugelassen</th><th style={{ ...cell, borderTop: 0 }}>Gewonnen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {parts.map((p) => (
+            <tr key={p.name} style={p.idx.length > 1 ? { background: "rgba(232,179,57,.06)" } : undefined}>
+              <td style={{ ...cell, textAlign: "left", fontWeight: 700 }}>{p.name}</td>
+              <td style={{ ...cell, fontWeight: 800 }}>{f(p.own)}</td>
+              <td style={cell}>{f(p.opp)}</td>
+              <td style={{ ...cell, fontWeight: 800, color: p.won / list.length >= 0.6 ? "#4fca83" : p.won / list.length <= 0.4 ? "#d65d5d" : undefined }}>
+                {p.won}/{list.length}{p.tie ? <small style={{ color: "#a39c92", fontWeight: 600 }}> ({p.tie} gleich)</small> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {clear.length > 0 && close.length > 0 && (
+        <p className={styles.dataNote}>
+          4. Viertel (beide Teams): {f(q4(close))} Pkt in engen Spielen ({close.length}), {f(q4(clear))} Pkt, wenn es nach 3 Vierteln schon klar war ({clear.length} Spiele, 15+ Punkte Abstand).
+        </p>
+      )}
+      <p className={styles.dataNote}>Verlängerungen zählen nicht zum 4. Viertel. Farben in der Spielliste: grün = Viertel gewonnen.</p>
     </div>
   );
 }
