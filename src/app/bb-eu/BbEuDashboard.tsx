@@ -7,7 +7,7 @@ import SportShell from "@/components/sport/SportShell";
 import { SlipScopeProvider, useSportSlip, type SlipLeg } from "@/components/sport/useSportSlip";
 import SportKombi from "@/components/sport/SportKombi";
 import SportSlips from "@/components/sport/SportSlips";
-import { normalCdf } from "@/lib/nba/picks";
+import { normalCdf, pointsOverChance } from "@/lib/nba/picks";
 import { atLeast, over, under } from "@/lib/sport/settle";
 import { BbPlayers, BbTeams, type PMarket } from "./BbIntPeople";
 
@@ -19,7 +19,11 @@ import { BbPlayers, BbTeams, type PMarket } from "./BbIntPeople";
 
 export type Log = [string, string, "H" | "A", number, number, number, number, number, (number | null)?, (number | null)?, (number | null)?, (number | null)?, (number | null)?]; // datum, gegner, H/A, min, pts, reb, ast, 3pm, fgm, fga, 3pa, ftm, fta
 export type SeasonLine = { g: number; min: number; pts: number; reb: number; ast: number; tpm: number; fgm?: number; fga?: number; tpa?: number; ftm?: number; fta?: number };
-export type Player = { n: string; t: string; log: Log[]; season?: { all: SeasonLine | null; H: SeasonLine | null; A: SeasonLine | null }; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
+/** Mit/ohne starken Mitspieler: g/p/m = Spiele/Punkte/Minuten ohne ihn, wg/wp/wm = mit ihm */
+export type WithoutSplit = { id: string; n: string; g: number; p: number; m?: number | null; wg: number; wp: number; wm: number };
+export type Player = { n: string; t: string; log: Log[];
+  /** Datum → fehlende starke Mitspieler (Nachnamen) */
+  wo?: Record<string, string[]>; ws?: WithoutSplit[]; season?: { all: SeasonLine | null; H: SeasonLine | null; A: SeasonLine | null }; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
 export type Game = { id: string; gc: number; date: string; round?: number; home: string; away: string; projHome: number; projAway: number; players: { home: string[]; away: string[] } };
 export type TableRow = { t: string; w: number; l: number; pf: number; pa: number; f: string };
 export type Comp = { table?: TableRow[]; name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number, ("H" | "A")?][]> };
@@ -73,17 +77,24 @@ function poissonAtLeast(lambda: number, k: number) {
 }
 
 /** Chance für „mindestens line“ (OVER) bzw. „höchstens line“ (UNDER) */
+/** Saison-Test (Jan. 2027): Streuung Teampunkte ~11,3 → Differenz ~14, Gesamt ~17 (vorher 11/15 – zu sicher) */
+export const BB_SD = { diff: 13.5, total: 17, team: 11.3 };
+
 export function rate(p: Player, m: Market, line: number, dir: "OVER" | "UNDER") {
   const col = MARKETS.find((x) => x.id === m)!.col;
   const hist = p.log.map((r) => r[col] as number);
   const mean = p.proj[m];
   const sd = m === "pts" ? p.proj.sdPts : m === "reb" ? p.proj.sdReb : m === "ast" ? p.proj.sdAst : 1;
+  // Punkte: wie NBA mit schwachen Spielen (10 %) und 10 % mehr Streuung – im Saison-Test (13.627 Spiele)
+  // passten die Chancen dann (ab 75 %: erwartet 80 %, echt 80 %; vorher 83 % / 75 %).
   const model = m === "tpm"
     ? (dir === "OVER" ? poissonAtLeast(mean, Math.ceil(line)) : 1 - poissonAtLeast(mean, Math.floor(line) + 1))
-    : dir === "OVER" ? 1 - normalCdf((Math.ceil(line) - 0.5 - mean) / sd) : normalCdf((Math.floor(line) + 0.5 - mean) / sd);
+    : m === "pts"
+      ? (dir === "OVER" ? pointsOverChance(Math.ceil(line) - 0.5, mean, sd) : 1 - pointsOverChance(Math.floor(line) + 0.5, mean, sd))
+      : dir === "OVER" ? 1 - normalCdf((Math.ceil(line) - 0.5 - mean) / sd) : normalCdf((Math.floor(line) + 0.5 - mean) / sd);
   const hits = hist.filter((v) => (dir === "OVER" ? v >= line : v <= line)).length;
-  const hit = hist.length >= 5 ? hits / hist.length : undefined;
-  return { chance: hit === undefined ? model : 0.5 * hit + 0.5 * model, model, hits, games: hist.length, hist, mean };
+  // Trefferquote zählt nicht mehr mit (im Test machte sie die Chancen schlechter)
+  return { chance: model, model, hits, games: hist.length, hist, mean };
 }
 
 /* ---------- Betano-Linien (aus dem letzten Laden im Analyse-Tab, kostenlos gelesen) ---------- */
@@ -213,14 +224,14 @@ function BbEu() {
   const addTeam = (g: Game, kind: "winner" | "total", side?: "home" | "away", line?: number, dir?: "OVER" | "UNDER") => {
     if (!comp) return;
     const diff = g.projHome - g.projAway;
-    const pHome = 1 - normalCdf(-diff / 11);
+    const pHome = 1 - normalCdf(-diff / BB_SD.diff);
     if (kind === "winner" && side) {
       const id = `bbeu:${g.id}:winner:${side}`;
       slip.add({ id, sport: "BB EU", eventId: g.id, date: g.date, matchLabel: `${name(g.away)} @ ${name(g.home)}`, label: `${name(g[side])} gewinnt`,
         rate: pct(side === "home" ? pHome : 1 - pHome), market: "Sieger", pick: name(g[side]), spec: side === "home" ? over("D", 0) : under("D", 0) });
     } else if (kind === "total" && line !== undefined && dir) {
       const mu = g.projHome + g.projAway;
-      const p = dir === "OVER" ? 1 - normalCdf((line - mu) / 15) : normalCdf((line - mu) / 15);
+      const p = dir === "OVER" ? 1 - normalCdf((line - mu) / BB_SD.total) : normalCdf((line - mu) / BB_SD.total);
       const id = `bbeu:${g.id}:total:${dir}:${line}`;
       slip.add({ id, sport: "BB EU", eventId: g.id, date: g.date, matchLabel: `${name(g.away)} @ ${name(g.home)}`, label: `Gesamtpunkte ${dir === "OVER" ? "Über" : "Unter"} ${de(line)}`,
         rate: pct(p), market: "Gesamtpunkte", pick: `${dir === "OVER" ? "Über" : "Unter"} ${de(line)}`, line, dir, spec: dir === "OVER" ? over("T", line) : under("T", line) });
@@ -427,7 +438,7 @@ function BbEu() {
         {view === "games" && comp && game && (() => {
           const { bev, tips } = betanoTips(game);
           const total = Math.round(game.projHome + game.projAway) + 0.5;
-          const pHome = 1 - normalCdf(-(game.projHome - game.projAway) / 11);
+          const pHome = 1 - normalCdf(-(game.projHome - game.projAway) / BB_SD.diff);
           const side = (s: "home" | "away") => game[s];
           return <>
             <section style={{ ...card, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -451,7 +462,7 @@ function BbEu() {
               </div>
               {(["OVER", "UNDER"] as const).map((dir) => {
                 const mu = game.projHome + game.projAway;
-                const p = dir === "OVER" ? 1 - normalCdf((total - mu) / 15) : normalCdf((total - mu) / 15);
+                const p = dir === "OVER" ? 1 - normalCdf((total - mu) / BB_SD.total) : normalCdf((total - mu) / BB_SD.total);
                 const id = `bbeu:${game.id}:total:${dir}:${total}`;
                 return (
                   <div key={dir} style={{ display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>

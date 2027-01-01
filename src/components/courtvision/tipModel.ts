@@ -356,6 +356,13 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
     const more = avg(shots) > pl.season.all.fga;
     rs.push({ w: 6, good: more === over, seg: ["Würfe: zuletzt ", B(`${de(avg(shots))} pro Spiel`), ` – ${more ? "mehr" : "weniger"} als sonst (${de(pl.season.all.fga)}).`] });
   }
+  // Ohne starken Mitspieler: wie lief der Tipp in diesen Spielen?
+  const offRows = logs.filter((r) => pl.wo?.[r[0]]?.length);
+  if (offRows.length >= 2) {
+    const names = [...new Set(offRows.flatMap((r) => pl.wo![r[0]]))].slice(0, 2).join(" / ");
+    const h = offRows.filter((r) => ok(r[4])).length;
+    rs.push({ w: 6, good: h / offRows.length >= 0.6, seg: [`Ohne ${names}: `, B(`${h} von ${offRows.length}`), ` getroffen, Schnitt ${de(avg(offRows.map((r) => r[4])))} Pkt.`] });
+  }
   const when = g.date ? new Date(g.date) : undefined;
   const codes = [team, g.away, g.home, ...last10.map((r) => r[1])];
   return {
@@ -368,7 +375,7 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
     duel: duel ? { val: `${duel[4]} Pkt`, ok: ok(duel[4]), date: dayOf(duel[0]) } : undefined,
     reasons: rs.sort((a, b) => b.w - a.w).slice(0, 4).map(({ seg, good }) => ({ seg, good })),
     forecast: mean, minutes: pl.proj.min,
-    games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp })),
+    games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp, without: pl.wo?.[r[0]]?.join(", ") })),
     seasonAvg: pl.season?.all?.pts, seasonLabel: "diese Saison", seasonGames: pl.season?.all?.g,
   };
 }

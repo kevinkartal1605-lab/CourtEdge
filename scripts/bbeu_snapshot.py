@@ -146,8 +146,40 @@ def build(comp, year, now):
                   lambda g: f"{season}_{g['gameCode']}", lambda g: g["gameCode"])
 
 
+def add_without(players, team_log):
+    """Mit/ohne starke Mitspieler (wie NBA): je Spieler die Spiele fürs aktuelle Team, in denen einer der
+    3 besten Punktesammler (ab 9 Pkt., ab 13 Pkt. immer) gefehlt hat, und Punkte/Minuten mit und ohne ihn."""
+    tgames = {code: {(r[0], r[1]) for r in rows} for code, rows in team_log.items()}
+    by_team = {}
+    for pid, p in players.items():
+        by_team.setdefault(p["t"], []).append(pid)
+    last = lambda n: " ".join(n.split()[1:]) or n
+    for code, pids in by_team.items():
+        td = tgames.get(code, set())
+        rows_of = {pid: [r for r in players[pid]["log"] if (r[0], r[1]) in td] for pid in pids}
+        ranked = sorted(((avg([r[4] for r in rows_of[pid]]), pid) for pid in pids if len(rows_of[pid]) >= 5), reverse=True)
+        keys = [(pid, {r[0] for r in rows_of[pid]}, min(r[0] for r in rows_of[pid])) for i, (ppg, pid) in enumerate(ranked) if ppg >= 9 and (i < 3 or ppg >= 13)]
+        for pid in pids:
+            wo, splits = {}, []
+            for kid, kdates, first in keys:
+                if kid == pid:
+                    continue
+                mine = [r for r in rows_of[pid] if r[0] >= first]
+                with_k = [r for r in mine if r[0] in kdates]
+                without = [r for r in mine if r[0] not in kdates]
+                for r in without:
+                    wo.setdefault(r[0], []).append(last(players[kid]["n"]))
+                if len(with_k) >= 2:
+                    splits.append({"id": kid, "n": players[kid]["n"], "g": len(without), "p": round(avg([r[4] for r in without]), 1) if without else 0,
+                                   "m": round(avg([r[3] for r in without]), 1) if without else None,
+                                   "wg": len(with_k), "wp": round(avg([r[4] for r in with_k]), 1), "wm": round(avg([r[3] for r in with_k]), 1)})
+            players[pid]["wo"] = wo
+            players[pid]["ws"] = sorted(splits, key=lambda x: -x["g"])[:5]
+
+
 def finish(name, season, teams, players, team_log, recent, open_games, now, date_of, teams_of, id_of, gc_of):
     upcoming = []
+    add_without(players, team_log)
 
     # neueste zuerst, 15 Spiele
     for pl in players.values():
@@ -164,13 +196,29 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
             return out
         pl["season"] = {"all": season_of(pl["log"]), "H": season_of([r for r in pl["log"] if r[2] == "H"]),
                         "A": season_of([r for r in pl["log"] if r[2] == "A"])}
-        pl["log"] = sorted(pl["log"], key=lambda r: r[0], reverse=True)[:15]
+        full = sorted(pl["log"], key=lambda r: r[0], reverse=True)
+        full_pts = [r[4] for r in full]
+        pl["log"] = full[:15]
+        kept = {r[0] for r in pl["log"]}
+        pl["wo"] = {d: v for d, v in (pl.get("wo") or {}).items() if d in kept}
+        if not pl["wo"]:
+            pl.pop("wo", None)
+        if not pl.get("ws"):
+            pl.pop("ws", None)
         cols = list(zip(*pl["log"])) if pl["log"] else [[]] * 8
         pts, reb, ast, tpm, mins = list(cols[4]), list(cols[5]), list(cols[6]), list(cols[7]), list(cols[3])
+        # Saison-Test (Jan. 2027, 13.627 Spieler-Spiele aller Ligen): 70 % Saisonschnitt + 30 % Form
+        # (gleich über 5/10/15) traf besser als 50/30/20-Form; Streuung über die ganze Saison.
+        sa = pl["season"]["all"] or {}
+        def proj_of(vals, key):
+            if not vals:
+                return 0.0
+            recent = (avg(vals[:5]) + avg(vals[:10]) + avg(vals[:15])) / 3
+            return 0.7 * (sa.get(key) if sa.get(key) is not None else avg(vals)) + 0.3 * recent
         pl["proj"] = {
-            "pts": round(blend(pts), 1), "reb": round(blend(reb), 1), "ast": round(blend(ast), 1), "tpm": round(blend(tpm), 2),
+            "pts": round(proj_of(pts, "pts"), 1), "reb": round(proj_of(reb, "reb"), 1), "ast": round(proj_of(ast, "ast"), 1), "tpm": round(proj_of(tpm, "tpm"), 2),
             "min": round(avg(mins[:5]), 1), "minSeason": round(avg(mins), 1),
-            "sdPts": round(max(3.0, statistics.pstdev(pts) if len(pts) > 1 else 3.0), 1),
+            "sdPts": round(max(3.0, statistics.pstdev(full_pts) if len(full_pts) > 1 else 3.0), 1),
             "sdReb": round(max(1.2, statistics.pstdev(reb) if len(reb) > 1 else 1.2), 1),
             "sdAst": round(max(1.2, statistics.pstdev(ast) if len(ast) > 1 else 1.2), 1),
             "games": len(pts),
@@ -184,14 +232,15 @@ def finish(name, season, teams, players, team_log, recent, open_games, now, date
         table.append({"t": code, "w": w, "l": len(ok) - w, "pf": round(avg([r[2] for r in ok]), 1), "pa": round(avg([r[3] for r in ok]), 1), "f": last5})
     table.sort(key=lambda x: (-(x["w"] / max(1, x["w"] + x["l"])), -(x["pf"] - x["pa"])))
     for code in team_log:
-        team_log[code] = sorted(team_log[code], key=lambda r: r[0], reverse=True)[:15]
+        team_log[code] = sorted(team_log[code], key=lambda r: r[0], reverse=True)[:20]
 
+    # Saison-Test (3.004 Team-Spiele): letzte 20 statt 10 Spiele und ±2,5 Heimvorteil waren genauer
     def team_proj(code, opp, home):
-        mine = team_log.get(code, [])[:10]
-        theirs = team_log.get(opp, [])[:10]
+        mine = team_log.get(code, [])[:20]
+        theirs = team_log.get(opp, [])[:20]
         scored = avg([r[2] for r in mine if r[2] is not None]) or 80
         allowed = avg([r[3] for r in theirs if r[3] is not None]) or 80
-        return round((scored + allowed) / 2 + (1.5 if home else -1.5), 1)
+        return round((scored + allowed) / 2 + (2.5 if home else -2.5), 1)
 
     horizon = now + dt.timedelta(days=8)
     for g in sorted(open_games, key=date_of):

@@ -7,7 +7,7 @@ import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { atLeast, over, under } from "@/lib/sport/settle";
 import { normalCdf } from "@/lib/nba/picks";
-import { rate, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
+import { rate, BB_SD, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
 import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
 import { buildBbTipModel } from "@/components/courtvision/tipModel";
 
@@ -73,15 +73,15 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
           const h = p.team === ev.home || (p.team !== ev.away && isHome(p.team));
           let chance: number | undefined, label = "", spec;
           if (p.market === "winner") {
-            const ph = 1 - normalCdf(-diff / 11);
+            const ph = 1 - normalCdf(-diff / BB_SD.diff);
             chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0);
           } else if (p.market === "handicap") {
             // Team mit Handicap v deckt, wenn (eigene − gegnerische Punkte) + v > 0
             const mu = h ? diff : -diff;
-            chance = 1 - normalCdf((-p.value - mu) / 12.5); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value);
+            chance = 1 - normalCdf((-p.value - mu) / BB_SD.diff); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value);
           } else if (p.market === "total" || p.market === "team_total") {
             const mu = p.market === "total" ? tot : h ? g.projHome : g.projAway;
-            const sd = p.market === "total" ? 15 : 10;
+            const sd = p.market === "total" ? BB_SD.total : BB_SD.team;
             const po = 1 - normalCdf((p.value - mu) / sd);
             chance = p.kind === "over" ? po : 1 - po;
             const e = p.market === "total" ? "T" : h ? "H" : "A";
