@@ -2033,9 +2033,12 @@ async function loadTeamInjuries(team: Team): Promise<InjuryRecord[]> {
 
 /* MIT/OHNE MITSPIELER */
 
-/** Wichtiger Mitspieler: viel Spielzeit oder viele Punkte, mind. 5 Spiele */
-function isKeyPlayer(p: PlayerProjection): boolean {
-  return (p.gamesPlayed ?? 0) >= 5 && ((p.minutesPerGame ?? 0) >= 26 || (p.seasonAverage ?? 0) >= 15);
+/** Starker Mitspieler: einer der 3 besten Punktesammler des Teams mit mind. 14 Pkt., mind. 5 Spiele */
+function keyPlayersOf(members: PlayerProjection[]): PlayerProjection[] {
+  return members
+    .filter((p) => (p.gamesPlayed ?? 0) >= 5 && (p.seasonAverage ?? 0) >= 14)
+    .sort((a, b) => (b.seasonAverage ?? 0) - (a.seasonAverage ?? 0))
+    .slice(0, 3);
 }
 
 /**
@@ -2055,7 +2058,7 @@ function addWithoutTeammates(projections: PlayerProjection[]): void {
     const count = new Map<string, number>();
     for (const p of members) for (const g of new Set((p.playedGames ?? []).filter((x) => x.d).map(key))) count.set(g, (count.get(g) ?? 0) + 1);
     const teamGame = (g: { d: string; o: string }) => !!g.d && (count.get(key(g)) ?? 0) >= 2;
-    const keys = members.filter(isKeyPlayer).map((k) => {
+    const keys = keyPlayersOf(members).map((k) => {
       const own = (k.playedGames ?? []).filter(teamGame);
       return { p: k, days: new Set(own.map((g) => g.d)), first: own.length ? own[own.length - 1].d : "" };
     }).filter((k) => k.first);
