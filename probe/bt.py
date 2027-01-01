@@ -115,57 +115,108 @@ def report(name, f_mean, f_sd=lambda r: r["sd"], f_prob=None):
         n, y, s = buckets[b]
         if n >= 60: print(f"   {b*10:>2}-{b*10+10}%: {s/n*100:5.1f} -> {y/n*100:5.1f}  ({n})")
 
-report("AKTUELL (Formel wie App)", lambda r: r["proj"])
-report("Nur Saisonschnitt", lambda r: r["season"])
-report("Mit/ohne-Mitspieler", lambda r: r["proj"] + r["eff"])
-report("Mit/ohne, halbe Wirkung", lambda r: r["proj"] + 0.5 * r["eff"])
-for mult in (1.1, 1.2):
-    report(f"Mit/ohne + Streuung x{mult}", lambda r: r["proj"] + r["eff"], lambda r, m=mult: r["sd"] * m)
 
-def hit_blend(r, k, mu, sd):
-    h = r["last15"]; hit = sum(1 for v in h if v >= k) / len(h)
-    return 0.5 * hit + 0.5 * p_over(k, mu, sd)
-report("AKTUELL Analyse (50 % Trefferquote L15 + 50 % Modell)", lambda r: r["proj"], f_prob=hit_blend)
+BEST = dict(recent_w_base=0.15, recent_w_span=0.15, min_w=0.3, form=(0.34, 0.33, 0.33))
+for r in rows:
+    r["p2"] = project(r["hist"], **BEST)[0]
 
-# Schiefe Verteilung: Gamma statt Normal
-def gamma_over(k, mu, sd):
-    mu = max(mu, 0.5); shape = (mu / sd) ** 2; scale = sd ** 2 / mu
-    x = k - 0.5
-    # regularisierte untere unvollständige Gamma-Funktion (Reihe)
-    a, z = shape, x / scale
-    if z <= 0: return 1.0
-    term = 1 / a; s = term; n = 1
-    while n < 500:
-        term *= z / (a + n); s += term; n += 1
-        if term < 1e-10 * s: break
-    lower = s * math.exp(-z + a * math.log(z) - math.lgamma(a))
-    return 1 - min(1, lower)
-report("Mit/ohne + Gamma-Verteilung", lambda r: r["proj"] + r["eff"], f_prob=lambda r, k, mu, sd: gamma_over(k, mu, sd))
-report("Mit/ohne + Gamma + Streuung x1.1", lambda r: r["proj"] + r["eff"], lambda r: r["sd"] * 1.1, f_prob=lambda r, k, mu, sd: gamma_over(k, mu, sd))
+def probs(f_prob, subset=None):
+    out = []
+    for r in (subset or rows):
+        for off in (-4, -1, 2):
+            k = max(1, math.floor(r["season"]) + off)
+            out.append((f_prob(r, k), 1 if r["pts"] >= k else 0, r))
+    return out
 
-# Nur Spiele, in denen ein wichtiger Mitspieler fehlte
-sub = [r for r in rows if r["nsrc"] > 0]
-print(f"\nSpiele mit fehlendem Stammspieler: {len(sub)}")
-print(f"   MAE aktuell {avg([abs(r['pts']-r['proj']) for r in sub]):.2f}  Bias {avg([r['pts']-r['proj'] for r in sub]):+.2f}")
-print(f"   MAE mit/ohne {avg([abs(r['pts']-r['proj']-r['eff']) for r in sub]):.2f}  Bias {avg([r['pts']-r['proj']-r['eff'] for r in sub]):+.2f}")
+def show(name, ps):
+    br = avg([(p - y) ** 2 for p, y, _ in ps]); buckets = defaultdict(lambda: [0, 0, 0.0])
+    for p, y, _ in ps:
+        b = min(9, int(p * 10)); buckets[b][0] += 1; buckets[b][1] += y; buckets[b][2] += p
+    line = "  ".join(f"{b*10}%:{buckets[b][2]/buckets[b][0]*100:.0f}->{buckets[b][1]/buckets[b][0]*100:.0f}" for b in sorted(buckets) if buckets[b][0] >= 60)
+    hi = [(p, y) for p, y, _ in ps if p >= 0.75]
+    print(f"\n== {name}: Brier {br:.4f} | Tipps ab 75 %: {len(hi)}, erwartet {avg([p for p,_ in hi])*100:.1f} echt {avg([y for _,y in hi])*100:.1f}\n   {line}")
 
-# Rollenwechsel: startet heute, sonst Bank (und umgekehrt)
-up = [r for r in rows if r["st"] and r["sb"] < 0.3]; down = [r for r in rows if not r["st"] and r["sb"] > 0.7]
-print(f"\nNeu in der Startformation: {len(up)}  Bias {avg([r['pts']-r['proj'] for r in up]) or 0:+.2f}  Min-Diff {avg([r['min']-r['mpg'] for r in up]) or 0:+.1f}")
-print(f"Plötzlich Bank: {len(down)}  Bias {avg([r['pts']-r['proj'] for r in down]) or 0:+.2f}  Min-Diff {avg([r['min']-r['mpg'] for r in down]) or 0:+.1f}")
+half = sorted(set(r["gi"] for r in rows)); mid = half[len(half)//2]
+train = [r for r in rows if r["gi"] < mid]; test = [r for r in rows if r["gi"] >= mid]
+print("Training", len(train), "Test", len(test))
 
-# Gewichte durchprobieren (Saison vs. Form, Minuten)
-print("\nGewichte (MAE, Bias):")
+base = lambda r, k: p_over(k, r["proj"], r["sd"])
+new = lambda r, k: p_over(k, r["p2"], r["sd"])
+show("AKTUELL (Test-Hälfte)", probs(base, test))
+show("Neue Gewichte", probs(new, test))
+
+# Mischung: mit Wahrscheinlichkeit q ein "schwaches Spiel" (Foul/Blowout/Verletzung), Punkte ~ Anteil a vom Schnitt
+def mix(q, a, sdm=1.0, mean="p2"):
+    def f(r, k):
+        mu = r[mean]; sd = r["sd"] * sdm
+        return (1 - q) * p_over(k, mu, sd) + q * p_over(k, mu * a, max(2.5, sd * 0.7))
+    return f
 best = None
-for rb in (0.15, 0.25, 0.35, 0.5):
-    for rs in (0.15, 0.35):
-        for mw in (0.3, 0.6):
-            for form in ((0.5, 0.3, 0.2), (0.34, 0.33, 0.33)):
-                e = []
-                for r in rows:
-                    pr = project(r["hist"], rb, rs, mw, form)[0] + r["eff"]
-                    e.append(abs(r["pts"] - pr))
-                v = avg(e)
-                if best is None or v < best[0]: best = (v, rb, rs, mw, form)
-                print(f"   Form-Basis {rb} +{rs}, Minuten {mw}, Form {form}: {v:.3f}")
-print("BESTE:", best)
+for q in (0.06, 0.1, 0.14, 0.18):
+    for a in (0.35, 0.5, 0.65):
+        for sdm in (0.9, 1.0, 1.1):
+            ps = probs(mix(q, a, sdm), train); br = avg([(p - y) ** 2 for p, y, _ in ps])
+            if best is None or br < best[0]: best = (br, q, a, sdm)
+print("\nMischung (Training) beste:", best)
+show(f"Mischung q={best[1]} a={best[2]} sd x{best[3]} (Test)", probs(mix(best[1], best[2], best[3]), test))
+
+# eigene Schwankung des Spielers: Anteil Spiele unter 60 % seines Schnitts
+def own_mix(r, k, q0=best[1], a=best[2], sdm=best[3]):
+    h = [x[2] for x in r["hist"]]; m = avg(h) or 1
+    low = sum(1 for v in h if v < 0.6 * m) / len(h)
+    q = (len(h) * low + 10 * q0) / (len(h) + 10)
+    return (1 - q) * p_over(k, r["p2"], r["sd"] * sdm) + q * p_over(k, r["p2"] * a, max(2.5, r["sd"] * 0.7))
+show("Mischung mit eigener Ausreißer-Quote (Test)", probs(own_mix, test))
+
+# Nachkalibrierung: p' = 0.5 + (p-0.5)*c
+for c in (0.8, 0.85, 0.9):
+    show(f"Neue Gewichte, gestaucht c={c} (Test)", probs(lambda r, k, c=c: 0.5 + (new(r, k) - 0.5) * c, test))
+
+# frische Ausfälle eines Leistungsträgers
+def fresh_out(r):
+    gi = r["gi"]; team = r["hist"][-1][1]
+    tg = [x for x in team_games[team] if x < gi][-10:]
+    if len(tg) < 8: return []
+    today = set(roster[gi].get(team, {}).keys()); out = []
+    mates = defaultdict(list)
+    for x in [x for x in team_games[team] if x < gi]:
+        for q, v in roster[x].get(team, {}).items():
+            if q != r["pid"]: mates[q].append(v)
+    for q, vs in mates.items():
+        mp = avg([v[1] for v in vs]); pp = avg([v[0] for v in vs])
+        if len(vs) < 8 or mp < 26: continue
+        present = sum(1 for x in tg if q in roster[x].get(team, {}))
+        if present >= 8 and q not in today: out.append((q, pp, mp))
+    return out
+fo = [(r, fresh_out(r)) for r in rows]
+fo = [(r, o) for r, o in fo if o]
+print(f"\nFrischer Ausfall eines Leistungsträgers (26+ Min., zuletzt dabei): {len(fo)} Spieler-Spiele")
+print(f"   ohne Umverteilung: Bias {avg([r['pts']-r['p2'] for r,_ in fo]):+.2f}  MAE {avg([abs(r['pts']-r['p2']) for r,_ in fo]):.2f}")
+# generische Umverteilung: 80 % der Punkte, nach Punkteanteil auf die Mitspieler
+def generic(r, o, share=0.8):
+    gi = r["gi"]; team = r["hist"][-1][1]
+    tot = 0
+    for q, pp, mp in o:
+        # Anteil des Spielers an den Punkten der verbliebenen Rotation
+        others = [avg([x[2] for x in games_by_player[p2] if x[0] < gi][-15:] or [0]) for p2 in roster[gi].get(team, {})]
+        own = avg([h[2] for h in r["hist"][-15:]])
+        tot += pp * share * own / max(1, sum(others))
+    return tot
+for share in (0.3, 0.5, 0.8):
+    print(f"   generisch {share}: Bias {avg([r['pts']-r['p2']-generic(r,o,share) for r,o in fo]):+.2f}  MAE {avg([abs(r['pts']-r['p2']-generic(r,o,share)) for r,o in fo]):.2f}")
+# mit/ohne stark geschrumpft
+def onoff(r, o, k0):
+    gi = r["gi"]; team = r["hist"][-1][1]; own = {h[0]: h[2] for h in r["hist"]}
+    tg = [x for x in team_games[team] if x < gi]; tot = 0
+    for q, pp, mp in o:
+        w = [own[x] for x in tg if x in own and q in roster[x].get(team, {})]
+        wo = [own[x] for x in tg if x in own and q not in roster[x].get(team, {})]
+        if len(w) >= 3 and wo: tot += (avg(wo) - avg(w)) * len(wo) / (len(wo) + k0)
+    return tot
+for k0 in (4, 10, 20):
+    print(f"   mit/ohne k={k0}: Bias {avg([r['pts']-r['p2']-onoff(r,o,k0) for r,o in fo]):+.2f}  MAE {avg([abs(r['pts']-r['p2']-onoff(r,o,k0)) for r,o in fo]):.2f}")
+# Top-Verteilung: wer profitiert? Spieler mit hoher Rolle
+big = [(r, o) for r, o in fo if r["mpg"] >= 28]
+print(f"   davon Spieler mit 28+ Min.: {len(big)}  Bias {avg([r['pts']-r['p2'] for r,_ in big]):+.2f}  Min-Diff {avg([r['min']-r['mpg'] for r,_ in big]):+.1f}")
+small = [(r, o) for r, o in fo if r["mpg"] < 22]
+print(f"   davon Bankspieler <22 Min.: {len(small)}  Bias {avg([r['pts']-r['p2'] for r,_ in small]):+.2f}  Min-Diff {avg([r['min']-r['mpg'] for r,_ in small]):+.1f}")
