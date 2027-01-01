@@ -128,4 +128,6 @@ export type NhlProjection = {
   total: number;
   over55: number;
   over65: number;
+  /** Erwartete Tore nach 60 Min. (Grundlage für alle Markt-Chancen) und Anteil 1. Drittel */
+  regHome?: number; regAway?: number; p1Share?: number;
 };

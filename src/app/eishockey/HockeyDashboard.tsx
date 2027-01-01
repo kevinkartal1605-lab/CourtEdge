@@ -24,6 +24,7 @@ import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } fro
 import { teamLineSpec, playerLineSpec, over, under, atLeast, equals, both as all2, negate, homeWins, awayWins, draw } from "@/lib/sport/settle";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
+import { hockeyScenarios, needsP1, specChance, type Scenario } from "@/lib/sport/scoreModel";
 import type { NhlPlayer, NhlProjection, NhlTeamGame, NhlLeader as Leader, NhlMarketKey as MarketKey, NhlRate as Rate, NhlSnapshot, NhlTeamForm as TeamForm, NhlUpcomingGame as UpcomingMatch } from "@/lib/nhl/types";
 import { ScorerContext, ScorerPicks, AllScorerPicks, anytime, type ScorerPick } from "@/components/sport/ScorerPicks";
 
@@ -46,7 +47,28 @@ const shortDate = (iso: string) =>
 
 const metaOf = (m: UpcomingMatch): MatchMeta => ({ sport: "Eishockey", eventId: m.eventId, date: m.date, matchLabel: `${m.away.team.name} @ ${m.home.team.name}` });
 
+/** Prognosen je Spiel (vom Datenpaket), für die Modell-Chancen der Märkte */
+const projRegistry = new Map<string, NhlProjection>();
+export function setNhlProjections(list: NhlProjection[] | undefined) { for (const p of list ?? []) projRegistry.set(p.eventId, p); }
+const modelCache = new Map<string, { base: Scenario[]; p1: Scenario[] }>();
+/** Markt-Chancen aus dem Tor-Modell (Saison-Test: genauer als Trefferquoten) */
+function withModel(m: UpcomingMatch, groups: BoardGroup[]): BoardGroup[] {
+  const p = projRegistry.get(m.eventId);
+  if (!p?.regHome || !p.regAway) return groups;
+  const key = `${m.eventId}|${p.regHome}|${p.regAway}`;
+  let sc = modelCache.get(key);
+  if (!sc) { sc = { base: hockeyScenarios(p.regHome, p.regAway, p.p1Share ?? 0.31), p1: hockeyScenarios(p.regHome, p.regAway, p.p1Share ?? 0.31, true) }; modelCache.set(key, sc); }
+  return groups.map((g) => ({ ...g, options: g.options.map((o) => {
+    const model = specChance(o.spec, needsP1(o.spec) ? sc!.p1 : sc!.base);
+    return model === undefined ? o : { ...o, model };
+  }) }));
+}
+
 function groupsFor(m: UpcomingMatch): BoardGroup[] {
+  return withModel(m, rawGroupsFor(m));
+}
+
+function rawGroupsFor(m: UpcomingMatch): BoardGroup[] {
   const H = m.home.games;
   const A = m.away.games;
   const both = [...H, ...A];
@@ -97,7 +119,7 @@ type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rat
 
 export function candidatesFor(match: UpcomingMatch): Candidate[] {
   return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
-    match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
+    match, label: `${x.group.title}: ${x.option.text}`, rate: (x.option.rate ?? { hits: 0, games: 0 }) as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
   }));
 }
 
@@ -614,6 +636,8 @@ function PlayersList({ data, onOpenTeam, focus }: { data: NhlSnapshot; onOpenTea
 
 export default function HockeyDashboard() {
   const [data, setData] = useState<NhlSnapshot | null>(null);
+  // Prognosen sofort bereitstellen (Märkte rechnen ihre Chancen daraus)
+  if (data) setNhlProjections(data.projections);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("overview");
   const [teamId, setTeamId] = useState<string | null>(null);

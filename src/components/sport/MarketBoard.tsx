@@ -9,7 +9,9 @@ import { over, under, negate, type Spec } from "@/lib/sport/settle";
  * statt der Quote steht die Trefferquote aus den letzten Spielen.
  */
 export type Rate = { hits: number; games: number; seq?: boolean[] };
-export type BoardOption = { text: string; rate: Rate | null; odds?: number; spec?: Spec; values?: number[]; line?: number; dir?: "OVER" | "UNDER" };
+export type BoardOption = { text: string; rate: Rate | null; odds?: number; spec?: Spec; values?: number[]; line?: number; dir?: "OVER" | "UNDER";
+  /** Chance aus dem Tor-Modell (0–1) – wird statt der Trefferquote angezeigt */
+  model?: number };
 export type BoardGroup = { title: string; columns?: 2 | 3; options: BoardOption[] };
 
 export type MatchMeta = {
@@ -26,6 +28,8 @@ const C = {
 };
 
 export const pctOf = (r: Rate | null | undefined) => (r && r.games ? Math.round((r.hits / r.games) * 100) : null);
+/** Angezeigte Chance: Modell, wenn vorhanden, sonst Trefferquote */
+export const chanceOf = (o: BoardOption) => (o.model !== undefined ? Math.round(o.model * 100) : pctOf(o.rate));
 const rateColor = (p: number | null) => (p === null ? C.muted : p >= 80 ? C.win : p >= 60 ? C.gold : C.text);
 export const lineText = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const signedLine = (n: number) => `${n > 0 ? "+" : ""}${lineText(n)}`;
@@ -90,7 +94,7 @@ export function legFor(meta: MatchMeta, group: BoardGroup, option: BoardOption):
     date: meta.date,
     matchLabel: meta.matchLabel,
     label: `${group.title}: ${option.text}`,
-    rate: pctOf(option.rate) ?? undefined,
+    rate: chanceOf(option) ?? undefined,
     odds: option.odds,
     spec: option.spec,
     league: meta.league,
@@ -104,7 +108,7 @@ export function legFor(meta: MatchMeta, group: BoardGroup, option: BoardOption):
 
 /** Alle Auswahlen als Liste (für Tipp-Kandidaten) */
 export function flattenBoard(meta: MatchMeta, groups: BoardGroup[]) {
-  return groups.flatMap((g) => g.options.filter((o) => o.rate && worthIt(o)).map((o) => ({ group: g, option: o, p: pctOf(o.rate) as number, leg: legFor(meta, g, o) })));
+  return groups.flatMap((g) => g.options.filter((o) => (o.rate || o.model !== undefined) && worthIt(o)).map((o) => ({ group: g, option: o, p: chanceOf(o) as number, leg: legFor(meta, g, o) })));
 }
 
 function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: BoardGroup; defaultOpen: boolean }) {
@@ -121,7 +125,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
       {open && (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 6, padding: "0 10px 10px" }}>
           {group.options.filter(worthIt).map((o) => {
-            const p = pctOf(o.rate);
+            const p = chanceOf(o);
             const leg = legFor(meta, group, o);
             const added = slip.has(leg.id);
             return (
@@ -131,7 +135,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
                 <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{added ? "✓ " : ""}{o.text}</span>
                 <span style={{ textAlign: "right", lineHeight: 1.1 }}>
                   <b style={{ fontSize: 15, color: added ? C.bg : rateColor(p) }}>{p === null ? "–" : `${p} %`}</b>
-                  {o.rate && <span style={{ display: "block", fontSize: 10, color: added ? C.bg : C.muted }}>{o.rate.hits}/{o.rate.games}{o.odds ? ` · ${o.odds.toLocaleString("de-DE", { minimumFractionDigits: 2 })}` : ""}</span>}
+                  {o.rate && <span style={{ display: "block", fontSize: 10, color: added ? C.bg : C.muted }}>{o.model !== undefined ? "zuletzt " : ""}{o.rate.hits}/{o.rate.games}{o.odds ? ` · ${o.odds.toLocaleString("de-DE", { minimumFractionDigits: 2 })}` : ""}</span>}
                 </span>
               </button>
             );
@@ -145,7 +149,7 @@ function GroupCard({ meta, group, defaultOpen }: { meta: MatchMeta; group: Board
 export default function MarketBoard({ meta, groups, openFirst = 3 }: { meta: MatchMeta; groups: BoardGroup[]; openFirst?: number }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <p style={{ margin: 0, fontSize: 11, color: C.muted }}>Trefferquote aus den letzten 10 Spielen (Spiel-Märkte: beide Teams zusammen). Antippen legt die Auswahl in den Schein.</p>
+      <p style={{ margin: 0, fontSize: 11, color: C.muted }}>{groups.some((g) => g.options.some((o) => o.model !== undefined)) ? "Große Zahl: Chance aus dem Tor-Modell. Klein: Treffer in den letzten Spielen (Spiel-Märkte: beide Teams zusammen)." : "Trefferquote aus den letzten 10 Spielen (Spiel-Märkte: beide Teams zusammen)."} Antippen legt die Auswahl in den Schein.</p>
       {groups.map((g, i) => <GroupCard key={g.title} meta={meta} group={g} defaultOpen={i < openFirst} />)}
     </div>
   );
