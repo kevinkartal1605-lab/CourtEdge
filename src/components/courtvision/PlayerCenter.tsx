@@ -456,11 +456,10 @@ function PlayerProfile({
   };
   const pickerCenter = average(selectedGames.map((game) => valueOf(game))) ?? threshold;
   const chartHeight = 145;
-  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten, ggf. fehlende Mitspieler) – daraus
+  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten) – daraus
   // ergibt sich genau, wo der Balken beginnt (für die Linie und das Ziehen).
-  const hasMates = recentValues.some((game) => game.without?.length);
   const ROW_GAP = 4;
-  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + (hasMates ? ROW_GAP + 24 : 0) + 1;
+  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + 1;
   const chartTotal = 16 + ROW_GAP + chartHeight + chartBase;
 
   const seasonShooting = season ? [season] : projection ? [projection] : [];
@@ -681,19 +680,20 @@ function PlayerProfile({
                 return (
                   <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`} style={{ gap: ROW_GAP }}>
                     <strong style={{ height: 16, lineHeight: "16px", flexShrink: 0 }}>{game.value}</strong>
-                    <div className={styles.chartBarArea} style={{ height: chartHeight, flexShrink: 0 }}>
+                    <div className={styles.chartBarArea} style={{ height: chartHeight, flexShrink: 0, position: "relative" }}>
                       <div className={`${styles.chartBar} ${reached ? styles.chartBarSuccess : styles.chartBarFail}`} style={{ height: `${Math.max(3, (game.value / chartMax) * chartHeight)}px` }} title={`${game.opponent}: ${game.value} ${metricLabel}`} />
+                      {game.without?.length ? (
+                        // „ohne Wemby“ senkrecht im Balken, von unten nach oben lesbar
+                        <span style={{ position: "absolute", bottom: 4, left: "50%", transform: "translateX(-50%) rotate(180deg)", writingMode: "vertical-rl", whiteSpace: "nowrap", fontSize: 11, fontWeight: 800, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,.8)", pointerEvents: "none", maxHeight: chartHeight - 8, overflow: "hidden" }}>
+                          ohne {game.without.map(shortMateName).join(", ")}
+                        </span>
+                      ) : null}
                     </div>
                     <span style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{shortDate(game.date).slice(0, 5)}</span>
                     <span style={{ height: 22, flexShrink: 0, display: "flex", alignItems: "center" }}>
                       {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
                     </span>
                     <span title="Gespielte Minuten" style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
-                    {hasMates && (
-                      <span style={{ height: 24, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }} title={game.without?.length ? `Ohne ${game.without.join(", ")}` : undefined}>
-                        {(game.without ?? []).slice(0, 2).map((name) => <MissingMate key={name} name={name} id={mateId(name)} />)}
-                      </span>
-                    )}
                   </div>
                 );
               })}
@@ -883,6 +883,16 @@ function PlayerProfile({
       </div>
     </section>
   );
+}
+
+/** Kurzname für die Anzeige im Balken */
+const MATE_SHORT: Record<string, string> = {
+  Wembanyama: "Wemby", Antetokounmpo: "Giannis", "Gilgeous-Alexander": "SGA", Valanciunas: "JV",
+  "Towns": "KAT", Jokic: "Jokić", "Jaren Jackson Jr.": "JJJ", "Jackson Jr.": "JJJ",
+};
+function shortMateName(name: string): string {
+  if (MATE_SHORT[name]) return MATE_SHORT[name];
+  return name.length > 11 ? `${name.slice(0, 10)}.` : name;
 }
 
 /** Kleines Spielerbild eines fehlenden Mitspielers (rot durchgestrichen), sonst Initialen */
