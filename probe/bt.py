@@ -137,39 +137,55 @@ def show(name, ps):
     print(f"\n== {name}: Brier {br:.4f} | Tipps ab 75 %: {len(hi)}, erwartet {avg([p for p,_ in hi])*100:.1f} echt {avg([y for _,y in hi])*100:.1f}\n   {line}")
 
 
-half = sorted(set(r["gi"] for r in rows)); mid = half[len(half)//2]
-test = [r for r in rows if r["gi"] >= mid]
-def mix(q, a, sdm=1.0, mean="p2"):
-    def f(r, k):
-        mu = r[mean]; sd = r["sd"] * sdm
-        return (1 - q) * p_over(k, mu, sd) + q * p_over(k, mu * a, max(2.5, sd * 0.7))
-    return f
-M = mix(0.1, 0.5, 1.1)
-for w in (0, 0.2, 0.35, 0.5):
-    def f(r, k, w=w):
-        h = r["last15"]; hit = sum(1 for v in h if v >= k) / len(h)
-        return w * hit + (1 - w) * M(r, k)
-    show(f"Neu + Trefferquote-Anteil {w}", probs(f, test))
-# Rebounds/Assists
-stat_hist = defaultdict(list)
-for gi, g in enumerate(box):
-    for r in g["p"]:
-        m = num(r["s"].get("minutes"))
-        if r.get("dnp") or not m or m <= 0: continue
-        stat_hist[r["id"]].append((gi, num(r["s"].get("rebounds")) or 0, num(r["s"].get("assists")) or 0))
-for key, idx in (("REB", 1), ("AST", 2)):
-    out = {"alt": [], "neu": []}
-    for r in test:
-        hs = [x for x in stat_hist[r["pid"]] if x[0] <= r["gi"]]
-        if len(hs) < 9 or hs[-1][0] != r["gi"]: continue
-        actual = hs[-1][idx]; prev = [x[idx] for x in hs[:-1]]
-        season = avg(prev); last = prev[-15:]
-        l5, l10, l15 = avg(last[-5:]), avg(last[-10:]), avg(last)
-        alt = (season * 0.3 + (l5*.5+l10*.3+l15*.2) * 0.7); neu = season * 0.7 + (l5+l10+l15)/3 * 0.3
-        sd = max(1.2, stt.pstdev(last))
-        if season < 3: continue
-        for off in (-2, 0, 1):
-            k = max(1, math.floor(season) + off)
-            out["alt"].append((p_over(k, alt, sd), 1 if actual >= k else 0, None))
-            out["neu"].append(((0.9) * p_over(k, neu, sd * 1.1) + 0.1 * p_over(k, neu * 0.5, max(1.2, sd * .7)), 1 if actual >= k else 0, None))
-    show(f"{key} alt", out["alt"]); show(f"{key} neu (Gewichte + Mischung)", out["neu"])
+
+# App-Umverteilung (context.ts redistributeAbsences) nachgebaut
+POSG = lambda pos: set(c for c in (pos or "").upper() if c in "GFC")
+pos_of = {}
+for g in box:
+    for r in g["p"]: pos_of[r["id"]] = r.get("pos")
+def redistribute(members, share):
+    gains = defaultdict(lambda: {"points": 0.0, "minutes": 0.0})
+    for out in [m for m in members if m["miss"] > 0]:
+        vp, vm = out["points"], out["minutes"]
+        rec = [m for m in members if m["id"] != out["id"] and m["miss"] < .5 and m["minutes"] >= 8]
+        og = POSG(out["pos"]); pw = lambda m: 1.6 if og & POSG(m["pos"]) else 1
+        mw = [max(0, 36 - m["minutes"] - gains[m["id"]]["minutes"]) * pw(m) for m in rec]; tot = sum(mw)
+        mg = [vm * w / tot if tot else 0 for w in mw]
+        fm = [m["points"] / m["minutes"] * mg[i] if m["minutes"] else 0 for i, m in enumerate(rec)]
+        target = vp * share; via = sum(fm); left = max(0, target - via); sc = target / via if via > target and via else 1
+        rw = [max(0, m["points"]) * pw(m) for m in rec]; rt = sum(rw)
+        for i, m in enumerate(rec):
+            gains[m["id"]]["points"] += fm[i] * sc + (left * rw[i] / rt if rt else 0)
+            gains[m["id"]]["minutes"] += mg[i]
+    for m in members:
+        e = gains.get(m["id"])
+        if not e: continue
+        e["minutes"] = min(e["minutes"], 12, max(0, 38 - m["minutes"]))
+        cap = max(0.5, m["points"] * 0.3, (m["points"] / m["minutes"] if m["minutes"] else 0) * e["minutes"] * 1.2)
+        e["points"] = min(e["points"], cap)
+    return gains
+res = defaultdict(list)
+byg = defaultdict(list)
+for r in rows: byg[(r["gi"], r["hist"][-1][1])].append(r)
+cnt = 0
+for (gi, team), rs in byg.items():
+    tg = [x for x in team_games[team] if x < gi][-10:]
+    if len(tg) < 8: continue
+    today = set(roster[gi].get(team, {}).keys())
+    allp = set()
+    for x in tg: allp |= set(roster[x].get(team, {}).keys())
+    members = []
+    for q in allp | today:
+        h = [x for x in games_by_player[q] if x[0] < gi and x[1] == team]
+        if len(h) < 5: continue
+        pres = sum(1 for x in tg if q in roster[x].get(team, {}))
+        if q not in today and pres < 8: continue   # länger weg: steckt schon in den Schnitten
+        members.append({"id": q, "pos": pos_of.get(q), "points": avg([x[2] for x in h[-15:]]), "minutes": avg([x[3] for x in h]), "miss": 0 if q in today else 1})
+    if not any(m["miss"] for m in members): continue
+    for share in (0.15, 0.25, 0.4, 0.8):
+        g = redistribute(members, share)
+        for r in rs:
+            res[share].append(r["pts"] - r["p2"] - g[r["pid"]]["points"] if r["pid"] in g else r["pts"] - r["p2"])
+    cnt += len(rs)
+print(f"\nApp-Umverteilung bei frischen Ausfällen ({cnt} Spieler-Spiele):")
+for share, v in res.items(): print(f"   Anteil {share}: Bias {avg(v):+.2f}  MAE {avg([abs(x) for x in v]):.2f}")
