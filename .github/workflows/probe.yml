@@ -8,9 +8,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with: { ref: nfl-tief, path: app }
+        with: { ref: main, path: app }
       - uses: actions/checkout@v4
         with: { path: pr }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: cd app && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-nhl.ts out.json > /dev/null 2>&1; cp ../pr/probe/nhl.ts probe-nhl.ts && npx -y tsx@4 --tsconfig scripts/tsconfig.json probe-nhl.ts
+      - run: cd app && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-nhl.ts out.json > /dev/null 2>&1; python3 ../pr/probe/bt_nhl_pl.py
