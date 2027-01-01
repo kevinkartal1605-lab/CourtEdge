@@ -29,6 +29,8 @@ export interface WithoutSplit {
   games: number; points: number;
   /** Spiele mit ihm und Punkte-Schnitt darin */
   withGames: number; withPoints: number;
+  /** Minuten-Schnitt ohne / mit ihm */
+  minutes?: number; withMinutes?: number;
   /** Status, falls er im anstehenden Spiel fehlt (OUT, DOUBTFUL …) */
   today?: InjuryStatus;
 }
@@ -126,7 +128,7 @@ export interface PlayerProjection extends ShootingStats {
   /** Mit/ohne wichtige Mitspieler (nur Mitspieler, die mind. 2 Spiele gefehlt haben) */
   withoutSplits?: WithoutSplit[];
   /** nur intern beim Bauen: alle Saisonspiele (Tag + Gegner), wird vor dem Speichern entfernt */
-  playedGames?: { d: string; o: string }[];
+  playedGames?: { d: string; o: string; m?: number }[];
 }
 export interface TeamPointsProjection {
   teamId: string; teamAbbreviation: string; opponentAbbreviation: string; projectedPoints: number;

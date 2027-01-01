@@ -1118,7 +1118,7 @@ async function createPlayerProjection(
       pointsSpread: round1(pointsSpread),
       playedGames: gamesWithMetadata
         // gleiche Reihenfolge wie seasonPoints/recentGames (neueste zuerst)
-        .map((game: any) => ({ d: easternDayKey(game.date) ?? "", o: normalizeTeam(game.opponentAbbreviation ?? "") })),
+        .map((game: any) => ({ d: easternDayKey(game.date) ?? "", o: normalizeTeam(game.opponentAbbreviation ?? ""), m: typeof game.minutes === "number" && Number.isFinite(game.minutes) ? game.minutes : undefined })),
     };
   } catch (error) {
     console.error(`Spieler-Gamelog nicht verfügbar: ${player.playerName}`, error);
@@ -2076,11 +2076,13 @@ function addWithoutTeammates(projections: PlayerProjection[]): void {
       });
       const splits: WithoutSplit[] = [];
       for (const k of mates) {
-        const w: number[] = [], wo: number[] = [];
+        const w: number[] = [], wo: number[] = [], wm: number[] = [], wom: number[] = [];
         games.forEach((g, i) => {
           const pts = p.seasonPoints[i];
           if (!teamGame(g) || g.d < k.first || !Number.isFinite(pts)) return;
-          (k.days.has(g.d) ? w : wo).push(pts);
+          const has = k.days.has(g.d);
+          (has ? w : wo).push(pts);
+          if (g.m !== undefined && g.m > 0) (has ? wm : wom).push(g.m);
         });
         // Auch starke Mitspieler, die (fast) nie gefehlt haben – die Anzeige sagt dann „zu wenig Spiele“
         if (w.length >= 2) {
@@ -2088,6 +2090,8 @@ function addWithoutTeammates(projections: PlayerProjection[]): void {
             id: k.p.id, name: k.p.playerName,
             games: wo.length, points: wo.length ? round1(average(wo) ?? 0) : 0,
             withGames: w.length, withPoints: round1(average(w) ?? 0),
+            ...(wom.length ? { minutes: round1(average(wom) ?? 0) } : {}),
+            ...(wm.length ? { withMinutes: round1(average(wm) ?? 0) } : {}),
           });
         }
       }

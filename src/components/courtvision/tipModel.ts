@@ -81,6 +81,8 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
       out.push({
         w: 11, good: up === over,
         seg: [`${nm} ${s.today === "OUT" ? "fällt aus" : "fehlt wohl"}. Ohne ihn macht ${ln} `, B(`${de(s.points)} Pkt`), ` in ${s.games} Spielen, mit ihm ${de(s.withPoints)}.`,
+          ...(s.minutes !== undefined && s.withMinutes !== undefined && Math.abs(s.minutes - s.withMinutes) >= 1
+            ? [` Minuten: `, B(`${de(s.minutes)}`), ` statt ${de(s.withMinutes)}.`] : []),
           ...(gms.length >= 2 ? [` Zuletzt ohne ihn: `, B(`${hits} von ${gms.length}`), ` auf ${what}.`] : [])],
       });
     }

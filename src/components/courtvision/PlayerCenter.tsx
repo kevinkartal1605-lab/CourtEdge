@@ -456,10 +456,10 @@ function PlayerProfile({
   };
   const pickerCenter = average(selectedGames.map((game) => valueOf(game))) ?? threshold;
   const chartHeight = 145;
-  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten) – daraus
+  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten, Minuten-Unterschied) – daraus
   // ergibt sich genau, wo der Balken beginnt (für die Linie und das Ziehen).
   const ROW_GAP = 4;
-  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + 1;
+  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + ROW_GAP + 12 + 1;
   const chartTotal = 16 + ROW_GAP + chartHeight + chartBase;
 
   const seasonShooting = season ? [season] : projection ? [projection] : [];
@@ -694,6 +694,16 @@ function PlayerProfile({
                       {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
                     </span>
                     <span title="Gespielte Minuten" style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
+                    {(() => {
+                      // Unterschied zu seinem Saisonschnitt an Minuten
+                      const avgMin = projection?.minutesPerGame;
+                      const diff = typeof game.minutes === "number" && avgMin ? Math.round(game.minutes - avgMin) : undefined;
+                      return (
+                        <span title="Minuten im Vergleich zu seinem Schnitt" style={{ height: 12, lineHeight: "12px", flexShrink: 0, fontWeight: 800, color: diff === undefined || Math.abs(diff) < 2 ? undefined : diff > 0 ? "#4fca83" : "#e25b4f" }}>
+                          {diff === undefined ? "" : diff === 0 ? "±0" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}
+                        </span>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -767,6 +777,10 @@ function PlayerProfile({
                   Ohne <b>{split.name}</b>
                   {split.today && <b style={{ marginLeft: 6, fontSize: 11, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 5px" }}>fehlt heute</b>}
                   <br /><small style={{ opacity: 0.7 }}>{split.games} Spiele ohne · {split.withGames} mit ihm ({valueText(split.withPoints)} Pkt)</small>
+                  {split.minutes !== undefined && split.withMinutes !== undefined && (() => {
+                    const md = split.minutes - split.withMinutes;
+                    return <><br /><small>Minuten: <b>{valueText(split.minutes)}</b> ohne, {valueText(split.withMinutes)} mit ihm <b style={{ color: md >= 1 ? "#4fca83" : md <= -1 ? "#e25b4f" : undefined }}>({md >= 0 ? "+" : "−"}{Math.abs(md).toFixed(1).replace(".", ",")})</b></small></>;
+                  })()}
                 </span>
                 <strong style={{ whiteSpace: "nowrap", color: diff >= 1 ? "#4fca83" : diff <= -1 ? "#e25b4f" : undefined }}>
                   {valueText(split.points)} Pkt <small>({diff >= 0 ? "+" : ""}{diff.toFixed(1).replace(".", ",")})</small>
