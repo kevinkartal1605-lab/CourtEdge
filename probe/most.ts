@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 (async () => {
   const d = JSON.parse(readFileSync("dashboard.json", "utf8"));
   const { rateItems } = await import("./src/lib/analyse/nba");
-  const g = d.games.find((x: any) => x.homeTeam.abbreviation === "SA" || x.homeTeam.abbreviation === "SAS") ?? d.games[0];
+  const g = d.games.find((x: any) => x.status !== "completed" && ["WSH","WAS"].includes(x.awayTeam.abbreviation)) ?? d.games.find((x: any) => x.status !== "completed");
   const f = d.forecasts.find((x: any) => x.gameId === g.id);
   console.log("Spiel", g.awayTeam.abbreviation, "@", g.homeTeam.abbreviation);
   for (const m of ["most_points", "most_reb", "most_ast"]) {
