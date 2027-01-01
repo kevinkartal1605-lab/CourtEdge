@@ -22,7 +22,7 @@ for p in pl:
         season_pts = p["points"] - sum(x["points"] for x in later)
         shots_l = [x["shots"] for x in prev if x["shots"] is not None]
         if season_gp < 8: continue
-        rows.append(dict(g=g, prev=prev, fac=fac, sg=season_goals / season_gp, sp=season_pts / season_gp, sh=avg(shots_l[:20])))
+        rows.append(dict(g=g, prev=prev, fac=fac, sg=season_goals / season_gp, sp=season_pts / season_gp, sh=avg(shots_l[:20]), n=season_gp))
 print("Spieler-Spiele:", len(rows))
 def test(name, lam_fn, outcome, k=1, thr=(0.3,)):
     bs, buckets = [], defaultdict(lambda: [0, 0, 0.0])
@@ -34,19 +34,28 @@ def test(name, lam_fn, outcome, k=1, thr=(0.3,)):
     line = " ".join(f"{b*10}%:{v[2]/v[0]*100:.0f}->{v[1]/v[0]*100:.0f}({v[0]})" for b, v in sorted(buckets.items()) if v[0] >= 40)
     print(f"{name:48s} Brier {avg(bs):.4f} | {line}")
 r10 = lambda r, key: avg([x[key] for x in r["prev"][:10]])
-print("\n-- Torschütze (mind. 1 Tor)")
+
+# Schrumpfung zum Ligaschnitt der Rotationsspieler
+mg = avg([p["goals"] / p["gamesPlayed"] for p in pl if p["gamesPlayed"] >= 10])
+mp = avg([p["points"] / p["gamesPlayed"] for p in pl if p["gamesPlayed"] >= 10])
+ms = avg([x["shots"] for p in pl for x in p["games"] if x["shots"] is not None])
+for r in rows:
+    r["gp"] = max(1, round(r["sg"] and (r["sg"] and 1) or 1))
+print("Ligaschnitt Tore/Sp", round(mg, 3), "Punkte/Sp", round(mp, 3), "Schüsse/Sp", round(ms, 2))
+def gp_of(r):
+    # Spiele vor diesem Spiel
+    return max(1, len(r["prev"]) + 0)
+print("\n-- Torschütze mit Schrumpfung")
 goal = lambda g: g["goals"] >= 1
-test("APP: 60% letzte 10 + 40% Saison, Gegner-Faktor", lambda r: (0.6 * r10(r, "goals") + 0.4 * r["sg"]) * min(1.25, max(0.8, r["fac"])), goal)
-for w in (0.0, 0.2, 0.4):
-    for fs in (0.0, 0.5, 1.0):
-        test(f"  {w:.0%} letzte 10 + Saison, Gegner-Faktor x{fs}", lambda r, w=w, fs=fs: (w * r10(r, "goals") + (1 - w) * r["sg"]) * (1 + (r["fac"] - 1) * fs), goal)
-print("\n-- Scorerpunkt (mind. 1 Punkt)")
-pt = lambda g: g["points"] >= 1
-for w in (0.0, 0.2, 0.6):
-    test(f"  {w:.0%} letzte 10 + Saison, Gegner x0.5", lambda r, w=w: (w * r10(r, "points") + (1 - w) * r["sp"]) * (1 + (r["fac"] - 1) * 0.5), pt)
-print("\n-- 2+ Punkte")
-for w in (0.0, 0.2):
-    test(f"  {w:.0%} letzte 10 + Saison", lambda r, w=w: (w * r10(r, "points") + (1 - w) * r["sp"]), lambda g: g["points"] >= 2, 2)
-print("\n-- Schüsse (Poisson, Linien 1,5/2,5/3,5)")
-for k in (2, 3, 4):
-    test(f"  Schüsse {k}+ (Schnitt letzte 20)", lambda r: r["sh"], lambda g, k=k: (g["shots"] or 0) >= k, k)
+for k in (0, 10, 20, 40):
+    for fs in (0.5, 1.0):
+        test(f"  Saison, {k} Spiele Ligaschnitt, Gegner x{fs}", lambda r, k=k, fs=fs: ((r["sg"] * r["n"] + k * mg) / (r["n"] + k)) * (1 + (r["fac"] - 1) * fs), goal)
+print("\n-- 2+ Punkte mit Schrumpfung")
+for k in (0, 10, 20):
+    test(f"  Saison, {k} Ligaschnitt", lambda r, k=k: ((r["sp"] * r["n"] + k * mp) / (r["n"] + k)), lambda g: g["points"] >= 2, 2)
+print("\n-- 1+ Punkt mit Schrumpfung")
+for k in (0, 10, 20):
+    test(f"  Saison, {k} Ligaschnitt, Gegner x0.5", lambda r, k=k: ((r["sp"] * r["n"] + k * mp) / (r["n"] + k)) * (1 + (r["fac"] - 1) * 0.5), lambda g: g["points"] >= 1)
+print("\n-- Schüsse 3+ mit Schrumpfung")
+for k in (0, 5, 10):
+    test(f"  letzte 20, {k} Ligaschnitt", lambda r, k=k: (r["sh"] * min(20, r["n"]) + k * ms) / (min(20, r["n"]) + k) if r["sh"] else None, lambda g: (g["shots"] or 0) >= 3, 3)
