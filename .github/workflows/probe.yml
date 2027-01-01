@@ -6,7 +6,7 @@ jobs:
   p:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy: { matrix: { s: [nhl, nfl, football] } }
+    strategy: { matrix: { s: [football] } }
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
@@ -18,7 +18,7 @@ jobs:
           import json,glob
           f=[x for x in glob.glob("*.json") if x not in ("package.json","package-lock.json","tsconfig.json")]
           print("Dateien",f)
-          d=json.load(open(f[0]))
+          d=json.load(open("out.json"))
           pl=d.get("players",[])
           n=sum(len(p["games"]) for p in pl); m=[(p["name"],g["date"][:10],g["without"]) for p in pl for g in p["games"] if g.get("without")]
           print("Spieler",len(pl),"Spiele",n,"markiert",len(m))
