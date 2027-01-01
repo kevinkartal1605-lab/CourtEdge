@@ -139,6 +139,11 @@ def show(name, ps):
 
 half = sorted(set(r["gi"] for r in rows)); mid = half[len(half)//2]
 test = [r for r in rows if r["gi"] >= mid]
+def mix(q, a, sdm=1.0, mean="p2"):
+    def f(r, k):
+        mu = r[mean]; sd = r["sd"] * sdm
+        return (1 - q) * p_over(k, mu, sd) + q * p_over(k, mu * a, max(2.5, sd * 0.7))
+    return f
 M = mix(0.1, 0.5, 1.1)
 for w in (0, 0.2, 0.35, 0.5):
     def f(r, k, w=w):
