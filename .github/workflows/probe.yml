@@ -5,16 +5,12 @@ on:
 jobs:
   p:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - run: |
-          python3 - <<'PY'
-          import json, urllib.request
-          get=lambda u: json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=25))
-          j=get("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/24/schedule")
-          ev=[e for e in j["events"] if e["competitions"][0]["status"]["type"]["completed"]][-1]
-          c=ev["competitions"][0]["competitors"][0]
-          print("schedule competitor keys", sorted(c.keys())); print("linescores" , c.get("linescores"))
-          s=get("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261230")
-          c=s["events"][0]["competitions"][0]["competitors"][0]
-          print("scoreboard linescores", c.get("linescores"))
-          PY
+      - uses: actions/checkout@v4
+        with: { ref: nfl-tief, path: app }
+      - uses: actions/checkout@v4
+        with: { path: pr }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd app && cp ../pr/probe/most.ts probe-most.ts && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-snapshot.ts snapshot.json dashboard.json > /dev/null 2>&1; npx -y tsx@4 --tsconfig scripts/tsconfig.json probe-most.ts
