@@ -64,7 +64,7 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
         <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
           {t.img && <img src={t.img} alt="" style={{ width: 78, height: 78, borderRadius: "50%", objectFit: "cover", background: "#2a1214", flexShrink: 0 }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>🏀 {t.sport} · Tipp-Analyse</div>
+            <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>{t.emoji ?? "🏀"} {t.sport} · Tipp-Analyse</div>
             <div style={{ fontSize: 24, fontWeight: 900, lineHeight: 1.1, display: "flex", alignItems: "center", gap: 6 }}>
               <Logo src={t.logos[t.team]} size={26} />{t.name}
             </div>

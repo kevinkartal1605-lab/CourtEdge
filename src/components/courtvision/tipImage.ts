@@ -115,7 +115,7 @@ export async function tipAsImage(t: TipModel): Promise<Blob> {
   ctx.restore();
   const tx = x0 + ph + 26, tw = boxX - 20 - tx;
   // Sport-Pille
-  ctx.font = font(800, 26); const pill = `🏀 Basketball · ${t.sport}`; const pw = ctx.measureText(pill).width + 30;
+  ctx.font = font(800, 26); const pill = t.emoji ? `${t.emoji} ${t.sport}` : `🏀 Basketball · ${t.sport}`; const pw = ctx.measureText(pill).width + 30;
   rr(ctx, tx, y, pw, 46, 10); ctx.fillStyle = K.greenSoft; ctx.fill(); ctx.fillStyle = K.green; ctx.fillText(pill, tx + 15, y + 33);
   // Name mit Teamlogo
   const tl = logo(t.team); const nameX = tl ? tx + 52 : tx;

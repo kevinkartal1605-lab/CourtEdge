@@ -7,6 +7,7 @@ import { useSportSlip, type SlipLeg } from "./useSportSlip";
 import { fixedTeamLogo } from "@/lib/sport/teamLogos";
 import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
 import { buildBbTipModel, rowFromPick, type TipModel } from "@/components/courtvision/tipModel";
+import { buildSportTipModel, canAnalyseSportLeg } from "./sportTip";
 import type { Row } from "@/lib/analyse/nba";
 import type { DashboardData } from "@/lib/nba/types";
 import type { Data as BbData } from "@/app/bb-eu/BbEuDashboard";
@@ -21,6 +22,10 @@ async function tipModelFor(leg: SlipLeg): Promise<TipOpen | null> {
     const data = await (nbaCache ??= getJson<DashboardData>("/api/dashboard"));
     const row = data ? rowFromPick({ ...leg.nbaPick, odds: leg.odds ?? leg.nbaPick.odds }, data) : null;
     return row && data ? { row, nba: data } : null;
+  }
+  if (canAnalyseSportLeg(leg)) {
+    const model = await buildSportTipModel(leg);
+    return model ? { model } : null;
   }
   if (leg.sport === "BB EU" && leg.playerId && leg.line !== undefined) {
     const url = /^NCAA_/.test(String(leg.eventId)) ? "/api/bbeu?with=ncaa" : "/api/bbeu";
@@ -153,7 +158,7 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
     if (!leg) return;
     setTipMsg("Analyse lädt …");
     const m = await tipModelFor(leg);
-    setTipMsg(m ? "" : "Für diesen Tipp gibt es (noch) keine Analyse – nur NBA-Tipps und BB-Int.-Spielerpunkte.");
+    setTipMsg(m ? "" : "Für diesen Tipp gibt es (noch) keine Analyse – das Spiel ist nicht mehr in den Daten oder der Tipp hat keine Auswertungsregel.");
     setTip(m);
   };
 
@@ -167,7 +172,7 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
     {tipMsg && <div style={{ color: "#a39c92", fontSize: 13 }}>{tipMsg}</div>}
     <CombinedPicks
       onAnalyse={openTip}
-      canAnalyse={(pick) => { const l = slip.legs.find((x) => x.id === pick.id); return !!l && (!!l.nbaPick || (l.sport === "BB EU" && !!l.playerId && l.line !== undefined)); }}
+      canAnalyse={(pick) => { const l = slip.legs.find((x) => x.id === pick.id); return !!l && (!!l.nbaPick || canAnalyseSportLeg(l) || (l.sport === "BB EU" && !!l.playerId && l.line !== undefined)); }}
       externalStake={shotStake}
       games={[]}
       forecasts={[]}

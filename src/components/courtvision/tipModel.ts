@@ -18,6 +18,8 @@ export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; d
   /** Wichtige Mitspieler, die in dem Spiel gefehlt haben („ohne Giannis“) */
   without?: string };
 export type TipModel = {
+  /** Symbol der Sportart (Standard 🏀) */
+  emoji?: string;
   sport: string; name: string; lastName: string; team: string; img?: string;
   /** Logo je Teamkürzel (NBA: ESPN, BB Int.: Wappen) */
   logos: Record<string, string | undefined>;
