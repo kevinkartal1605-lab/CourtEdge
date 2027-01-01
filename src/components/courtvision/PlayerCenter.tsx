@@ -451,11 +451,17 @@ function PlayerProfile({
     if (activePicker !== "grip") return;
     if (event.type === "pointermove" && event.buttons === 0 && event.pointerType === "mouse") return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const fromBottom = rect.bottom - event.clientY - 45;
+    const fromBottom = rect.bottom - event.clientY - chartBase;
     setLine(Math.min(chartMax, Math.max(0.5, (fromBottom / chartHeight) * chartMax)));
   };
   const pickerCenter = average(selectedGames.map((game) => valueOf(game))) ?? threshold;
   const chartHeight = 145;
+  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten, ggf. fehlende Mitspieler) – daraus
+  // ergibt sich genau, wo der Balken beginnt (für die Linie und das Ziehen).
+  const hasMates = recentValues.some((game) => game.without?.length);
+  const ROW_GAP = 4;
+  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + (hasMates ? ROW_GAP + 24 : 0) + 1;
+  const chartTotal = 16 + ROW_GAP + chartHeight + chartBase;
 
   const seasonShooting = season ? [season] : projection ? [projection] : [];
 
@@ -660,11 +666,11 @@ function PlayerProfile({
 
             <div
               className={styles.playerChart}
-              style={{ height: 225, overflow: "visible", touchAction: activePicker === "grip" ? "none" : undefined, cursor: activePicker === "grip" ? "ns-resize" : undefined }}
+              style={{ height: chartTotal, overflow: "visible", touchAction: activePicker === "grip" ? "none" : undefined, cursor: activePicker === "grip" ? "ns-resize" : undefined }}
               onPointerDown={(event) => { if (activePicker === "grip") { event.currentTarget.setPointerCapture(event.pointerId); dragLine(event); } }}
               onPointerMove={(event) => { if (activePicker === "grip" && event.currentTarget.hasPointerCapture(event.pointerId)) dragLine(event); }}
             >
-              <div className={styles.thresholdLine} style={{ bottom: `${45 + (Math.min(threshold, chartMax) / chartMax) * chartHeight}px`, ...(activePicker === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
+              <div className={styles.thresholdLine} style={{ bottom: `${chartBase + (Math.min(threshold, chartMax) / chartMax) * chartHeight}px`, ...(activePicker === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
                 <span>{String(threshold).replace(".", ",")} {metricLabel}</span>
                 {activePicker === "grip" && (
                   <b style={{ position: "absolute", left: -6, top: -16, padding: "4px 9px", borderRadius: 10, background: "#fff", color: "#1a0d05", fontSize: 14, fontWeight: 900, boxShadow: "0 0 0 4px rgba(226,60,60,.6), 0 4px 12px rgba(0,0,0,.6)" }}>⇕ {String(threshold).replace(".", ",")}</b>
@@ -673,18 +679,21 @@ function PlayerProfile({
               {recentValues.map((game, index) => {
                 const reached = isHit(game.value);
                 return (
-                  <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`}>
-                    <strong>{game.value}</strong>
-                    <div className={styles.chartBarArea}>
+                  <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`} style={{ gap: ROW_GAP }}>
+                    <strong style={{ height: 16, lineHeight: "16px", flexShrink: 0 }}>{game.value}</strong>
+                    <div className={styles.chartBarArea} style={{ height: chartHeight, flexShrink: 0 }}>
                       <div className={`${styles.chartBar} ${reached ? styles.chartBarSuccess : styles.chartBarFail}`} style={{ height: `${Math.max(3, (game.value / chartMax) * chartHeight)}px` }} title={`${game.opponent}: ${game.value} ${metricLabel}`} />
                     </div>
-                    <span>{shortDate(game.date).slice(0, 5)}</span>
-                    {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
-                    <span title="Gespielte Minuten">{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
-                    {/* feste Zeile in jeder Spalte, damit alle Spalten gleich hoch bleiben */}
-                    <span style={{ height: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }} title={game.without?.length ? `Ohne ${game.without.join(", ")}` : undefined}>
-                      {(game.without ?? []).slice(0, 2).map((name) => <MissingMate key={name} name={name} id={mateId(name)} />)}
+                    <span style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{shortDate(game.date).slice(0, 5)}</span>
+                    <span style={{ height: 22, flexShrink: 0, display: "flex", alignItems: "center" }}>
+                      {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
                     </span>
+                    <span title="Gespielte Minuten" style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
+                    {hasMates && (
+                      <span style={{ height: 24, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }} title={game.without?.length ? `Ohne ${game.without.join(", ")}` : undefined}>
+                        {(game.without ?? []).slice(0, 2).map((name) => <MissingMate key={name} name={name} id={mateId(name)} />)}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -881,7 +890,7 @@ function MissingMate({ name, id }: { name: string; id?: string }) {
   const [broken, setBroken] = useState(false);
   const initials = name.split(/[\s-]+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
   return (
-    <span style={{ position: "relative", width: 22, height: 22, borderRadius: "50%", overflow: "hidden", background: "#3a1c1e", border: "2px solid #e8b339", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <span style={{ position: "relative", boxSizing: "border-box", width: 22, height: 22, borderRadius: "50%", overflow: "hidden", background: "#3a1c1e", border: "2px solid #e8b339", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
       {id && !broken
         ? <img src={getPlayerImage(id)} alt={name} onError={() => setBroken(true)} style={{ width: "140%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
         : <b style={{ fontSize: 9, color: "#e8b339" }}>{initials}</b>}
