@@ -32,21 +32,24 @@ def markets(H, A):
         "Heim −1,5": H["goalsFor"] - H["goalsAgainst"] >= 2,
         "Gast +1,5": H["goalsFor"] - H["goalsAgainst"] < 2,
     }
-def model(hid, aid, date, N=20, k=10, hf=1.04):
+def model(hid, aid, date, N=20, k=20, hf=1.0, dinf=1.0, sc=1.0):
     ph, pa = prior(hid, date)[:N], prior(aid, date)[:N]
     if len(ph) < 8 or len(pa) < 8: return None
     def shr(v, n): return (sum(v) + k * league) / (n + k)
     attH, defH = shr([g["regFor"] if g["regFor"] is not None else g["goalsFor"] for g in ph], len(ph)), shr([g["regAgainst"] if g["regAgainst"] is not None else g["goalsAgainst"] for g in ph], len(ph))
     attA, defA = shr([g["regFor"] if g["regFor"] is not None else g["goalsFor"] for g in pa], len(pa)), shr([g["regAgainst"] if g["regAgainst"] is not None else g["goalsAgainst"] for g in pa], len(pa))
-    lh = attH * defA / league * hf; la = attA * defH / league / hf
+    lh = attH * defA / league * hf * sc; la = attA * defH / league / hf * sc
     # reguläre Zeit ~ lh, la; Verlängerung: Sieger +1 nach Stärke
     share = lh / (lh + la)
     P = defaultdict(float)
     out = {k2: 0.0 for k2 in markets({"goalsFor": 0, "goalsAgainst": 0, "regFor": 0, "regAgainst": 0, "p1For": 0, "p1Against": 0}, None)}
     f1 = p1l / regl
+    # Unentschieden nach 60 Min. kommen öfter vor als bei unabhängigen Toren: Diagonale anheben
+    tie = sum(pois(lh, x) * pois(la, x) for x in range(12))
+    norm = 1 + (dinf - 1) * tie
     for x in range(12):
         for y in range(12):
-            p = pois(lh, x) * pois(la, y)
+            p = pois(lh, x) * pois(la, y) * (dinf if x == y else 1.0) / norm
             for otw, q in ([(None, 1.0)] if x != y else [("h", share), ("a", 1 - share)]):
                 gf, ga = x + (1 if otw == "h" else 0), y + (1 if otw == "a" else 0)
                 pp = p * q
@@ -91,17 +94,17 @@ for name, r in res.items():
     print(f"\n== {name}: Brier {br:.4f} | ab 70 %: {len(hi)} Tipps, erwartet {avg([p for p,_ in hi])*100:.1f} echt {avg([y for _,y in hi])*100:.1f} | ab 85 %: {len(vhi)}, erwartet {avg([p for p,_ in vhi])*100 if vhi else 0:.1f} echt {avg([y for _,y in vhi])*100 if vhi else 0:.1f}")
     for key, v in r.items():
         print(f"   {key:22s} Brier {avg([(p - y) ** 2 for p, y in v]):.4f}  Ø Chance {avg([p for p,_ in v])*100:5.1f}  echt {avg([y for _,y in v])*100:5.1f}  (n {len(v)})")
-# Parameter: Fenster, Schrumpfung, Heimvorteil
-print()
-for N in (10, 20, 30):
-    for k in (5, 10, 20):
-        for hf in (1.0, 1.04, 1.08):
-            bs = []
-            for e in evs:
-                if e["date"] < "2026-11-15": continue
-                (hid, H), (aid, _) = e["home"], e["away"]
-                m = model(hid, aid, e["date"], N, k, hf)
-                if not m: continue
-                for key, y in markets(H, None).items():
-                    if y is not None: bs.append((m[key] - y) ** 2)
-            print(f"N={N} k={k} Heim={hf}: Brier {avg(bs):.4f}")
+
+for dinf in (1.0, 1.2, 1.35, 1.5):
+    for sc in (1.0, 1.03, 1.06):
+        bs = []; cal = defaultdict(list)
+        for e in evs:
+            if e["date"] < "2026-11-15": continue
+            (hid, H), (aid, _) = e["home"], e["away"]
+            m = model(hid, aid, e["date"], 20, 20, 1.0, dinf, sc)
+            if not m: continue
+            for key, y in markets(H, None).items():
+                if y is None: continue
+                bs.append((m[key] - y) ** 2); cal[key].append((m[key], y))
+        extra = " ".join(f"{k2[:10]} {avg([p for p,_ in v])*100:.0f}/{avg([y for _,y in v])*100:.0f}" for k2, v in cal.items() if k2 in ("Unentschieden 60 Min", "3-Weg Heim (60 Min)", "Über 5,5", "Über 6,5", "Sieg Heim"))
+        print(f"Unentschieden x{dinf} Tore x{sc}: Brier {avg(bs):.4f} | {extra}")
