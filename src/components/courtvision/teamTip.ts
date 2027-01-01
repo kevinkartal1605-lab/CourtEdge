@@ -46,8 +46,9 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
     });
   };
   const line = row.pick.line, over = row.pick.direction !== "UNDER";
-  const m = row.market;
-  if (!["winner", "handicap", "team_total", "total"].includes(m)) return null;
+  // Viertel/Halbzeit-Märkte („q1_total“) wie der Markt fürs ganze Spiel behandeln; 1X2 wie Sieger
+  const m = row.market.replace(/^(q[1-4]|h[12])_/, "").replace(/^result$/, "winner");
+  if (!["winner", "handicap", "team_total", "total"].includes(m) || row.pick.draw) return null;
   // Fehlerhaft übernommene Tipps: „Gesamtpunkte“ mit Linie unter 160 ist kein Spiel-Gesamtwert
   if (m === "total" && line < 160 && !per) return null;
   if (!stat(team) || !stat(other)) return null;

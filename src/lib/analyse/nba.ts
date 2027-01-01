@@ -317,7 +317,7 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
     const base = { gameId: game.id, gameLabel: label, quality: "medium" as const, odds: l.odds, bookmaker: "Betano" };
     if (market === "winner") {
       // Siegchance aus der Punkteprognose (passt zu Handicap/Gesamtpunkten); sonst Vorhersage des Spiels
-      const fromMargin = own && other ? 1 - normalCdf(-(own.projectedPoints - other.projectedPoints) / 12.5) : NaN;
+      const fromMargin = own && other ? 1 - normalCdf(-(own.projectedPoints - other.projectedPoints) / 13.5) : NaN;
       const p = Number.isFinite(fromMargin) ? fromMargin : T === game.homeTeam.abbreviation ? winHome : 1 - winHome;
       if (!Number.isFinite(p)) return [];
       forecast = own && other ? own.projectedPoints - other.projectedPoints : undefined;
@@ -328,7 +328,7 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
       if (!own || !other) return [];
       const L = l.value, mu = own.projectedPoints - other.projectedPoints;
       forecast = mu;
-      model = 1 - normalCdf((-L - mu) / 12.5);
+      model = 1 - normalCdf((-L - mu) / 13.5); // Saison-Test: Streuung der Differenz ~13,9
       short = `${L > 0 ? "+" : ""}${de(L)}`; title = `${T} ${short} Handicap`;
       history = teamGames(nba.teamStats, T).map((g) => g.pointsScored - g.pointsAllowed);
       pick = { ...base, id: `betano-${game.id}-HANDICAP-${T}-${L}`, teamAbbreviation: T, type: "Team", name: T, value: mu, line: L, direction: "HANDICAP", market: "HANDICAP" };
@@ -339,13 +339,13 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
       if (market === "total") {
         if (!home || !away) return [];
         const mu = f.projectedTotalPoints ?? home.projectedPoints + away.projectedPoints;
-        forecast = mu; model = normalChance(dir, line, mu, 17);
+        forecast = mu; model = normalChance(dir, line, mu, 18); // Saison-Test: Streuung Gesamtpunkte ~18,3
         history = [game.homeTeam.abbreviation, game.awayTeam.abbreviation].flatMap((a) => teamGames(nba.teamStats, a).map((g) => g.pointsScored + g.pointsAllowed));
         title = `Gesamtpunkte ${short}`;
         pick = { ...base, id: `betano-${game.id}-TOTAL-${dir}-${line}`, type: "Gesamtpunkte", name: `Gesamtpunkte ${label}`, value: mu, line, direction: dir, market: "TOTAL" };
       } else {
         if (!own) return [];
-        forecast = own.projectedPoints; model = normalChance(dir, line, own.projectedPoints, 11);
+        forecast = own.projectedPoints; model = normalChance(dir, line, own.projectedPoints, 11.5); // Saison-Test: ~11,5
         history = teamGames(nba.teamStats, T).map((g) => g.pointsScored);
         title = `${T} ${short} Punkte`;
         pick = { ...base, id: `betano-${game.id}-TEAM-${T}-${dir}-${line}`, teamAbbreviation: T, type: "Team", name: T, value: own.projectedPoints, line, direction: dir, market: "TEAM" };

@@ -41,6 +41,7 @@ export const GAMELOG_API = "https://site.web.api.espn.com/apis/common/v3/sports/
 
 export const SEASON = 2027;
 const LAST_GAMES = 15;
+const TEAM_GAMES = 25;
 const DEFENSE_REFERENCE = 115;
 
 type CacheEntry<T> = {
@@ -1223,7 +1224,8 @@ async function loadTeamScheduleAnalysis(
 
     completedGames.sort((a, b) => b.date.localeCompare(a.date));
 
-    const recentGames = completedGames.slice(0, LAST_GAMES);
+    // Teams: 25 Spiele (Saison-Test: etwas genauer als 15)
+    const recentGames = completedGames.slice(0, TEAM_GAMES);
     if (!recentGames.length) return null;
 
     const pointsScoredAverage = average(
@@ -1403,11 +1405,12 @@ async function createTeamPointsProjection(
       opponentAnalysis.games.slice(0, 5).map((game) => game.pointsAllowed)
     ) ?? opponentExpectedAllowed;
 
+  // Saison-Test: 25 Spiele und etwas mehr Gewicht auf die letzten 5 (20 %) waren am genauesten
   const projectedPoints =
-    ownExpected * 0.4 +
-    opponentExpectedAllowed * 0.4 +
-    recentAverage * 0.1 +
-    opponentRecentAllowed * 0.1;
+    ownExpected * 0.3 +
+    opponentExpectedAllowed * 0.3 +
+    recentAverage * 0.2 +
+    opponentRecentAllowed * 0.2;
 
   const difference = recentAverage - teamAnalysis.pointsScoredAverage;
 

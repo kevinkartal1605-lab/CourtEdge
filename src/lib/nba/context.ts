@@ -89,9 +89,11 @@ export const REST_EFFECT = {
 };
 
 /** Team-Punkte: absolute Effekte in Punkten. */
+// Saison-Test Teampunkte (Jan. 2027, 568 Team-Spiele): eigenes Back-to-Back kostet ~1,7 Pkt.,
+// ein müder Gegner brachte messbar nichts (vorher +1,2).
 export const TEAM_REST_POINTS = {
   ownBackToBack: -1.8,
-  opponentBackToBack: 1.2,
+  opponentBackToBack: 0,
 };
 
 export function restAdjustments(own: RestInfo | undefined, opponent: RestInfo | undefined): ProjectionAdjustment[] {
@@ -249,8 +251,12 @@ export type Redistribution = {
 // die Mitspieler im Schnitt 0,7 Pkt. zu hoch; ~30 % trifft es ohne Verzerrung.
 // Ein Star-Ausfall verteilt sich in der Praxis breit (Tempo, Ersatz-Minuten, Defense).
 export const REDISTRIBUTION_SHARE = { points: 0.3, rebounds: 0.35, assists: 0.3 };
-/** Anteil der ausgefallenen Punkte, den das Team insgesamt verliert (wie vor der Anpassung: ~20 %). */
-export const TEAM_LOSS_SHARE = 0.2;
+/**
+ * Anteil der ausgefallenen Punkte, den das Team insgesamt verliert. Saison-Test: Teams mit frischen
+ * Ausfällen (10–35 Pkt.) punkteten kaum schlechter als sonst – mit 20 % lag die Prognose im Schnitt
+ * 1,3 Pkt. zu tief (Gesamtpunkte bis ~10 unter dem Markt), mit 5 % passt es.
+ */
+export const TEAM_LOSS_SHARE = 0.05;
 /** Team-Punkte sinken höchstens um diesen Anteil ihrer Basis-Prognose. */
 export const MAX_TEAM_LOSS_SHARE = 0.1;
 
