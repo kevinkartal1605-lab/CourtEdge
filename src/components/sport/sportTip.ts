@@ -157,12 +157,14 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     const own = side === "home" ? up.home : up.away, opp = side === "home" ? up.away : up.home;
     const check = (g: PGame) => {
       const vars: Record<string, number> = {};
-      for (const [k, val] of Object.entries(g.stat)) if (val !== null && val !== undefined) vars[`P:${pid}:${k}`] = val;
+      // fehlende Werte zählen als 0 (z. B. Fang-Yards beim Quarterback), solange er gespielt hat
+      for (const [k, val] of Object.entries(g.stat)) vars[`P:${pid}:${k}`] = val ?? 0;
       return evalSpec(spec, vars);
     };
     const rows = p.games.map((g) => ({ g, r: check(g) })).filter((x): x is { g: PGame; r: NonNullable<ReturnType<typeof check>> } => !!x.r);
     const val = (x: { r: { values: number[] } }) => x.r.values[0];
     const unit = leg.unit ?? "";
+    const u = unit ? ` ${unit}` : "";
     const last10 = rows.slice(0, 10);
     const isOpp = (g: PGame) => g.oppName === opp.abbr || norm(g.oppName) === norm(opp.name);
     const duels = rows.filter((x) => isOpp(x.g));
@@ -171,11 +173,11 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     const over = spec.all[0].op === ">" || spec.all[0].op === ">=";
     const vals = rows.map(val);
     const a10 = avg(last10.map(val)), aAll = avg(vals);
-    if (last10.length >= 5) rs.push({ w: 7, good: (a10 > line) === over, seg: ["Schnitt letzte ", B(`${last10.length}`), ": ", B(`${de(a10)} ${unit}`), ` – ${a10 > line ? "über" : "unter"} der Linie ${de(line)}.`] });
+    if (last10.length >= 5) rs.push({ w: 7, good: (a10 > line) === over, seg: ["Schnitt letzte ", B(`${last10.length}`), ": ", B(`${de(a10)}${u}`), ` – ${a10 > line ? "über" : "unter"} der Linie ${de(line)}.`] });
     const a5 = avg(rows.slice(0, 5).map(val));
     if (rows.length >= 8 && Math.abs(a5 - aAll) >= Math.max(0.3, aAll * 0.2)) {
       const upF = a5 > aAll;
-      rs.push({ w: 5, good: upF === over, seg: ["Form: zuletzt ", B(`${de(a5)} ${unit}`), ` in 5 Spielen – ${upF ? "über" : "unter"} seinem Schnitt von ${de(aAll)}.`] });
+      rs.push({ w: 5, good: upF === over, seg: ["Form: zuletzt ", B(`${de(a5)}${u}`), ` in 5 Spielen – ${upF ? "über" : "unter"} seinem Schnitt von ${de(aAll)}.`] });
     }
     const venueRows = rows.filter((x) => x.g.home === (side === "home"));
     if (venueRows.length >= 4) {
@@ -184,13 +186,13 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     }
     if (duels.length) {
       const d = duels[0];
-      rs.push({ w: 8, good: d.r.hit, seg: [`Im letzten Duell mit ${opp.name} (${dayOf(d.g.date)}) `, B(`${val(d)} ${unit}`), "."] });
+      rs.push({ w: 8, good: d.r.hit, seg: [`Im letzten Duell mit ${opp.name} (${dayOf(d.g.date)}): `, B(`${val(d)}${u}`), "."] });
     }
     const off = rows.filter((x) => x.g.without?.length);
     if (off.length >= 2) {
       const names = [...new Set(off.flatMap((x) => x.g.without ?? []))].slice(0, 2).join(" / ");
       const h = off.filter((x) => x.r.hit).length;
-      rs.push({ w: 6, good: h / off.length >= 0.6, seg: [`Ohne ${names}: `, B(`${h} von ${off.length}`), ` getroffen, Schnitt ${de(avg(off.map(val)))} ${unit}.`] });
+      rs.push({ w: 6, good: h / off.length >= 0.6, seg: [`Ohne ${names}: `, B(`${h} von ${off.length}`), ` getroffen, Schnitt ${de(avg(off.map(val)))}${u}.`] });
     }
     const oppGames = w.teamGames(opp.id).slice(0, 10);
     const leagueGa = avg(w.teams.flatMap((t) => w.teamGames(t.id).slice(0, 10).map((g) => g.ga)));
@@ -206,7 +208,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
       ...common, name: p.name, lastName: lastNameOf(p.name), team: own.abbr, img: p.img, logos,
       opp: opp.abbr, oppName: opp.name, what, target: what, word: leg.market ?? unit, unit, yesNo: false,
       hits: last10.filter((x) => x.r.hit).length, n: last10.length, dots: last10.slice().reverse().map((x) => x.r.hit),
-      duel: duels[0] ? { val: `${val(duels[0])} ${unit}`.trim(), ok: duels[0].r.hit, date: dayOf(duels[0].g.date) } : undefined,
+      duel: duels[0] ? { val: `${val(duels[0])}${u}`, ok: duels[0].r.hit, date: dayOf(duels[0].g.date) } : undefined,
       duels: duels.length > 1 ? duels.slice(0, 5).map(tile) : undefined,
       reasons: rs.sort((a, b) => b.w - a.w).slice(0, 5).map(({ seg, good }) => ({ seg, good })),
       forecast: leg.projection, games: last10.map(tile),
@@ -253,8 +255,10 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   const tile = (x: (typeof rows)[number]): TipGame => ({ val: score(x.g), ok: x.r.hit, ha: x.g.home ? "vs" : "@", opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: isOpp(x.g) });
   const logos: Record<string, string | undefined> = { [own.abbr]: own.logo, [opp.abbr]: opp.logo, [up.home.abbr]: up.home.logo, [up.away.abbr]: up.away.logo };
   for (const x of rows) logos[abbrOf(x.g.oppName)] = logoOf(x.g.oppName);
+  // Tipp auf beide Teams (z. B. Tore Gesamt): Spiel als Titel
+  const both = !/(^|[^A-Z0-9])(R|H1|S2|P1)?[HAD]\b|C[HA]\b/.test(ex);
   return {
-    ...common, name: own.name, lastName: own.name, team: own.abbr, img: own.logo, logos,
+    ...common, name: both ? `${up.home.name} – ${up.away.name}` : own.name, lastName: both ? "diesen Tipp" : own.name, team: own.abbr, img: own.logo, logos,
     opp: opp.abbr, oppName: opp.name, what, target: what, word: leg.market ?? what, unit: "", yesNo: true,
     hits: last10.filter((x) => x.r.hit).length, n: last10.length, dots: last10.slice().reverse().map((x) => x.r.hit),
     duel: duels[0] ? { val: score(duels[0].g), ok: duels[0].r.hit, date: dayOf(duels[0].g.date) } : undefined,
