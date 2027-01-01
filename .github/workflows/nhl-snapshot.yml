@@ -56,6 +56,8 @@ jobs:
           d = json.load(open("nhl.json"))
           now = time.time() * 1000
           proj = {p["eventId"]: p for p in d.get("projections") or []}
+          _ga = [f.get("avgGoalsAgainst") for m in d.get("games", []) for f in (m["home"], m["away"]) if f.get("avgGoalsAgainst") is not None]
+          lga = sum(_ga) / len(_ga) if _ga else 3.0
           out, teams = [], set()
           for m in d.get("games", []):
               try: t = calendar.timegm(time.strptime(m["date"][:16], "%Y-%m-%dT%H:%M")) * 1000
@@ -64,9 +66,19 @@ jobs:
               h, a = m["home"]["team"], m["away"]["team"]
               teams.update([str(h.get("id")), str(a.get("id"))])
               pr = proj.get(m["eventId"]) or {}
+              # Gegentor-Faktor des Gegners (10 Spiele Ligaschnitt dazu) für die Torschützen
+              def gaf(f):
+                  ga, n = f.get("avgGoalsAgainst"), len(f.get("games") or [])
+                  return round(((ga * n + 10 * lga) / (n + 10)) / lga, 3) if ga is not None else 1.0
               out.append({"id": m["eventId"], "l": "nhl", "d": m["date"], "h": h.get("name") or h.get("displayName"), "a": a.get("name") or a.get("displayName"),
-                          "hi": str(h.get("id")), "ai": str(a.get("id")), "ph": pr.get("homeGoals"), "pa": pr.get("awayGoals")})
-          pl = [{"id": p["id"], "n": p["name"], "t": str(p["teamId"]), "gp": p.get("gamesPlayed", 0), "g": p.get("goals", 0)}
+                          "hi": str(h.get("id")), "ai": str(a.get("id")), "ph": pr.get("homeGoals"), "pa": pr.get("awayGoals"),
+                          "rh": pr.get("regHome"), "ra": pr.get("regAway"), "p1": pr.get("p1Share"),
+                          "hf": gaf(m["away"]), "af": gaf(m["home"])})
+          # Torschützen: Tore pro Spiel mit 15 Spielen Ligaschnitt gemischt (Saison-Test)
+          regs = [p for p in d.get("players") or [] if (p.get("gamesPlayed") or 0) >= 10]
+          lr = sum(p["goals"] / p["gamesPlayed"] for p in regs) / len(regs) if regs else 0.165
+          pl = [{"id": p["id"], "n": p["name"], "t": str(p["teamId"]), "gp": p.get("gamesPlayed", 0), "g": p.get("goals", 0),
+                 "sr": round((p.get("goals", 0) + 15 * lr) / (p["gamesPlayed"] + 15), 4)}
                 for p in d.get("players") or [] if str(p.get("teamId")) in teams and p.get("gamesPlayed")]
           json.dump({"at": int(now), "games": out, "players": pl}, open("fixtures.json", "w"), separators=(",", ":"))
           print("Spiele:", len(out), "Spieler:", len(pl))
