@@ -2248,7 +2248,7 @@ function applyTeamContext(
     projected += TEAM_REST_POINTS.ownBackToBack;
     adjustments.push({ kind: "rest", label: "Back-to-Back", points: TEAM_REST_POINTS.ownBackToBack });
   }
-  if (opponentRest.backToBack) {
+  if (opponentRest.backToBack && TEAM_REST_POINTS.opponentBackToBack) {
     projected += TEAM_REST_POINTS.opponentBackToBack;
     adjustments.push({ kind: "opponent-rest", label: "Gegner auf Back-to-Back", points: TEAM_REST_POINTS.opponentBackToBack });
   }
