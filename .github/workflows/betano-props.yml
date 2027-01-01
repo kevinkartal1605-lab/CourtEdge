@@ -229,6 +229,7 @@ jobs:
                       out["events"].append({"league": lg, "sport": "football", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
                                             "start": e.get("startTime"), "props": props})
                       continue
+                  print("Märkte:", sorted({(str(m.get("type")), str(m.get("name") or ""))[1][:40] for m in e.get("markets", [])})[:60])
                   for m in e.get("markets", []):
                       t, mname = m.get("type"), str(m.get("name") or "")
                       sels = m.get("selections", [])
@@ -245,6 +246,16 @@ jobs:
                                   kind, value = ("yes" if name.lower() in ("yes", "ja") else "no"), 0.0
                               props.append({"type": "player", "player": player, "team": teams.get(str(s.get("teamId"))) or "",
                                             "market": {"X035": "dd", "X036": "td"}.get(t, "points"), "kind": kind, "value": value, "odds": float(price)})
+                      elif ("meisten" in mname.lower() or "most" in mname.lower()) and any(w in mname.lower() for w in ("punkte", "points", "rebounds", "assists")):
+                          # „Die meisten Punkte/Rebounds/Assists im Spiel“ (Spieler-Auswahl mit Quote)
+                          low = mname.lower()
+                          mk = "most_reb" if "rebound" in low else "most_ast" if "assist" in low else "most_points"
+                          for s in sels:
+                              player, price = s.get("player") or str(s.get("name") or ""), s.get("price")
+                              # nur Spieler-Auswahlen (nicht „Team mit den meisten …“ oder „Unentschieden“)
+                              if not player or not price or player in (home, away) or " " not in player.strip(): continue
+                              props.append({"type": "player", "player": player, "team": teams.get(str(s.get("teamId"))) or "",
+                                            "market": mk, "kind": "yes", "value": 0.0, "odds": float(price)})
                       elif t == "H2HT":  # Sieger inkl. Verlängerung
                           for s in sels:
                               if s.get("price"): props.append({"type": "game", "market": "winner", "team": s.get("name") or "", "kind": "pick", "value": 0.0, "odds": float(s["price"])})

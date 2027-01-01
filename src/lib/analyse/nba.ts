@@ -20,6 +20,9 @@ export const MARKETS: Record<string, { label: string; type: "player" | "game" }>
   pra: { label: "Pkt+Reb+Ast", type: "player" },
   dd: { label: "Double-Double", type: "player" },
   td: { label: "Triple-Double", type: "player" },
+  most_points: { label: "Meiste Punkte im Spiel", type: "player" },
+  most_reb: { label: "Meiste Rebounds im Spiel", type: "player" },
+  most_ast: { label: "Meiste Assists im Spiel", type: "player" },
   winner: { label: "Sieg", type: "game" },
   handicap: { label: "Handicap", type: "game" },
   total: { label: "Gesamtpunkte", type: "game" },
@@ -158,7 +161,78 @@ function playerHistory(p: PlayerProjection, market: string): number[] {
   }).filter((v) => Number.isFinite(v));
 }
 
+/* ---------- „Die meisten Punkte/Rebounds/Assists im Spiel“ ---------- */
+const MOST: Record<string, { stat: "PTS" | "REB" | "AST"; hist: "points" | "rebounds" | "assists"; pick: "MOST_PTS" | "MOST_REB" | "MOST_AST"; word: string }> = {
+  most_points: { stat: "PTS", hist: "points", pick: "MOST_PTS", word: "Punkte" },
+  most_reb: { stat: "REB", hist: "rebounds", pick: "MOST_REB", word: "Rebounds" },
+  most_ast: { stat: "AST", hist: "assists", pick: "MOST_AST", word: "Assists" },
+};
+const mostCache = new Map<string, Map<string, number>>();
+/**
+ * Chance jedes Spielers, im Spiel die meisten Punkte/Rebounds/Assists zu haben: 8.000 simulierte
+ * Spiele mit Prognose und typischer Schwankung jedes Spielers (Punkte mit schwachen Spielen wie im
+ * Saison-Test). Gleichstand wird geteilt (Betano: Einsatz geteilt, „Dead Heat“).
+ */
+function mostChances(f: GameForecast, key: string): Map<string, number> {
+  const cfg = MOST[key];
+  const ck = `${f.gameId}|${key}|${f.playerProjections.length}`;
+  const hit = mostCache.get(ck);
+  if (hit) return hit;
+  const players = f.playerProjections.filter((p) => p.injury?.status !== "OUT" && p.injury?.status !== "DOUBTFUL" && (p.expectedMinutes ?? 0) >= 8)
+    .map((p) => {
+      const mean = projectedValue(p, cfg.stat);
+      const sd = cfg.stat === "PTS" ? Math.max(2.5, p.pointsSpread ?? std(playerHistory(p, "points"))) * 1.1 : Math.max(1.2, std(playerHistory(p, cfg.hist)));
+      return { id: String(p.id), mean, sd };
+    }).filter((p) => p.mean > 0.5);
+  // fester Zufallsstartwert: gleiche Daten → gleiche Chancen
+  let seed = 123456789;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const wins = new Map<string, number>(players.map((p) => [p.id, 0]));
+  const N = 8000;
+  for (let i = 0; i < N; i++) {
+    let best = -1, leaders: string[] = [];
+    for (const p of players) {
+      let mu = p.mean, sd = p.sd;
+      if (cfg.stat === "PTS" && rnd() < 0.1) { mu = p.mean * 0.5; sd = Math.max(2.5, p.sd * 0.7); }
+      const v = Math.max(0, Math.round(mu + sd * gauss()));
+      if (v > best) { best = v; leaders = [p.id]; } else if (v === best) leaders.push(p.id);
+    }
+    for (const id of leaders) wins.set(id, (wins.get(id) ?? 0) + 1 / leaders.length);
+  }
+  const out = new Map([...wins].map(([id, w]) => [id, w / N]));
+  mostCache.set(ck, out);
+  return out;
+}
+
+function mostRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForecast): Row[] {
+  const cfg = MOST[item.market];
+  const chance = mostChances(f, item.market).get(String(p.id)) ?? 0;
+  const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;
+  const mean = projectedValue(p, cfg.stat);
+  // Verlauf: wie oft war er in seinem Team der Beste? (nur eigenes Team bekannt)
+  const history = playerHistory(p, cfg.hist);
+  return item.lines.filter((l) => l.odds > 1).map((l) => {
+    const pick: Pick = {
+      id: `betano-${game.id}-${p.id}-${cfg.pick}`, gameId: game.id, gameLabel: label, playerId: String(p.id), teamAbbreviation: p.teamAbbreviation,
+      type: "Spieler", name: p.playerName, value: mean, line: 0, direction: "OVER", market: cfg.pick,
+      quality: p.dataQuality ?? "unknown", uncertainty: p.uncertaintyRange, trend: p.trend, playerImage: getPlayerImage(p),
+      odds: l.odds, bookmaker: "Betano", injuryStatus: p.injury?.status, factors: p.adjustments,
+      probability: Math.round(chance * 100), modelProbability: Math.round(chance * 100),
+    };
+    return {
+      key: pick.id, itemKey: itemKey(item), market: item.market, subject: p.playerName, teamAbbr: p.teamAbbreviation, game,
+      label: `${p.playerName} – meiste ${cfg.word}`, short: `Meiste ${cfg.word}`, odds: l.odds,
+      chance, model: chance, hit: undefined, hits: 0, games: 0, value: chance * l.odds - 1, suspect: false,
+      pick, history, forecast: mean, factors: (p.adjustments ?? []).map(factorText).slice(0, 4),
+      injury: p.injury && p.injury.status !== "AVAILABLE" ? p.injury.status : undefined, image: getPlayerImage(p),
+      minutes: p.expectedMinutes || undefined,
+    };
+  });
+}
+
 function playerRows(item: Item, p: PlayerProjection, game: NbaGame, f: GameForecast): Row[] {
+  if (MOST[item.market]) return mostRows(item, p, game, f);
   const market = item.market, nm = NBA_MARKET[market];
   if (!nm) return [];
   const label = `${game.awayTeam.abbreviation} @ ${game.homeTeam.abbreviation}`;

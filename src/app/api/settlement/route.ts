@@ -34,6 +34,18 @@ function evaluatePick(pick: SavedPick, game: GameResult) {
     if (adjustedMargin === 0) return { result: "push" as const, actualValue: adjustedMargin };
     return { result: adjustedMargin > 0 ? "gewonnen" as const : "verloren" as const, actualValue: adjustedMargin };
   }
+  if (pick.market === "MOST_PTS" || pick.market === "MOST_REB" || pick.market === "MOST_AST") {
+    // Die meisten Punkte/Rebounds/Assists im Spiel: Bestwert aller Spieler beider Teams
+    const key = pick.market.slice(5);
+    const wantedId = String(pick.playerId ?? ""), wantedName = norm(pick.playerName);
+    const player = game.players.find((item) => (wantedId && item.playerId === wantedId) || (wantedName && norm(item.playerName) === wantedName));
+    if (!player || player.didNotPlay) return { result: "void" as const, reason: "Spieler hat nicht gespielt" };
+    const own = player.stats[key] ?? 0;
+    const best = Math.max(...game.players.filter((item) => !item.didNotPlay).map((item) => item.stats[key] ?? 0));
+    const tied = game.players.filter((item) => !item.didNotPlay && (item.stats[key] ?? 0) === best).length;
+    if (own < best) return { result: "verloren" as const, actualValue: own, reason: `Bestwert ${best}` };
+    return { result: "gewonnen" as const, actualValue: own, reason: tied > 1 ? `geteilt mit ${tied - 1} (Quote wird geteilt)` : undefined };
+  }
   if (pick.market === "PTS" || pick.market === "REB" || pick.market === "AST" || pick.market === "3PM" || pick.market === "PRA" || pick.market === "DD" || pick.market === "TD") {
     // Zuerst über die ESPN-ID zuordnen. Falls die gespeicherte App-ID aus
     // einer anderen Datenquelle stammt, zusätzlich den Spielernamen verwenden.

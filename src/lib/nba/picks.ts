@@ -40,7 +40,9 @@ export type Pick = {
   teamAbbreviation?: string;
   gameLabel: string;
   type: "Spieler" | "Team" | "Gesamtpunkte";
-  market?: "PTS" | "REB" | "AST" | "3PM" | "PRA" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP";
+  market?: "PTS" | "REB" | "AST" | "3PM" | "PRA" | "DD" | "TD" | "TEAM" | "TOTAL" | "WINNER" | "HANDICAP"
+    /** Die meisten Punkte/Rebounds/Assists im Spiel */
+    | "MOST_PTS" | "MOST_REB" | "MOST_AST";
   name: string;
   value: number;
   line: number;
