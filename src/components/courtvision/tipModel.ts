@@ -378,14 +378,14 @@ const PICK_MARKET: Record<string, string> = { PTS: "points", REB: "rebounds", AS
   TEAM: "team_total", TOTAL: "total", WINNER: "winner", HANDICAP: "handicap" };
 export function rowFromPick(pick: NbaPick, data: TipData & { games: NbaGame[] }): Row | null {
   const market = PICK_MARKET[pick.market ?? ""];
-  if (!market || (pick.type === "Spieler" && !pick.playerId)) return null;
+  if (!market || (pick.type === "Spieler" && !pick.playerId) || pick.draw) return null;
   if (pick.type === "Spieler" ? !["points", "rebounds", "assists", "threes", "pra", "dd", "td"].includes(market) : !data.teamStats?.length) return null;
   const game = data.games.find((g) => g.id === pick.gameId);
   if (!game) return null;
   const chance = pick.probability !== undefined ? pick.probability / 100 : pick.hitRate ?? 0.5;
   return {
     key: pick.id, itemKey: pick.id, market, subject: pick.name, teamAbbr: pick.teamAbbreviation, game,
-    label: pick.type === "Spieler" ? pick.name : pick.market === "WINNER" ? `${pick.name} gewinnt` : pick.market === "HANDICAP" ? `${pick.name} ${pick.line > 0 ? "+" : ""}${de(pick.line)} Handicap` : `${pick.market === "TOTAL" ? "Gesamtpunkte" : pick.name} ${pick.direction === "UNDER" ? "Unter" : "Über"} ${de(pick.line)}`, short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
+    label: (pick.period ? `${({ q1: "1. Viertel", q2: "2. Viertel", q3: "3. Viertel", q4: "4. Viertel", h1: "1. Halbzeit", h2: "2. Halbzeit" } as Record<string, string>)[pick.period]}: ` : "") + (pick.type === "Spieler" ? pick.name : pick.market === "WINNER" ? `${pick.name} gewinnt` : pick.market === "HANDICAP" ? `${pick.name} ${pick.line > 0 ? "+" : ""}${de(pick.line)} Handicap` : `${pick.market === "TOTAL" ? "Gesamtpunkte" : pick.name} ${pick.direction === "UNDER" ? "Unter" : "Über"} ${de(pick.line)}`), short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
     pick, history: [], forecast: Number.isFinite(pick.value) && market !== "dd" && market !== "td" ? pick.value : undefined, factors: [],
     image: pick.playerImage, minutes: pick.expectedMinutes,
   };

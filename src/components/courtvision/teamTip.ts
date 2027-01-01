@@ -33,12 +33,23 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
   const stat = (abbr: string) => teamStats.find((t) => t.team.abbreviation.toUpperCase() === abbr);
   const st = (abbr: string) => standings.find((s) => s.abbr === abbr);
   const rankOf = (abbr: string) => st(abbr)?.rank;
-  const last = (abbr: string) => (stat(abbr)?.games ?? []).slice(0, 10);
+  // Viertel/Halbzeit-Tipp: nur der Abschnitt zählt (Punkte aus den Viertel-Ergebnissen)
+  const per = row.pick.period;
+  const SEG: Record<string, number[]> = { q1: [0], q2: [1], q3: [2], q4: [3], h1: [0, 1], h2: [2, 3] };
+  const perLabel = per ? ({ q1: "1. Viertel", q2: "2. Viertel", q3: "3. Viertel", q4: "4. Viertel", h1: "1. Halbzeit", h2: "2. Halbzeit" } as Record<string, string>)[per] : "";
+  const last = (abbr: string): TeamGameSummary[] => {
+    const all = stat(abbr)?.games ?? [];
+    if (!per) return all.slice(0, 10);
+    return all.filter((x) => x.quarters?.length === 4 && x.oppQuarters?.length === 4).slice(0, 10).map((x) => {
+      const own = SEG[per].reduce((a, i) => a + x.quarters![i], 0), opp = SEG[per].reduce((a, i) => a + x.oppQuarters![i], 0);
+      return { ...x, pointsScored: own, pointsAllowed: opp, result: own > opp ? "W" as const : "L" as const };
+    });
+  };
   const line = row.pick.line, over = row.pick.direction !== "UNDER";
   const m = row.market;
   if (!["winner", "handicap", "team_total", "total"].includes(m)) return null;
   // Fehlerhaft übernommene Tipps: „Gesamtpunkte“ mit Linie unter 160 ist kein Spiel-Gesamtwert
-  if (m === "total" && line < 160) return null;
+  if (m === "total" && line < 160 && !per) return null;
   if (!stat(team) || !stat(other)) return null;
 
   const tile = (abbr: string, x: TeamGameSummary, val: string, ok: boolean): TeamTile => {
@@ -58,27 +69,27 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
       const tiles = games.map((x) => tile(abbr, x, `${x.pointsScored}:${x.pointsAllowed}`, m === "winner" ? x.result === "W" : covers(x.pointsScored - x.pointsAllowed, mine)));
       const wins = games.filter((x) => x.result === "W").length;
       sections.push({
-        abbr, title: `${nick(names[abbr])}: ${m === "winner" ? "Siege" : mine ? `Handicap ${hc > 0 ? "+" : ""}${de(hc)}` : "Ergebnisse"}`,
+        abbr, title: `${nick(names[abbr])}${per ? ` (${perLabel})` : ""}: ${m === "winner" ? "Siege" : mine ? `Handicap ${hc > 0 ? "+" : ""}${de(hc)}` : "Ergebnisse"}`,
         season: m === "winner" ? seasonWins(abbr) : undefined,
         last: m === "winner" ? `${wins}/${games.length}` : `${tiles.filter((t) => t.ok).length}/${games.length}`, tiles,
       });
     }
-    if (m === "winner") title = `${names[team]} gewinnen`;
+    if (m === "winner" && !per) title = `${names[team]} gewinnen`;
     const teamHome = team === H;
     const recT = parseRec((teamHome ? st(team)?.home : st(team)?.road) ?? ""), recO = parseRec((teamHome ? st(other)?.road : st(other)?.home) ?? "");
-    footer = ["Siege: "];
-    if (recT) footer.push(`${nick(names[team])} ${teamHome ? "zu Hause" : "auswärts"} `, { b: `${recT.w} von ${recT.w + recT.l}` });
-    if (recT && recO) footer.push(", ");
-    if (recO) footer.push(`${nick(names[other])} ${teamHome ? "auswärts" : "zu Hause"} `, { b: `${recO.w} von ${recO.w + recO.l}` });
-    if (!recT && !recO) footer = [`Schnitt letzte 10: ${nick(names[team])} ${de(avg(last(team).map((x) => x.pointsScored - x.pointsAllowed)))} Pkt. Differenz`];
+    footer = per ? [`Abschnitt gewonnen letzte 10: ${nick(names[team])} `, { b: `${last(team).filter((x) => x.result === "W").length}` }, `, ${nick(names[other])} `, { b: `${last(other).filter((x) => x.result === "W").length}` }] : ["Siege: "];
+    if (recT && !per) footer.push(`${nick(names[team])} ${teamHome ? "zu Hause" : "auswärts"} `, { b: `${recT.w} von ${recT.w + recT.l}` });
+    if (recT && recO && !per) footer.push(", ");
+    if (recO && !per) footer.push(`${nick(names[other])} ${teamHome ? "auswärts" : "zu Hause"} `, { b: `${recO.w} von ${recO.w + recO.l}` });
+    if (!recT && !recO && !per) footer = [`Schnitt letzte 10: ${nick(names[team])} ${de(avg(last(team).map((x) => x.pointsScored - x.pointsAllowed)))} Pkt. Differenz`];
   } else if (m === "team_total") {
     const ok = (v: number) => (over ? v >= line : v <= line);
     const tg = last(team), og = last(other);
     const tt = tg.map((x) => tile(team, x, String(x.pointsScored), ok(x.pointsScored)));
     const ot = og.map((x) => tile(other, x, String(x.pointsAllowed), ok(x.pointsAllowed)));
     const lab = `${over ? "über" : "unter"} ${de(line)}`;
-    sections.push({ abbr: team, title: `${nick(names[team])}: erzielte Punkte`, last: `${tt.filter((t) => t.ok).length}/${tt.length} ${lab}`, tiles: tt });
-    sections.push({ abbr: other, title: `${nick(names[other])}: zugelassene Punkte`, last: `${ot.filter((t) => t.ok).length}/${ot.length} ${lab}`, tiles: ot });
+    sections.push({ abbr: team, title: `${nick(names[team])}: erzielte Punkte${per ? ` (${perLabel})` : ""}`, last: `${tt.filter((t) => t.ok).length}/${tt.length} ${lab}`, tiles: tt });
+    sections.push({ abbr: other, title: `${nick(names[other])}: zugelassene Punkte${per ? ` (${perLabel})` : ""}`, last: `${ot.filter((t) => t.ok).length}/${ot.length} ${lab}`, tiles: ot });
     footer = [`Schnitt letzte 10: ${nick(names[team])} erzielt `, { b: de(avg(tg.map((x) => x.pointsScored))) }, `, ${nick(names[other])} lässt `, { b: de(avg(og.map((x) => x.pointsAllowed))) }, " zu"];
     if (row.forecast !== undefined) footer.push(" · Prognose ", { b: de(row.forecast) });
   } else {
@@ -86,7 +97,7 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
     for (const abbr of [A, H]) {
       const games = last(abbr);
       const tiles = games.map((x) => tile(abbr, x, String(x.pointsScored + x.pointsAllowed), ok(x.pointsScored + x.pointsAllowed)));
-      sections.push({ abbr, title: `${nick(names[abbr])}: Gesamtpunkte`, last: `${tiles.filter((t) => t.ok).length}/${tiles.length} ${over ? "über" : "unter"} ${de(line)}`, tiles });
+      sections.push({ abbr, title: `${nick(names[abbr])}: Gesamtpunkte${per ? ` (${perLabel})` : ""}`, last: `${tiles.filter((t) => t.ok).length}/${tiles.length} ${over ? "über" : "unter"} ${de(line)}`, tiles });
     }
     footer = [`Schnitt Gesamtpunkte letzte 10: ${nick(names[A])} `, { b: de(avg(last(A).map((x) => x.pointsScored + x.pointsAllowed))) }, `, ${nick(names[H])} `, { b: de(avg(last(H).map((x) => x.pointsScored + x.pointsAllowed))) }];
     if (row.forecast !== undefined) footer.push(" · Prognose ", { b: de(row.forecast) });
@@ -107,7 +118,8 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
     reasons.push({ w: 5, good: w5(team) >= w5(other), seg: ["Form letzte 5: ", B(`${nT} ${w5(team)}-${5 - w5(team)}`), ", ", B(`${nO} ${w5(other)}-${5 - w5(other)}`), "."] });
   }
   // Direkte Duelle
-  const mt = meetings.slice(0, 5);
+  // Duelle liefern nur Endstände – für Viertel/Halbzeit nicht aussagekräftig
+  const mt = per ? [] : meetings.slice(0, 5);
   if (mt.length) {
     if (m === "winner" || m === "handicap") {
       const wins = mt.filter((x) => x.winner === team).length;
@@ -122,7 +134,12 @@ export function buildTeamTipModel(row: Row, teamStats: TeamSeasonStat[], standin
   // Prognose
   const tp = (abbr: string) => f?.teamPointsProjections?.find((x) => x.teamAbbreviation.toUpperCase() === abbr)?.projectedPoints;
   const pT = tp(team), pO = tp(other);
-  if (pT !== undefined && pO !== undefined) {
+  if (per && row.forecast !== undefined) {
+    const fc = row.forecast;
+    if (m === "team_total") reasons.push({ w: 9, good: over ? fc >= line : fc <= line, seg: [`Prognose ${perLabel}: `, B(`${nT} ${de(fc)} Punkte`), ` – ${de(Math.abs(fc - line))} ${fc >= line ? "über" : "unter"} der Linie.`] });
+    else if (m === "total") reasons.push({ w: 9, good: over ? fc >= line : fc <= line, seg: [`Prognose ${perLabel}: `, B(`${de(fc)} Punkte`), " gesamt."] });
+    else reasons.push({ w: 9, good: m === "winner" ? fc > 0 : fc + line > 0, seg: [`Prognose ${perLabel}: `, B(`${nT} ${fc >= 0 ? "+" : ""}${de(fc)}`), " Punkte Differenz."] });
+  } else if (pT !== undefined && pO !== undefined) {
     if (m === "team_total") reasons.push({ w: 9, good: over ? pT >= line : pT <= line, seg: ["Prognose: ", B(`${nT} ${de(pT)} Punkte`), ` – ${de(Math.abs(pT - line))} ${pT >= line ? "über" : "unter"} der Linie.`] });
     else if (m === "total") reasons.push({ w: 9, good: over ? pT + pO >= line : pT + pO <= line, seg: ["Prognose: ", B(`${de(pT + pO)} Punkte`), ` gesamt (${A === team ? `${de(pT)}:${de(pO)}` : `${de(pO)}:${de(pT)}`}).`] });
     else reasons.push({ w: 9, good: m === "winner" ? pT > pO : pT - pO + line > 0, seg: ["Prognose: ", B(`${nT} ${de(pT)} : ${de(pO)} ${nO}`), m === "handicap" ? ` – Handicap ${line > 0 ? "+" : ""}${de(line)} ${pT - pO + line > 0 ? "hält" : "wackelt"}.` : "."] });
