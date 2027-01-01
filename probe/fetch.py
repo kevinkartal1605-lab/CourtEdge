@@ -7,7 +7,7 @@ def get(u):
             return json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":UA}),timeout=25))
         except Exception as e: err=e
     print("ERR",u,err); return None
-d=datetime.date(2026,10,15); end=datetime.date(2026,12,31); evs=[]
+d=datetime.date(2026,10,15); end=datetime.date.today()-datetime.timedelta(days=1); evs=[]
 while d<=end:
     j=get(f"{B}/scoreboard?dates={d:%Y%m%d}")
     for e in (j or {}).get("events",[]):
