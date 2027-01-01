@@ -5,12 +5,26 @@ on:
 jobs:
   p:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, path: app }
       - uses: actions/checkout@v4
         with: { path: pr }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: cd app && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-nhl.ts out.json > /dev/null 2>&1; python3 ../pr/probe/bt_nhl_pl.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/.cache/bbeu
+          key: bbeu-none
+          restore-keys: bbeu-
+      - run: |
+          cd app
+          python3 - <<'PY'
+          p = "scripts/bbeu_snapshot.py"; s = open(p).read()
+          s = s.replace("def finish(name, season, teams, players, team_log, recent, open_games, now, date_of, teams_of, id_of, gc_of):\n",
+            "DUMP = []\ndef finish(name, season, teams, players, team_log, recent, open_games, now, date_of, teams_of, id_of, gc_of):\n"
+            "    DUMP.append({'name': name, 'players': {pid: {'n': p['n'], 't': p['t'], 'log': list(p['log'])} for pid, p in players.items()}, 'team_log': {k: list(v) for k, v in team_log.items()}})\n"
+            "    json.dump(DUMP, open('bt_dump.json', 'w'))\n", 1)
+          open(p, "w").write(s)
+          PY
+          python3 scripts/bbeu_snapshot.py > /dev/null 2>&1 || true
+          ls -la bt_dump.json && python3 ../pr/probe/bt_bb.py
