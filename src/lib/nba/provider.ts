@@ -2082,15 +2082,16 @@ function addWithoutTeammates(projections: PlayerProjection[]): void {
           if (!teamGame(g) || g.d < k.first || !Number.isFinite(pts)) return;
           (k.days.has(g.d) ? w : wo).push(pts);
         });
-        if (wo.length >= 2 && w.length >= 2) {
+        // Auch starke Mitspieler, die (fast) nie gefehlt haben – die Anzeige sagt dann „zu wenig Spiele“
+        if (w.length >= 2) {
           splits.push({
             id: k.p.id, name: k.p.playerName,
-            games: wo.length, points: round1(average(wo) ?? 0),
+            games: wo.length, points: wo.length ? round1(average(wo) ?? 0) : 0,
             withGames: w.length, withPoints: round1(average(w) ?? 0),
           });
         }
       }
-      if (splits.length) p.withoutSplits = splits.sort((a, b) => b.games - a.games).slice(0, 4);
+      if (splits.length) p.withoutSplits = splits.sort((a, b) => b.games - a.games).slice(0, 5);
     }
   }
 }

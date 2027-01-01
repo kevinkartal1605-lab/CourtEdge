@@ -745,6 +745,13 @@ function PlayerProfile({
           <h3>Punkte ohne wichtige Mitspieler</h3>
           {projection.withoutSplits.map((split) => {
             const diff = split.points - split.withPoints;
+            if (split.games < 2) return (
+              <div key={split.id} style={{ padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
+                Ohne <b>{split.name}</b>
+                {split.today && <b style={{ marginLeft: 6, fontSize: 11, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 5px" }}>fehlt heute</b>}
+                <br /><small style={{ opacity: 0.7 }}>{split.games === 0 ? "Hat diese Saison noch kein Spiel gefehlt" : "Erst 1 Spiel ohne ihn"} – zu wenig für einen Vergleich · mit ihm {valueText(split.withPoints)} Pkt</small>
+              </div>
+            );
             return (
               <div key={split.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
                 <span>
