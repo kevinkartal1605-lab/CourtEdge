@@ -6,21 +6,12 @@ jobs:
   p:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy: { matrix: { s: [football] } }
+    strategy: { fail-fast: false, matrix: { include: [ { s: nhl, n: Eishockey }, { s: football, n: "Fußball" }, { s: nfl, n: NFL } ] } }
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with: { ref: main, path: app }
+      - uses: actions/checkout@v4
+        with: { path: pr }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-${{ matrix.s }}.ts out.json > /dev/null 2>&1 || ls
-      - run: |
-          python3 - <<'PY'
-          import json,glob
-          f=[x for x in glob.glob("*.json") if x not in ("package.json","package-lock.json","tsconfig.json")]
-          print("Dateien",f)
-          d=json.load(open("out.json"))
-          pl=d.get("players",[])
-          n=sum(len(p["games"]) for p in pl); m=[(p["name"],g["date"][:10],g["without"]) for p in pl for g in p["games"] if g.get("without")]
-          print("Spieler",len(pl),"Spiele",n,"markiert",len(m))
-          for x in m[:6]: print(x)
-          PY
+      - run: cd app && git fetch -q origin nfl-tief && git checkout -q FETCH_HEAD && cp ../pr/probe/tip.ts probe-tip.ts && sed -i 's#\.\./src#./src#g' probe-tip.ts && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-${{ matrix.s }}.ts out.json > /dev/null 2>&1; npx -y tsx@4 --tsconfig scripts/tsconfig.json probe-tip.ts "${{ matrix.n }}"
