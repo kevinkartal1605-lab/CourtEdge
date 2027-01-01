@@ -98,6 +98,8 @@ export type NflPlayerGame = {
   recYds: number | null;
   recTd: number | null;
   targets: number | null;
+  /** Starke Mitspieler, die in dem Spiel gefehlt haben (Nachnamen) */
+  without?: string[];
 };
 
 export type NflPlayer = {

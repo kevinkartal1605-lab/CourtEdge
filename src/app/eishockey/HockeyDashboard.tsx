@@ -468,7 +468,7 @@ function playerProjection(data: NhlSnapshot, p: NhlPlayer) {
 function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot; player: NhlPlayer; onBack: () => void; onOpenTeam: (id: string) => void }) {
   const proj = playerProjection(data, player);
   const team = (data.standings ?? []).find((s) => s.team.id === player.teamId)?.team;
-  const toPoints = (f: (g: NhlPlayer["games"][number]) => number | null) => player.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo }]; });
+  const toPoints = (f: (g: NhlPlayer["games"][number]) => number | null) => player.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo, without: g.without }]; });
   const metrics: ChartMetric[] = [
     { key: "points", label: "Punkte", unit: "Punkte", points: toPoints((g) => g.points) },
     { key: "goals", label: "Tore", unit: "Tore", points: toPoints((g) => g.goals) },

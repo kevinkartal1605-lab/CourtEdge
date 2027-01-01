@@ -499,7 +499,7 @@ function cardStats(p: NflPlayer): [string, string][] {
   return [["CATCHES/SP.", fmtNum(p.receptions / gp)], ["FANG-YDS/SP.", fmtNum(p.recYds / gp)], ["TD", `${p.recTd + p.rushTd}`]];
 }
 function playerMetrics(p: NflPlayer): ChartMetric[] {
-  const pts = (f: (g: PGame) => number | null) => p.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo }]; });
+  const pts = (f: (g: PGame) => number | null) => p.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo, without: g.without }]; });
   const td = (g: PGame) => (g.rushTd ?? 0) + (g.recTd ?? 0);
   const all: ChartMetric[] = isPasser(p) ? [
     { key: "passYds", label: "Pass-Yards", unit: "Passing Yards", points: pts((g) => g.passYds) },

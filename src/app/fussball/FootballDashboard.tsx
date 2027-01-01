@@ -615,7 +615,7 @@ function collectPlayers(data: FootballSnapshot): Map<string, PlayerAgg> {
 }
 
 function PlayerGamelogBlock({ data, player, next }: { data: FootballSnapshot; player: FootballPlayer; next?: UpcomingMatch }) {
-  const pts = (f: (g: FootballPlayer["games"][number]) => number | null) => player.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo }]; });
+  const pts = (f: (g: FootballPlayer["games"][number]) => number | null) => player.games.flatMap((g) => { const v = f(g); return v === null ? [] : [{ id: g.eventId, date: g.date, value: v, home: g.home, logo: g.opponentLogo, without: g.without }]; });
   const metrics: ChartMetric[] = [
     { key: "goals", label: "Tore", unit: "Tore", points: pts((g) => g.goals) },
     { key: "shots", label: "Schüsse", unit: "Schüsse", points: pts((g) => g.shots) },

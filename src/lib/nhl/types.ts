@@ -97,6 +97,8 @@ export type NhlPlayerGame = {
   shots: number | null;
   plusMinus: number | null;
   toi: string;
+  /** Starke Mitspieler, die in dem Spiel gefehlt haben (Nachnamen) */
+  without?: string[];
 };
 
 export type NhlPlayer = {

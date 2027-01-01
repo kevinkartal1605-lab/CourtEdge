@@ -1,6 +1,7 @@
 /**
  * Baut das NHL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "Eishockey-Daten").
  */
+import { markWithoutTeammates } from "../sport/without";
 import type { NhlPlayer, NhlPlayerGame, NhlProjection, NhlStanding, NhlLeader, NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl";
@@ -363,6 +364,9 @@ export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: numb
   const players = await loadPlayers(teamList);
   const seasonGames: Record<string, NhlTeamGame[]> = {};
   for (const [id, list] of history) seasonGames[id] = list;
+  // Starke Mitspieler: die 3 besten Scorer je Team ab 0,6 Punkten pro Spiel
+  markWithoutTeammates(players, (p) => p.points / Math.max(1, p.gamesPlayed), 0.6,
+    Object.fromEntries(Object.entries(seasonGames).map(([id, list]) => [id, new Set(list.map((g) => g.eventId))])));
   const allGa = Array.from(history.values()).flat().map((g) => g.goalsAgainst);
   const leagueGa = allGa.length ? allGa.reduce((a, b) => a + b, 0) / allGa.length : 3;
   const projections = games.map((g) => project(g, leagueGa));

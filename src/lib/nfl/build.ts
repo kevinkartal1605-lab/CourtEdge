@@ -1,6 +1,7 @@
 /**
  * Baut das NFL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "NFL-Daten").
  */
+import { markWithoutTeammates } from "../sport/without";
 import type { NflPlayer, NflPlayerGame, NflProjection, NflStanding, NflLeader, NflMarketKey, NflOdds, NflRate, NflSnapshot, NflTeamForm, NflTeamGame, NflTeamRef, NflUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
@@ -358,6 +359,9 @@ export async function buildNflSnapshot(): Promise<NflSnapshot & { requests: numb
   const players = await loadPlayers(teamList);
   const seasonGames: Record<string, NflTeamGame[]> = {};
   for (const [id, list] of history) seasonGames[id] = list;
+  // Starke Mitspieler: die 3 mit den meisten Yards je Spiel (Pass-Yards zählen 40 %), ab 40 Yards
+  markWithoutTeammates(players, (p) => (p.passYds * 0.4 + p.rushYds + p.recYds) / Math.max(1, p.gamesPlayed), 40,
+    Object.fromEntries(Object.entries(seasonGames).map(([id, list]) => [id, new Set(list.map((g) => g.eventId))])));
   const allPts = Array.from(history.values()).flat().map((g) => g.pointsFor);
   const leagueAvg = allPts.length ? allPts.reduce((a, b) => a + b, 0) / allPts.length : 22;
   const projections = games.map((g) => project(g, leagueAvg));
