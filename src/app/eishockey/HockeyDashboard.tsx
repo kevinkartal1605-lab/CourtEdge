@@ -158,24 +158,32 @@ function ProjectionLine({ match }: { match: UpcomingMatch }) {
   );
 }
 
-/** Torschützen-Prognose: nur Spieler mit echter Chance (ab 35 %) */
+/**
+ * Torschützen-Prognose nach Saison-Test (6.591 Spieler-Spiele): Tore pro Spiel der Saison,
+ * mit 15 Spielen Ligaschnitt gemischt (Top-Scorer treffen seltener, als ihr Schnitt verspricht),
+ * mal Gegentor-Stärke des Gegners. Die alte Formel (60 % letzte 10 Spiele) versprach bei 40–50 %
+ * nur 31–42 % echte Treffer; jetzt passen die Chancen. Angezeigt ab 25 %.
+ */
 function nhlScorers(data: NhlSnapshot): Record<string, ScorerPick[]> {
   const forms = data.games.flatMap((g) => [g.home, g.away]).map((f) => f.avgGoalsAgainst).filter((x): x is number => x !== null);
   const leagueGa = forms.length ? forms.reduce((a, b) => a + b, 0) / forms.length : 3;
+  const regulars = (data.players ?? []).filter((p) => p.gamesPlayed >= 10);
+  const leagueRate = regulars.length ? regulars.reduce((a, p) => a + p.goals / p.gamesPlayed, 0) / regulars.length : 0.165;
+  const SHRINK = 15;
   const byTeam = new Map<string, NhlPlayer[]>();
   for (const p of data.players ?? []) byTeam.set(p.teamId, [...(byTeam.get(p.teamId) ?? []), p]);
   const out: Record<string, ScorerPick[]> = {};
   for (const m of data.games) {
     const picks: ScorerPick[] = [];
     for (const [own, opp] of [[m.home, m.away], [m.away, m.home]] as const) {
-      const factor = opp.avgGoalsAgainst ? Math.min(1.25, Math.max(0.8, opp.avgGoalsAgainst / leagueGa)) : 1;
+      const oppGa = opp.avgGoalsAgainst === null ? leagueGa : (opp.avgGoalsAgainst * opp.games.length + 10 * leagueGa) / (opp.games.length + 10);
+      const factor = oppGa / leagueGa;
       for (const p of byTeam.get(own.team.id) ?? []) {
         if (p.gamesPlayed < 5) continue;
         const last = p.games.slice(0, 10);
-        const recent = last.length ? last.reduce((a, g) => a + g.goals, 0) / last.length : 0;
-        const lambda = (0.6 * recent + 0.4 * (p.goals / p.gamesPlayed)) * factor;
+        const lambda = ((p.goals + SHRINK * leagueRate) / (p.gamesPlayed + SHRINK)) * factor;
         const pct = anytime(lambda);
-        if (pct < 35) continue;
+        if (pct < 25) continue;
         const hits = last.filter((g) => g.goals > 0).length;
         picks.push({
           playerId: p.id, name: p.name, team: p.teamAbbreviation, position: p.position, pct,
@@ -467,24 +475,34 @@ function TeamsList({ data, teamId, setTeamId, onBack }: { data: NhlSnapshot; tea
 }
 
 /* ---------- Spieler ---------- */
+/**
+ * Spieler-Prognose nach Saison-Test (6.591 Spieler-Spiele): Saisonschnitt statt letzte 10 Spiele
+ * (die Form machte es schlechter), zum Ligaschnitt gezogen (Tore 15, Punkte 10, Schüsse 5 Spiele),
+ * Gegentor-Stärke des Gegners voll bei Toren, halb bei Punkten/Assists.
+ */
 function playerProjection(data: NhlSnapshot, p: NhlPlayer) {
   const next = nextGameOf(data, p.teamId);
   if (!next) return null;
   const opp = next.home.team.id === p.teamId ? next.away : next.home;
-  const factor = (opp.avgGoalsAgainst ?? leagueGaOf(data)) / leagueGaOf(data);
-  const last10 = p.games.slice(0, 10);
-  const blend = (f: (g: NhlPlayer["games"][number]) => number | null, season: number) => {
-    const recent = last10.length ? last10.reduce((a, g) => a + (f(g) ?? 0), 0) / last10.length : 0;
-    const seasonAvg = p.gamesPlayed ? season / p.gamesPlayed : 0;
-    return 0.6 * recent + 0.4 * seasonAvg;
-  };
-  return {
-    next, opp,
-    goals: blend((g) => g.goals, p.goals) * factor,
-    assists: blend((g) => g.assists, p.assists) * factor,
-    points: blend((g) => g.points, p.points) * factor,
-    shots: blend((g) => g.shots, p.shots),
-  };
+  const lg = leagueGaOf(data);
+  const oppGa = opp.avgGoalsAgainst === null ? lg : (opp.avgGoalsAgainst * opp.games.length + 10 * lg) / (opp.games.length + 10);
+  const factor = oppGa / lg;
+  const regulars = (data.players ?? []).filter((x) => x.gamesPlayed >= 10);
+  const mean = (f: (x: NhlPlayer) => number) => (regulars.length ? regulars.reduce((a, x) => a + f(x) / x.gamesPlayed, 0) / regulars.length : 0);
+  const shrunk = (total: number, k: number, m: number) => (total + k * m) / (p.gamesPlayed + k);
+  const goals = shrunk(p.goals, 15, mean((x) => x.goals)) * factor;
+  const points = shrunk(p.points, 10, mean((x) => x.points)) * (1 + (factor - 1) * 0.5);
+  const shotList = p.games.slice(0, 20).map((g) => g.shots).filter((x): x is number => x !== null);
+  const leagueShots = (() => { const v = regulars.flatMap((x) => x.games.map((g) => g.shots).filter((y): y is number => y !== null)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 1.5; })();
+  const shots = (shotList.reduce((a, b) => a + b, 0) + 5 * leagueShots) / (shotList.length + 5);
+  return { next, opp, goals, assists: Math.max(0, points - goals), points, shots };
+}
+
+/** Poisson: Chance auf mehr als `line` (Über) bzw. weniger (Unter) */
+function poissonLine(lambda: number, line: number, dir: "OVER" | "UNDER") {
+  let cdf = 0, term = Math.exp(-lambda);
+  for (let k = 0; k <= Math.floor(line); k++) { cdf += term; term *= lambda / (k + 1); }
+  return dir === "OVER" ? 1 - cdf : cdf;
 }
 
 function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot; player: NhlPlayer; onBack: () => void; onOpenTeam: (id: string) => void }) {
@@ -536,7 +554,7 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
               </div>
             ))}
           </div>
-          <p style={{ margin: "8px 0 0", fontSize: 11, color: C.muted }}>60 % letzte 10 Spiele + 40 % Saisonschnitt, angepasst an die Gegentore des Gegners.</p>
+          <p style={{ margin: "8px 0 0", fontSize: 11, color: C.muted }}>Saisonschnitt, zum Ligaschnitt gezogen, angepasst an die Gegentore des Gegners (im Saison-Test genauer als die letzten 10 Spiele).</p>
         </section>
       )}
       <ThresholdChart
@@ -544,6 +562,10 @@ function PlayerProfile({ data, player, onBack, onOpenTeam }: { data: NhlSnapshot
         eyebrow="LEISTUNGSVERLAUF"
         title={(m) => `${m.label} der letzten Spiele`}
         metrics={metrics}
+        modelChance={proj ? (m, line, dir) => {
+          const lambda = ({ points: proj.points, goals: proj.goals, assists: proj.assists, shots: proj.shots } as Record<string, number>)[m.key];
+          return lambda === undefined ? undefined : poissonLine(lambda, line, dir);
+        } : undefined}
         leg={proj ? (m, dir, line, rate) => ({
           id: `Eishockey:${proj.next.eventId}:player:${player.id}:${m.key}:${dir}:${line}`,
           sport: "Eishockey", eventId: proj.next.eventId, date: proj.next.date,

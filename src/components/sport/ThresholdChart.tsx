@@ -19,8 +19,10 @@ const fmt = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 1,
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
 
 export default function ThresholdChart({
-  eyebrow, title, metrics, leg, favLine, periods = [5, 10, 15],
+  eyebrow, title, metrics, leg, favLine, periods = [5, 10, 15], modelChance,
 }: {
+  /** Chance aus dem Modell fürs nächste Spiel (0–1), wird neben der Trefferquote gezeigt */
+  modelChance?: (metric: ChartMetric, line: number, direction: "OVER" | "UNDER") => number | undefined;
   eyebrow: string;
   title: (metric: ChartMetric) => string;
   metrics: ChartMetric[];
@@ -92,6 +94,12 @@ export default function ThresholdChart({
         <div style={{ textAlign: "center", fontSize: 18, fontWeight: 800 }}>
           {direction === "OVER" ? "Über" : "Unter"} {fmt(line)} {metric.unit} · <span style={{ color: rate >= 70 ? C.win : rate >= 50 ? C.gold : C.loss }}>{hits}/{points.length} · {rate} %</span>
         </div>
+        {(() => {
+          const mc = modelChance?.(metric, line, direction);
+          if (mc === undefined || !Number.isFinite(mc)) return null;
+          const v = Math.round(mc * 100);
+          return <div style={{ textAlign: "center", fontSize: 14, color: C.muted }}>Chance nächstes Spiel laut Modell: <b style={{ color: v >= 70 ? C.win : v >= 50 ? C.gold : C.text, fontSize: 16 }}>{v} %</b></div>;
+        })()}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {slipLeg && (
           <button type="button" onClick={() => slip.toggle(slipLeg)} aria-pressed={added}
