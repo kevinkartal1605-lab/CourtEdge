@@ -477,17 +477,20 @@ function BbEu() {
                   {MARKETS.map((m) => <button key={m.id} type="button" onClick={() => setMarket(m.id)} style={{ ...chip(market === m.id), minHeight: 32, padding: "0 10px", fontSize: 13 }}>{m.label}</button>)}
                 </div>
               </div>
-              {(["away", "home"] as const).map((s) => (
-                <div key={s}>
-                  <button type="button" onClick={() => openTeam(side(s))} style={{ ...link, display: "flex", alignItems: "center", gap: 6, margin: "8px 0 2px", fontWeight: 800, color: C.gold }}><Crest comp={comp} code={side(s)} /> {name(side(s))} ›</button>
-                  {game.players[s].map((pid) => comp.players[pid] && (
-                    <PlayerRow key={`${pid}-${market}`} p={comp.players[pid]} market={market}
-                      betano={market === "pts" ? mainOU(betanoPlayer(bev, comp.players[pid].n)) : undefined}
-                      inSlip={(line, dir) => inSlip(`bbeu:${game.id}:${pid}:${market}:${dir}:${line}`)}
-                      onAdd={(line, dir, r, odds) => addLeg(game, pid, market, line, dir, r, odds)} onName={() => openPlayer(pid)} />
-                  ))}
-                </div>
-              ))}
+              {/* wie bei der NBA: beide Teams in einer Liste, nach Prognose sortiert; Wappen zeigt das Team */}
+              <div style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 2px" }}>
+                {(["away", "home"] as const).map((s) => (
+                  <button key={s} type="button" onClick={() => openTeam(side(s))} style={{ ...link, display: "flex", alignItems: "center", gap: 6, fontWeight: 800, color: C.gold }}><Crest comp={comp} code={side(s)} /> {name(side(s))} ›</button>
+                ))}
+              </div>
+              {(["away", "home"] as const).flatMap((s) => game.players[s].filter((pid) => comp.players[pid]).map((pid) => ({ pid, s })))
+                .sort((a, b) => (comp.players[b.pid].proj[market] ?? 0) - (comp.players[a.pid].proj[market] ?? 0))
+                .map(({ pid, s }) => (
+                  <PlayerRow key={`${pid}-${market}`} p={comp.players[pid]} market={market} crest={<Crest comp={comp} code={side(s)} />}
+                    betano={market === "pts" ? mainOU(betanoPlayer(bev, comp.players[pid].n)) : undefined}
+                    inSlip={(line, dir) => inSlip(`bbeu:${game.id}:${pid}:${market}:${dir}:${line}`)}
+                    onAdd={(line, dir, r, odds) => addLeg(game, pid, market, line, dir, r, odds)} onName={() => openPlayer(pid)} />
+                ))}
             </section>
           </>;
         })()}
@@ -579,7 +582,7 @@ function LiveView({ comp, compId }: { comp: Comp; compId: string }) {
 }
 
 /** Eine Spielerzeile: Prognose, letzte Spiele, Linie eintragen → Chance, in die Kombi */
-function PlayerRow({ p, market, betano, inSlip, onAdd, onName }: { onName?: () => void; p: Player; market: Market; betano?: { line: number; over: number; under: number }; inSlip: (line: number, dir: "OVER" | "UNDER") => boolean; onAdd: (line: number, dir: "OVER" | "UNDER", r: ReturnType<typeof rate>, odds?: number) => void }) {
+function PlayerRow({ p, market, betano, inSlip, onAdd, onName, crest }: { onName?: () => void; crest?: ReactNode; p: Player; market: Market; betano?: { line: number; over: number; under: number }; inSlip: (line: number, dir: "OVER" | "UNDER") => boolean; onAdd: (line: number, dir: "OVER" | "UNDER", r: ReturnType<typeof rate>, odds?: number) => void }) {
   const mean = p.proj[market];
   const [raw, setRaw] = useState(String(betano ? betano.line : Math.max(0.5, Math.round(mean) - 0.5)).replace(".", ","));
   const line = Number(raw.replace(",", "."));
@@ -591,7 +594,7 @@ function PlayerRow({ p, market, betano, inSlip, onAdd, onName }: { onName?: () =
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <button type="button" onClick={onName} style={{ fontWeight: 800, background: "none", border: 0, padding: 0, color: C.text, font: "inherit", cursor: "pointer", textAlign: "left", textDecoration: "underline", textDecorationColor: "rgba(232,179,57,.4)", textUnderlineOffset: 3 }}>{p.n}</button>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{crest}<button type="button" onClick={onName} style={{ fontWeight: 800, background: "none", border: 0, padding: 0, color: C.text, font: "inherit", cursor: "pointer", textAlign: "left", textDecoration: "underline", textDecorationColor: "rgba(232,179,57,.4)", textUnderlineOffset: 3 }}>{p.n}</button></span>
         <div style={{ color: C.muted, fontSize: 12 }}>~{de(p.proj.min, 0)} Min. · Prognose <b style={{ color: C.gold }}>{de(mean)}</b>{r ? <> · L{r.games}: <b style={{ color: colorOf(r.hits / Math.max(1, r.games)) }}>{r.hits}/{r.games}</b></> : null}</div>
         {betano && <div style={{ fontSize: 12, color: "#ff8a3d" }}>Betano {String(betano.line).replace(".", ",")} · Ü {betano.over.toFixed(2).replace(".", ",")} / U {betano.under.toFixed(2).replace(".", ",")}{r && line === betano.line ? <span style={{ color: r.chance * (dir === "OVER" ? betano.over : betano.under) >= 1 ? C.green : C.red }}> · {r.chance * (dir === "OVER" ? betano.over : betano.under) >= 1 ? `Wert +${Math.round((r.chance * (dir === "OVER" ? betano.over : betano.under) - 1) * 100)} %` : "Quote zu niedrig"}</span> : null}</div>}
         <div style={{ color: C.muted, fontSize: 11 }}>Letzte: {p.log.slice(0, 6).map((x) => `${x[col]} (${Math.round(x[3])}′)`).join(" · ")}</div>
