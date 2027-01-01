@@ -2033,12 +2033,12 @@ async function loadTeamInjuries(team: Team): Promise<InjuryRecord[]> {
 
 /* MIT/OHNE MITSPIELER */
 
-/** Starker Mitspieler: einer der 3 besten Punktesammler des Teams mit mind. 14 Pkt., mind. 5 Spiele */
+/** Starker Mitspieler (mind. 5 Spiele): einer der 3 besten Punktesammler mit 14+ Pkt. oder jeder mit 18+ Pkt. */
 function keyPlayersOf(members: PlayerProjection[]): PlayerProjection[] {
   return members
     .filter((p) => (p.gamesPlayed ?? 0) >= 5 && (p.seasonAverage ?? 0) >= 14)
     .sort((a, b) => (b.seasonAverage ?? 0) - (a.seasonAverage ?? 0))
-    .slice(0, 3);
+    .filter((p, i) => i < 3 || (p.seasonAverage ?? 0) >= 18);
 }
 
 /**
