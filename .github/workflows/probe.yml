@@ -5,7 +5,12 @@ on:
 jobs:
   p:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 probe/fetch.py && python3 probe/bt_team.py
+        with: { ref: nfl-tief, path: app }
+      - uses: actions/checkout@v4
+        with: { path: pr }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd app && cp ../pr/probe/most.ts probe-most.ts && npx -y tsx@4 --tsconfig scripts/tsconfig.json scripts/build-snapshot.ts snapshot.json dashboard.json > /dev/null 2>&1; npx -y tsx@4 --tsconfig scripts/tsconfig.json probe-most.ts
