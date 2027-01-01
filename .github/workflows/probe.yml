@@ -1,0 +1,22 @@
+name: Probe (Test)
+on:
+  push:
+    branches: [probe-ligen]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request, re
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+          def get(u):
+              try:
+                  r=urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":UA}),timeout=25); return r.status, r.read().decode("utf-8","ignore")
+              except Exception as e: return getattr(e,"code",str(e)), ""
+          for u in ["https://www.tbf.org.tr/","https://www.tbf.org.tr/ligler/bsl","https://www.tbf.org.tr/ligler/bsl-2026-2027","https://www.bsl.org.tr/"]:
+              s,t=get(u); print("PAGE",u,s,len(t))
+              for l in sorted(set(re.findall(r'href="([^"]*(?:bsl|fikstur|mac-detay|istatistik|mac/)[^"]*)"',t)))[:15]: print("  L",l)
+          for lg in ["tur.1","turkey.1"]:
+              s,t=get(f"https://site.api.espn.com/apis/site/v2/sports/basketball/{lg}/scoreboard"); print("ESPN",lg,s,len(t))
+          PY
