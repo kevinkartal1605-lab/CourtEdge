@@ -156,7 +156,7 @@ export function useSavedSlips() {
         // PUSH erneut prüfen: nach der angepassten OVER-Regel kann ein bisheriger PUSH zum Gewinn werden.
         .filter((pick) => !["gewonnen", "verloren"].includes(pick.result ?? ""))
         .filter((pick) => !onlyGames || onlyGames.has(String(pick.gameId)))
-        .map((pick) => ({ id: pick.id, gameId: pick.gameId, playerId: pick.playerId, playerName: pick.name, teamAbbreviation: pick.teamAbbreviation, type: pick.type, market: pick.market, direction: pick.direction, line: pick.line })));
+        .map((pick) => ({ id: pick.id, gameId: pick.gameId, playerId: pick.playerId, playerName: pick.name, teamAbbreviation: pick.teamAbbreviation, type: pick.type, market: pick.market, direction: pick.direction, line: pick.line, period: pick.period, threeWay: pick.threeWay, draw: pick.draw })));
       if (!pending.length) return 0;
         const response = await fetch("/api/settlement", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: pending }) });
         if (!response.ok) throw new Error(`Abrechnung HTTP ${response.status}`);

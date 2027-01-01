@@ -19,7 +19,7 @@ import ScreenshotEuro from "./ScreenshotEuro";
 import { useOpen, FoldHead, useMinOdds, MinOddsChips } from "./Fold";
 import type { BEvent } from "@/app/bb-eu/BbEuDashboard";
 import BetanoFootball, { FOOT_LEAGUES, type FootEvent, type Fixtures } from "./BetanoFootball";
-import { MARKETS, PLAYER_MARKETS, itemKey, rateItems, type Item, type Row } from "@/lib/analyse/nba";
+import { MARKETS, PERIODS, PLAYER_MARKETS, itemKey, rateItems, type Item, type PeriodKey, type Row } from "@/lib/analyse/nba";
 import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
 
 /**
@@ -104,6 +104,10 @@ const odd = (o: number) => o.toFixed(2).replace(".", ",");
 const SPORT_TEXT: Record<string, string> = { football: "Fußball", hockey: "Eishockey", american_football: "NFL", other: "diese Sportart" };
 
 /* ---------- Betano-Spielerwetten (Knopf → GitHub-Job → Apify → KV) ---------- */
+/** Markt-Knöpfe je Abschnitt */
+const marketsFor = (pk: "all" | PeriodKey) => pk === "all"
+  ? ["points", "dd", "td", "most_points", "most_reb", "most_ast", "winner", "handicap", "total", "team_total"]
+  : ["winner", "result", "handicap", "total", "team_total"].map((k) => `${pk}_${k}`);
 type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
 type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; gameLoaded?: { league: string; home: string; away: string; found: boolean }; events: { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
 
@@ -201,6 +205,8 @@ function Analyse() {
   const [betanoAll, setBetanoAll] = useState(false);
   const [minOdds, setMinOdds] = useMinOdds();
   const [betanoMarket, setBetanoMarket] = useState<string>("points");
+  // Abschnitt: ganzes Spiel oder Viertel/Halbzeit (Betano-Viertelwetten)
+  const [betanoPeriod, setBetanoPeriod] = useState<"all" | PeriodKey>("all");
   const [betanoGame, setBetanoGame] = useState<string>("alle");
   const [usage, setUsage] = useState<{ loads: number; lookups: number; apifyUsd?: number; apifyLimitUsd?: number } | null>(null);
 
@@ -574,15 +580,37 @@ function Analyse() {
               <FoldHead open={folds.nba[0]} onToggle={folds.nba[1]} title="🏀 NBA" extra={(() => { const n = new Set(betanoRows.all.map((r) => r.game.id)).size; return `${n} ${n === 1 ? "Spiel" : "Spiele"}`; })()} />
             </div>}
             {betanoRows.best.length > 0 && folds.nba[0] && <>
+              {(() => {
+                const has = (pk: string) => betanoRows.best.some((r) => r.market.startsWith(`${pk}_`) && (betanoGame === "alle" || r.game.id === betanoGame));
+                const periods = (Object.keys(PERIODS) as PeriodKey[]).filter(has);
+                if (!periods.length) return null;
+                return (
+                  <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+                    {(["all", ...periods] as ("all" | PeriodKey)[]).map((pk) => {
+                      const on = betanoPeriod === pk;
+                      return (
+                        <button key={pk} type="button" onClick={() => {
+                          setBetanoPeriod(pk);
+                          const first = marketsFor(pk).find((m) => betanoRows.best.some((r) => r.market === m));
+                          if (first) setBetanoMarket(first);
+                        }}
+                          style={{ flex: "0 0 auto", whiteSpace: "nowrap", minHeight: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${on ? C.gold : C.border}`, background: on ? C.gold : "transparent", color: on ? C.bg : C.text, fontWeight: 800, cursor: "pointer" }}>
+                          {pk === "all" ? "Ganzes Spiel" : PERIODS[pk].replace("Viertel", "V.").replace("Halbzeit", "HZ")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
-                {["points", "dd", "td", "winner", "handicap", "total", "team_total"].map((m) => {
+                {marketsFor(betanoPeriod).map((m) => {
                   const on = betanoMarket === m;
                   const n = betanoRows.best.filter((r) => r.market === m && (betanoGame === "alle" || r.game.id === betanoGame)).length;
                   if (!n) return null;
                   return (
                     <button key={m} type="button" onClick={() => setBetanoMarket(m)}
                       style={{ flex: "0 0 auto", whiteSpace: "nowrap", minHeight: 38, padding: "0 16px", borderRadius: 999, border: `1px solid ${on ? "#ff5a00" : C.border}`, background: on ? "#ff5a00" : "transparent", color: on ? "#fff" : C.text, fontWeight: 800, cursor: "pointer" }}>
-                      {MARKETS[m]?.label ?? m} ({n})
+                      {(MARKETS[m]?.label ?? m).replace(betanoPeriod === "all" ? /^$/ : `${PERIODS[betanoPeriod as PeriodKey]} `, "")} ({n})
                     </button>
                   );
                 })}

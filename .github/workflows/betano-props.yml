@@ -229,6 +229,13 @@ jobs:
                       out["events"].append({"league": lg, "sport": "football", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
                                             "start": e.get("startTime"), "props": props})
                       continue
+                  def period_of(n):
+                      n = n.lower()
+                      for k, v in (("1st quarter", "q1"), ("2nd quarter", "q2"), ("3rd quarter", "q3"), ("4th quarter", "q4"),
+                                   ("1st half", "h1"), ("first half", "h1"), ("2nd half", "h2"), ("second half", "h2")):
+                          if n.startswith(k + " - "): return v
+                      return ""
+                  debug_done = {}
                   for m in e.get("markets", []):
                       t, mname = m.get("type"), str(m.get("name") or "")
                       sels = m.get("selections", [])
@@ -257,6 +264,51 @@ jobs:
                               if not player or not price or player in (home, away) or " " not in player.strip(): continue
                               props.append({"type": "player", "player": player, "team": teams.get(str(s.get("teamId"))) or "",
                                             "market": mk, "kind": "yes", "value": 0.0, "odds": float(price)})
+                      elif period_of(mname):
+                          # Viertel/Halbzeit: „1st Quarter - Handicap“, „2nd Half - Total Points“ …
+                          per = period_of(mname)
+                          kindname = mname.split(" - ", 1)[1].strip() if " - " in mname else ""
+                          kl = kindname.lower()
+                          if "odd" in kl or "even" in kl: continue
+                          if not debug_done.get(per + kl):
+                              debug_done[per + kl] = 1
+                              if len(debug_done) <= 8: print("Viertel-Markt:", mname, "|", json.dumps(sels[:2])[:300])
+                          for s in sels:
+                              price = s.get("price")
+                              if not price: continue
+                              name, col = str(s.get("name") or ""), str(s.get("column") or "")
+                              def side(x):
+                                  x = x.strip()
+                                  if x in ("1", home) or (home and x and (home.startswith(x) or x.startswith(home))): return home
+                                  if x in ("2", away) or (away and x and (away.startswith(x) or x.startswith(away))): return away
+                                  if x.upper() in ("X", "DRAW", "UNENTSCHIEDEN", "TIE"): return "Unentschieden"
+                                  return x
+                              def num(*xs):
+                                  for x in xs:
+                                      try:
+                                          if x not in (None, ""): return float(str(x).replace(",", ".").replace("+", ""))
+                                      except ValueError: pass
+                                  try: return float(name.split()[-1].replace(",", ".").replace("+", ""))
+                                  except (ValueError, IndexError): return None
+                              ou = "over" if (col or name).lower().startswith(("over", "über")) else "under" if (col or name).lower().startswith(("under", "unter")) else ""
+                              if kl == "handicap":
+                                  v = num(s.get("handicap"), s.get("line"))
+                                  if v is None: continue
+                                  team = side(col or name.rsplit(" ", 1)[0])
+                                  props.append({"type": "game", "period": per, "market": "handicap", "team": team, "kind": "pick", "value": v, "odds": float(price)})
+                              elif kl == "total points" and ou:
+                                  v = num(s.get("line"), s.get("handicap"))
+                                  if v is None: continue
+                                  props.append({"type": "game", "period": per, "market": "total", "team": "", "kind": ou, "value": v, "odds": float(price)})
+                              elif kl.startswith("total points ") and ou:
+                                  v = num(s.get("line"), s.get("handicap"))
+                                  team = side(kindname[len("total points "):])
+                                  if v is None or team not in (home, away): continue
+                                  props.append({"type": "game", "period": per, "market": "team_total", "team": team, "kind": ou, "value": v, "odds": float(price)})
+                              elif kl in ("winner", "result"):
+                                  team = side(name)
+                                  if team not in (home, away, "Unentschieden"): continue
+                                  props.append({"type": "game", "period": per, "market": "winner" if kl == "winner" else "result", "team": team, "kind": "pick", "value": 0.0, "odds": float(price)})
                       elif t == "H2HT":  # Sieger inkl. Verlängerung
                           for s in sels:
                               if s.get("price"): props.append({"type": "game", "market": "winner", "team": s.get("name") or "", "kind": "pick", "value": 0.0, "odds": float(s["price"])})

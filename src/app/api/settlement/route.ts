@@ -9,12 +9,46 @@ type SavedPick = {
   sport?: "soccer" | "nhl" | "nfl"; league?: string;
   id: string; gameId: string; playerId?: string; playerName?: string; teamAbbreviation?: string;
   type: string; market?: string; direction: string; line: number;
+  period?: "q1" | "q2" | "q3" | "q4" | "h1" | "h2"; threeWay?: boolean; draw?: boolean;
 };
+const SEG: Record<string, number[]> = { q1: [0], q2: [1], q3: [2], q4: [3], h1: [0, 1], h2: [2, 3] };
 
 function evaluatePick(pick: SavedPick, game: GameResult) {
   if (game.cancelled || game.postponed) return { result: "void" as const, reason: game.cancelled ? "Spiel abgesagt" : "Spiel verschoben" };
   if (!game.completed) return { result: "offen" as const };
   let actual: number | undefined;
+  if (pick.period) {
+    // Viertel/Halbzeit: Punkte aus den Viertel-Ergebnissen (Verlängerung zählt nicht)
+    const idx = SEG[pick.period] ?? [];
+    const q = game.teamQuarters ?? {};
+    const teamsQ = Object.keys(q);
+    if (teamsQ.length !== 2) return { result: "offen" as const, reason: "Viertel-Ergebnisse fehlen bei ESPN" };
+    const seg = (abbr: string) => idx.reduce((a, i) => a + (q[abbr]?.[i] ?? 0), 0);
+    const total = seg(teamsQ[0]) + seg(teamsQ[1]);
+    if (pick.market === "TOTAL") actual = total;
+    else if (pick.draw) {
+      const tie = seg(teamsQ[0]) === seg(teamsQ[1]);
+      return { result: tie ? "gewonnen" as const : "verloren" as const, actualValue: seg(teamsQ[0]) - seg(teamsQ[1]) };
+    } else {
+      const own = String(pick.teamAbbreviation ?? "").toUpperCase();
+      const other = teamsQ.find((x) => x !== own);
+      if (!q[own] || !other) return { result: "offen" as const, reason: "Team nicht in den Viertel-Ergebnissen" };
+      const margin = seg(own) - seg(other);
+      if (pick.market === "TEAM") actual = seg(own);
+      else if (pick.market === "WINNER") {
+        if (margin === 0) return pick.threeWay ? { result: "verloren" as const, actualValue: 0 } : { result: "push" as const, actualValue: 0 };
+        return { result: margin > 0 ? "gewonnen" as const : "verloren" as const, actualValue: margin };
+      } else if (pick.market === "HANDICAP") {
+        const adj = margin + Number(pick.line);
+        if (adj === 0) return { result: "push" as const, actualValue: adj };
+        return { result: adj > 0 ? "gewonnen" as const : "verloren" as const, actualValue: adj };
+      }
+    }
+    if (actual === undefined) return { result: "offen" as const, reason: "Markt unbekannt" };
+    const over = String(pick.direction).toUpperCase() === "OVER";
+    if (actual === pick.line) return over ? { result: "gewonnen" as const, actualValue: actual } : { result: "push" as const, actualValue: actual };
+    return { result: (over ? actual > pick.line : actual < pick.line) ? "gewonnen" as const : "verloren" as const, actualValue: actual };
+  }
   if (pick.market === "WINNER" || pick.market === "HANDICAP") {
     const selectedTeam = String(pick.teamAbbreviation ?? "").toUpperCase();
     const selectedScore = game.teamScores[selectedTeam];

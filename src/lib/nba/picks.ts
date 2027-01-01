@@ -82,6 +82,10 @@ export type Pick = {
   binary?: boolean;
   /** Team-Logo (andere Sportarten) */
   teamLogo?: string;
+  /** NBA-Abschnitt: q1–q4 (Viertel), h1/h2 (Halbzeit); ohne = ganzes Spiel */
+  period?: "q1" | "q2" | "q3" | "q4" | "h1" | "h2";
+  /** Sieger mit Unentschieden (3-Weg): Gleichstand = verloren; draw = Tipp auf Unentschieden */
+  threeWay?: boolean; draw?: boolean;
 };
 
 /* MARKTLINIEN

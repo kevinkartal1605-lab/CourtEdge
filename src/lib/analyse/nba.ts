@@ -28,6 +28,12 @@ export const MARKETS: Record<string, { label: string; type: "player" | "game" }>
   total: { label: "Gesamtpunkte", type: "game" },
   team_total: { label: "Teampunkte", type: "game" },
 };
+/* Viertel/Halbzeit-Märkte: q1_total, h2_handicap … */
+export const PERIODS = { q1: "1. Viertel", q2: "2. Viertel", q3: "3. Viertel", q4: "4. Viertel", h1: "1. Halbzeit", h2: "2. Halbzeit" } as const;
+export type PeriodKey = keyof typeof PERIODS;
+const PERIOD_KINDS = { winner: "Sieger", result: "Ergebnis (1X2)", handicap: "Handicap", total: "Gesamtpunkte", team_total: "Teampunkte" } as const;
+for (const [pk, pl] of Object.entries(PERIODS)) for (const [kk, kl] of Object.entries(PERIOD_KINDS)) MARKETS[`${pk}_${kk}`] = { label: `${pl} ${kl}`, type: "game" };
+export const periodOfMarket = (m: string) => { const x = /^(q[1-4]|h[12])_(.+)$/.exec(m); return x ? { period: x[1] as PeriodKey, kind: x[2] } : undefined; };
 export const PLAYER_MARKETS = Object.keys(MARKETS).filter((k) => MARKETS[k].type === "player");
 
 export type Row = {
@@ -352,6 +358,111 @@ function gameRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefin
   });
 }
 
+/* ---------- Viertel / Halbzeit ---------- */
+const SEG: Record<PeriodKey, number[]> = { q1: [0], q2: [1], q3: [2], q4: [3], h1: [0, 1], h2: [2, 3] };
+type QGame = { own: number; opp: number };
+function segGames(stats: TeamSeasonStat[] | undefined, abbr: string, period: PeriodKey): QGame[] {
+  const games = (stats ?? []).find((s) => s.team.abbreviation === abbr)?.games ?? [];
+  return games.filter((g) => g.quarters?.length === 4 && g.oppQuarters?.length === 4).slice(0, 15)
+    .map((g) => ({ own: SEG[period].reduce((a, i) => a + g.quarters![i], 0), opp: SEG[period].reduce((a, i) => a + g.oppQuarters![i], 0) }));
+}
+const sdCache = new Map<string, number>();
+/** Typische Schwankung der Teampunkte in einem Abschnitt (über alle Teams gemessen) */
+function segSd(stats: TeamSeasonStat[] | undefined, period: PeriodKey): number {
+  const k = `${period}|${stats?.length ?? 0}`;
+  if (sdCache.has(k)) return sdCache.get(k)!;
+  const res: number[] = [];
+  for (const s of stats ?? []) {
+    const g = segGames(stats, s.team.abbreviation, period).map((x) => x.own);
+    if (g.length < 5) continue;
+    const m = avg(g);
+    res.push(...g.map((v) => v - m));
+  }
+  const sd = res.length > 30 ? Math.sqrt(res.reduce((a, v) => a + v * v, 0) / (res.length - 1)) : period.startsWith("q") ? 5.8 : 8.5;
+  sdCache.set(k, sd);
+  return sd;
+}
+
+function periodRows(item: Item, game: NbaGame, team: NbaGame["homeTeam"] | undefined, f: GameForecast, nba: DashboardData): Row[] {
+  const pm = periodOfMarket(item.market);
+  if (!pm) return [];
+  const { period, kind } = pm;
+  const H = game.homeTeam.abbreviation, A = game.awayTeam.abbreviation;
+  const draw = /^unentschieden/i.test(item.name) || item.team === "Unentschieden";
+  if (["handicap", "team_total", "winner"].includes(kind) && !team) return [];
+  if (kind === "result" && !team && !draw) return [];
+  const T = team?.abbreviation ?? H, O = T === H ? A : H;
+  const gT = segGames(nba.teamStats, T, period), gO = segGames(nba.teamStats, O, period);
+  if (gT.length < 5 || gO.length < 5) return [];
+  const full = (abbr: string) => (nba.teamStats ?? []).find((s) => s.team.abbreviation === abbr);
+  const tp = (abbr: string) => f.teamPointsProjections?.find((t) => t.teamAbbreviation === abbr)?.projectedPoints;
+  // Prognose für den Abschnitt: Team-Prognose × Anteil des Abschnitts (eigene Offensive, gegnerische Defense)
+  const projSeg = (own: string, opp: string, gOwn: QGame[], gOpp: QGame[]) => {
+    const fo = full(own), fp = full(opp);
+    const shareOwn = fo ? avg(gOwn.map((x) => x.own)) / Math.max(1, fo.pointsScoredAverage) : NaN;
+    const shareOpp = fp ? avg(gOpp.map((x) => x.opp)) / Math.max(1, fp.pointsAllowedAverage) : NaN;
+    const base = tp(own) ?? fo?.pointsScoredAverage ?? NaN;
+    const share = Number.isFinite(shareOwn) && Number.isFinite(shareOpp) ? (shareOwn + shareOpp) / 2 : Number.isFinite(shareOwn) ? shareOwn : NaN;
+    return base * share;
+  };
+  const muT = projSeg(T, O, gT, gO), muO = projSeg(O, T, gO, gT);
+  if (!Number.isFinite(muT) || !Number.isFinite(muO)) return [];
+  const sd = segSd(nba.teamStats, period), sdPair = sd * Math.SQRT2;
+  const P = PERIODS[period];
+  const label = `${A} @ ${H}`;
+  const margin = muT - muO;
+  const tieP = normalCdf((0.5 - margin) / sdPair) - normalCdf((-0.5 - margin) / sdPair);
+  const winP = 1 - normalCdf((0.5 - margin) / sdPair);
+
+  return item.lines.flatMap((l) => {
+    let model: number, history: number[], pick: Pick, short: string, title: string, forecast: number | undefined;
+    const base = { gameId: game.id, gameLabel: label, quality: "medium" as const, odds: l.odds, bookmaker: "Betano", period };
+    if (kind === "winner" || kind === "result") {
+      if (draw) {
+        model = tieP; short = "Unentschieden"; title = `${P}: Unentschieden`; forecast = margin;
+        history = gT.map((x) => (x.own === x.opp ? 1 : 0));
+        pick = { ...base, id: `betano-${game.id}-${period}-RESULT-X`, type: "Team", name: "Unentschieden", value: tieP * 100, line: 0, direction: "SIEG", market: "WINNER", threeWay: true, draw: true };
+      } else {
+        // 2-Weg: Gleichstand = Einsatz zurück → Chance ohne Gleichstand; 3-Weg: Gleichstand = verloren
+        model = kind === "winner" ? winP / Math.max(0.01, 1 - tieP) : winP;
+        short = "Sieg"; title = `${T} gewinnt ${P}${kind === "result" ? " (1X2)" : ""}`; forecast = margin;
+        history = gT.filter((x) => kind === "result" || x.own !== x.opp).map((x) => (x.own > x.opp ? 1 : 0));
+        pick = { ...base, id: `betano-${game.id}-${period}-${kind === "winner" ? "WINNER" : "RESULT"}-${T}`, teamAbbreviation: T, type: "Team", name: T, value: model * 100, line: 0, direction: "SIEG", market: "WINNER", threeWay: kind === "result" };
+      }
+    } else if (kind === "handicap") {
+      const L = l.value;
+      // Treffer, wenn Differenz + L > 0; ganze Linie: Gleichstand = Einsatz zurück
+      const need = -L;
+      const over = 1 - normalCdf((Math.floor(need) + 0.5 - margin) / sdPair);
+      const push = Number.isInteger(L) ? normalCdf((need + 0.5 - margin) / sdPair) - normalCdf((need - 0.5 - margin) / sdPair) : 0;
+      model = Number.isInteger(L) ? (1 - normalCdf((need + 0.5 - margin) / sdPair)) / Math.max(0.01, 1 - push) : over;
+      short = `${L > 0 ? "+" : ""}${de(L)}`; title = `${T} ${short} Handicap ${P}`; forecast = margin;
+      history = gT.map((x) => x.own - x.opp);
+      pick = { ...base, id: `betano-${game.id}-${period}-HANDICAP-${T}-${L}`, teamAbbreviation: T, type: "Team", name: T, value: margin, line: L, direction: "HANDICAP", market: "HANDICAP" };
+    } else if (kind === "total" || kind === "team_total") {
+      if (!["over", "under", "plus"].includes(l.kind)) return [];
+      const { dir, line, short: s } = lineOf(l);
+      short = s;
+      if (kind === "total") {
+        const mu = muT + muO; forecast = mu;
+        model = normalChance(dir, line, mu, sdPair);
+        history = gT.map((x) => x.own + x.opp).concat(gO.map((x) => x.own + x.opp));
+        title = `${P} Gesamtpunkte ${short}`;
+        pick = { ...base, id: `betano-${game.id}-${period}-TOTAL-${dir}-${line}`, type: "Gesamtpunkte", name: `${P} Gesamtpunkte ${label}`, value: mu, line, direction: dir, market: "TOTAL" };
+      } else {
+        forecast = muT; model = normalChance(dir, line, muT, sd);
+        history = gT.map((x) => x.own);
+        title = `${T} ${short} Punkte ${P}`;
+        pick = { ...base, id: `betano-${game.id}-${period}-TEAM-${T}-${dir}-${line}`, teamAbbreviation: T, type: "Team", name: T, value: muT, line, direction: dir, market: "TEAM" };
+      }
+    } else return [];
+    return [finish({
+      key: pick.id, itemKey: itemKey(item), market: item.market, subject: kind === "total" || draw ? label : T, teamAbbr: draw ? undefined : T, game,
+      label: title, short, odds: l.odds, model, pick, history, forecast, factors: [],
+    })];
+  });
+}
+
 /* ---------- Alles zusammen ---------- */
 export function rateItems(items: Item[], nba: DashboardData) {
   const games = (nba.games ?? []).filter((g) => g.status !== "completed");
@@ -370,7 +481,7 @@ export function rateItems(items: Item[], nba: DashboardData) {
       const g = findGame(item, games);
       const f = g && forecasts.get(g.game.id);
       if (!g || !f) { missing.push(`${MARKETS[item.market].label}: ${item.name || item.match || "?"}`); continue; }
-      rows.push(...gameRows(item, g.game, g.team, f, nba));
+      rows.push(...(periodOfMarket(item.market) ? periodRows(item, g.game, g.team, f, nba) : gameRows(item, g.game, g.team, f, nba)));
     }
   }
   return { rows, missing };

@@ -6,6 +6,8 @@ export type GameResult = {
   gameId: string; state: "pre" | "in" | "post" | "unknown";
   completed: boolean; cancelled: boolean; postponed: boolean;
   teamScores: Record<string, number>; gameTotal?: number;
+  /** Punkte je Viertel (1–4, ohne Verlängerung) je Team */
+  teamQuarters?: Record<string, number[]>;
   players: PlayerBox[];
   /** Verletzt/abwesend gemeldete Spieler – stehen oft gar nicht im Boxscore */
   absent?: { playerId: string; playerName: string; status?: string }[];
@@ -62,11 +64,14 @@ async function loadGame(gameId: string): Promise<GameResult> {
   const cancelled = statusName.includes("cancel");
   const postponed = statusName.includes("postpon");
   const teamScores: Record<string, number> = {};
+  const teamQuarters: Record<string, number[]> = {};
   const teams: LiveTeam[] = [];
   for (const competitor of asArray(competition?.competitors)) {
     const abbreviation = String(competitor?.team?.abbreviation ?? "").toUpperCase();
     const score = statNumber(competitor?.score);
     if (abbreviation && score !== undefined) teamScores[abbreviation] = score;
+    const q = asArray(competitor?.linescores).map((l: any) => Number(l?.value ?? l?.displayValue)).slice(0, 4);
+    if (abbreviation && q.length === 4 && q.every((v) => Number.isFinite(v))) teamQuarters[abbreviation] = q;
     if (abbreviation) teams.push({
       abbreviation,
       name: String(competitor?.team?.displayName ?? competitor?.team?.name ?? abbreviation),
@@ -141,7 +146,7 @@ async function loadGame(gameId: string): Promise<GameResult> {
     ? Object.values(teamScores).reduce((sum, value) => sum + value, 0) : undefined;
   return {
     gameId, state: stateText === "pre" || stateText === "in" || stateText === "post" ? stateText : "unknown",
-    completed, cancelled, postponed, teamScores, gameTotal, players, absent,
+    completed, cancelled, postponed, teamScores, teamQuarters, gameTotal, players, absent,
     detail: status?.type?.shortDetail ?? status?.type?.detail,
     startTime: competition?.date,
     teams,

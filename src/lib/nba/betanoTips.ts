@@ -6,7 +6,9 @@
 import type { DashboardData, NbaGame, GameForecast, TeamSeasonStat } from "./types";
 import { rateItems, type Item, type Row, type LineKind } from "../analyse/nba";
 
-export type BetanoPropLite = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
+export type BetanoPropLite = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number;
+  /** Viertel/Halbzeit (q1–q4, h1, h2) */
+  period?: string };
 export type BetanoEventLite = { league?: string; id: string; home: string; away: string; start: string; props: BetanoPropLite[] };
 
 /** Betano-Linien eines oder mehrerer NBA-Spiele in das Analyse-Format bringen */
@@ -15,9 +17,10 @@ export function betanoItems(events: BetanoEventLite[]): Item[] {
   for (const e of events.filter((x) => (x.league ?? "nba") === "nba")) for (const p of e.props) {
     const game = p.type === "game";
     // Gesamtpunkte haben kein Team – Spiel als Name, damit jedes Spiel eine eigene Gruppe bekommt
-    const name = game ? (p.market === "total" ? `${e.home} - ${e.away}` : p.team) : p.player ?? "";
-    const k = `${e.id}|${p.market}|${name}`;
-    const it: Item = map.get(k) ?? { type: game ? "game" : "player", market: p.market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
+    const market = p.period ? `${p.period}_${p.market}` : p.market;
+    const name = game ? (p.market === "total" || p.team === "Unentschieden" ? `${p.team === "Unentschieden" ? "Unentschieden " : ""}${e.home} - ${e.away}` : p.team) : p.player ?? "";
+    const k = `${e.id}|${market}|${name}`;
+    const it: Item = map.get(k) ?? { type: game ? "game" : "player", market, name, team: p.team, match: `${e.home} - ${e.away}`, lines: [] };
     if (!it.lines.some((l) => l.kind === p.kind && l.value === p.value)) it.lines.push({ kind: p.kind as LineKind, value: p.value, odds: p.odds });
     map.set(k, it);
   }
