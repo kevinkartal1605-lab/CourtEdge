@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+(async () => {
 const sport = process.argv[2] as "Fußball" | "Eishockey" | "NFL";
 const data = JSON.parse(readFileSync("out.json", "utf8"));
 (globalThis as any).fetch = async () => ({ ok: true, json: async () => data });
@@ -22,3 +23,5 @@ for (const leg of legs) {
   for (const r of m.reasons) console.log("  -", r.seg.map((s: any) => typeof s === "string" ? s : s.b).join(""));
   console.log("  Kacheln:", m.games.map((t) => `${t.val}${t.ok ? "✓" : "✗"} ${t.ha} ${t.opp} ${t.date}${t.without ? " ohne " + t.without : ""}${m.logos[t.opp] ? "" : " (kein Logo)"}`).join(" | "));
 }
+
+})();
