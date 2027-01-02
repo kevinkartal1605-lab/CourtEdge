@@ -65,7 +65,8 @@ jobs:
               h, a = m["home"]["team"], m["away"]["team"]
               teams.update([h["id"], a["id"]])
               out.append({"id": m["eventId"], "l": m["league"]["slug"], "d": m["date"], "h": h["name"], "a": a["name"], "hi": h["id"], "ai": a["id"],
-                          "hg": m["home"].get("avgGoalsFor"), "ag": m["away"].get("avgGoalsFor"), "hc": m["home"].get("avgGoalsAgainst"), "ac": m["away"].get("avgGoalsAgainst")})
+                          "hg": m["home"].get("avgGoalsFor"), "ag": m["away"].get("avgGoalsFor"), "hc": m["home"].get("avgGoalsAgainst"), "ac": m["away"].get("avgGoalsAgainst"),
+                          **({"rh": m["model"]["lh"], "ra": m["model"]["la"], "p1": m["model"]["h1"]} if m.get("model") else {})})
           pl = [{"id": p["id"], "n": p["name"], "t": p["teamId"], "gp": p.get("gamesPlayed", 0), "g": p.get("goals", 0)}
                 for p in d.get("players", []) if p.get("teamId") in teams and p.get("gamesPlayed")]
           json.dump({"at": int(now), "games": out, "players": pl}, open("fixtures.json", "w"), separators=(",", ":"))

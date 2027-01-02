@@ -189,4 +189,6 @@ export default function SportKombi({ onSaved, onOpenPlayer, teams = [], introTex
   );
 }
 
-export type KombiCandidate = { leg: SlipLeg; p: number; games: number };
+export type KombiCandidate = { leg: SlipLeg; p: number; games: number;
+  /** Treffer in den letzten Spielen; model = Chance kommt aus dem Tor-Modell */
+  hits?: number; model?: boolean };

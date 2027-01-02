@@ -7,6 +7,9 @@ import { AddToSlip } from "./SportSlip";
 import { useSportSlip } from "./useSportSlip";
 import { GameStar } from "./FavButtons";
 import type { KombiCandidate } from "./SportKombi";
+import { buildSportTipModel, canAnalyseSportLeg } from "./sportTip";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
+import type { TipModel } from "@/components/courtvision/tipModel";
 import type { LegResult, SettleSport } from "@/lib/sport/settle";
 import type { FavSport } from "@/lib/favorites/stats";
 
@@ -134,6 +137,8 @@ function GameDetail({ game, sport, favSport, unit, onOpenTeam }: {
   const tips = useMemo(() => [...game.tips].filter((t) => t.games >= 5).sort((a, b) => b.p - a.p).slice(0, 6), [game.tips]);
   const now = Date.now();
   const canAdd = Date.parse(game.date) > now;
+  const [tipModel, setTipModel] = useState<TipModel | null>(null);
+  const openTip = async (t: KombiCandidate) => { const m = await buildSportTipModel({ ...t.leg, rate: t.p }); if (m) setTipModel(m); };
 
   const teamHead = (t: MatchupTeam) => (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
@@ -209,6 +214,7 @@ function GameDetail({ game, sport, favSport, unit, onOpenTeam }: {
         </section>
       )}
 
+      {tipModel && <TipAnalysis model={tipModel} onClose={() => setTipModel(null)} />}
       {tips.length > 0 && (
         <section style={panel}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -222,8 +228,15 @@ function GameDetail({ game, sport, favSport, unit, onOpenTeam }: {
               <div key={t.leg.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
                 <span style={{ minWidth: 40, textAlign: "center", ...display, fontSize: 26, color: rc ?? (t.p >= 80 ? C.win : t.p >= 70 ? C.gold : C.loss) }}>{t.p}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ ...display, fontSize: 20, color: rc }}>{t.leg.label}</div>
-                  <div style={{ fontSize: 12, color: C.muted }}>{Math.round((t.p / 100) * t.games)}/{t.games} Spiele getroffen{t.leg.odds ? ` · Quote ${odd(t.leg.odds)}` : ""}</div>
+                  <div role={canAnalyseSportLeg(t.leg) ? "button" : undefined} onClick={canAnalyseSportLeg(t.leg) ? () => void openTip(t) : undefined}
+                    style={{ ...display, fontSize: 20, color: rc, cursor: canAnalyseSportLeg(t.leg) ? "pointer" : undefined }}>
+                    {t.leg.label}{canAnalyseSportLeg(t.leg) && <span style={{ fontSize: 14, color: C.muted }}> · Analyse ›</span>}
+                  </div>
+                  <div style={{ fontSize: 12, color: C.muted }}>
+                    {t.leg.odds ? `Quote ${odd(t.leg.odds)} · ` : ""}
+                    {t.model ? `${t.hits ?? Math.round((t.p / 100) * t.games)}/${t.games} zuletzt` : `${Math.round((t.p / 100) * t.games)}/${t.games} Spiele getroffen`}
+                    {t.leg.odds && t.p * t.leg.odds > 100 ? <span style={{ color: C.win }}> · Wert +{Math.round(t.p * t.leg.odds - 100)} %</span> : null}
+                  </div>
                   {r?.hit !== undefined && <div style={{ fontSize: 12, fontWeight: 800, color: rc }}>{r.hit ? "✓ Getroffen" : "✗ Nicht getroffen"}{r.text ? ` · Ergebnis ${r.text}` : ""}</div>}
                 </div>
                 {canAdd && <AddToSlip leg={t.leg} />}

@@ -24,6 +24,7 @@ import { LayoutDashboard, Radio, Swords, Layers3, BarChart3, Users, Trophy } fro
 import { teamLineSpec, playerLineSpec, over, under, atLeast, equals, both as all2, negate, homeWins, awayWins, draw } from "@/lib/sport/settle";
 import MarketBoard, { flattenBoard, ladder, rateOf, signedLine, yesNo, type BoardGroup, type MatchMeta } from "@/components/sport/MarketBoard";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
+import { footballScenarios, needsHalves, specChance, type Scenario } from "@/lib/sport/scoreModel";
 import type { FootballPlayer, FootballSnapshot, LeagueData, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamSeason, UpcomingMatch } from "@/lib/football/types";
 
 const C = {
@@ -47,7 +48,31 @@ const metaOf = (m: UpcomingMatch): MatchMeta => ({ sport: "Fußball", eventId: m
 
 const short = (name: string) => (name.length > 16 ? name.split(" ").filter((w) => w.length > 2)[0] ?? name : name);
 
+const modelCache = new Map<string, { base: Scenario[]; halves?: Scenario[] }>();
+/** Markt-Chancen aus dem Tor-Modell (Saison-Test: genauer als Trefferquoten); Ecken/Karten bleiben Trefferquote */
+function withModel(m: UpcomingMatch, groups: BoardGroup[]): BoardGroup[] {
+  const md = m.model;
+  if (!md?.lh || !md.la) return groups;
+  const key = `${m.eventId}|${md.lh}|${md.la}|${md.h1}`;
+  let sc = modelCache.get(key);
+  if (!sc) { sc = { base: footballScenarios(md.lh, md.la, md.h1) }; modelCache.set(key, sc); }
+  const cache = sc;
+  return groups.map((g) => ({ ...g, options: g.options.map((o) => {
+    if (!o.spec) return o;
+    const half = needsHalves(o.spec);
+    if (half && !cache.halves) cache.halves = footballScenarios(md.lh, md.la, md.h1, true);
+    const model = specChance(o.spec, half ? cache.halves! : cache.base);
+    return model === undefined ? o : { ...o, model };
+  }).map((o) => (o.model === undefined && o.rate?.games
+    // Ecken/Karten (nicht im Tor-Modell): Trefferquote vorsichtig zur Mitte ziehen – 10/10 heißt nicht 100 %
+    ? { ...o, model: (o.rate.hits + 2) / (o.rate.games + 4) } : o)) }));
+}
+
 function groupsFor(m: UpcomingMatch): BoardGroup[] {
+  return withModel(m, rawGroupsFor(m));
+}
+
+function rawGroupsFor(m: UpcomingMatch): BoardGroup[] {
   const H = m.home.matches;
   const A = m.away.matches;
   const both = [...H, ...A];
@@ -121,11 +146,11 @@ function groupsFor(m: UpcomingMatch): BoardGroup[] {
   return groups.filter((g) => g.options.some((x) => x.rate));
 }
 
-type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg };
+type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg; model: boolean };
 
 export function candidatesFor(match: UpcomingMatch): Candidate[] {
   return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
-    match, label: `${x.group.title}: ${x.option.text}`, rate: x.option.rate as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
+    match, label: `${x.group.title}: ${x.option.text}`, rate: (x.option.rate ?? { hits: 0, games: 0 }) as Rate, p: x.p, odds: x.option.odds, leg: x.leg, model: x.option.model !== undefined,
   }));
 }
 
@@ -155,9 +180,13 @@ const poisson = (l: number, k: number) => { let p = Math.exp(-l); for (let i = 1
 /** Erwartete Tore aus Offensive (eigene Tore) × Abwehr (Gegentore des Gegners), Heimvorteil, Poisson */
 function projectMatch(m: UpcomingMatch, leagueAvg: number): FProj | null {
   const h = m.home, a = m.away;
-  if (h.avgGoalsFor === null || a.avgGoalsFor === null || h.avgGoalsAgainst === null || a.avgGoalsAgainst === null) return null;
-  const lh = Math.max(0.2, (h.avgGoalsFor * a.avgGoalsAgainst) / leagueAvg * 1.1);
-  const la = Math.max(0.2, (a.avgGoalsFor * h.avgGoalsAgainst) / leagueAvg * 0.9);
+  let lh: number, la: number;
+  if (m.model?.lh && m.model.la) { lh = m.model.lh; la = m.model.la; } // getestetes Saison-Modell
+  else {
+    if (h.avgGoalsFor === null || a.avgGoalsFor === null || h.avgGoalsAgainst === null || a.avgGoalsAgainst === null) return null;
+    lh = Math.max(0.2, (h.avgGoalsFor * a.avgGoalsAgainst) / leagueAvg * 1.1);
+    la = Math.max(0.2, (a.avgGoalsFor * h.avgGoalsAgainst) / leagueAvg * 0.9);
+  }
   let p1 = 0, px = 0, p2 = 0, o25 = 0, btts = 0;
   for (let x = 0; x <= 10; x++) for (let y = 0; y <= 10; y++) {
     const p = poisson(lh, x) * poisson(la, y);
@@ -914,7 +943,7 @@ export default function FootballDashboard() {
         eventId: m.eventId, date: m.date, league: m.league.slug, leagueName: m.league.name, home: teamOf(m.home), away: teamOf(m.away),
         projection: p ? { home: p.home, away: p.away, homeWin: p.p1, draw: p.px, awayWin: p.p2 } : undefined,
         odds: m.odds ? { provider: m.odds.provider, home: m.odds.home, draw: m.odds.draw, away: m.odds.away, line: m.odds.overUnder, over: m.odds.over, under: m.odds.under } : undefined,
-        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })),
+        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games, hits: c.rate.hits, model: c.model })),
         meta: metaOf(m), groups: groupsFor(m),
       };
     });

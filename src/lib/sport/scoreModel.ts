@@ -70,3 +70,34 @@ export function specChance(spec: Spec | undefined, scenarios: Scenario[]): numbe
 
 /** Nutzt die Regel Drittel-Werte? */
 export const needsP1 = (spec?: Spec) => !!spec?.all?.some((c) => /P1/.test(c.e));
+
+/**
+ * Alle Spielausgänge Fußball (Saison-Test Jan. 2027, siehe lib/football/build.ts).
+ * lh/la: erwartete Tore, h1: Anteil der Tore in der 1. Halbzeit. Mit Halbzeit-Werten (H1*, S2*)
+ * wird jedes Ergebnis zusätzlich auf die Halbzeiten aufgeteilt.
+ */
+export function footballScenarios(lh: number, la: number, h1 = 0.44, withHalves = false): Scenario[] {
+  const MAX = 9;
+  const out: Scenario[] = [];
+  let total = 0;
+  for (let x = 0; x <= MAX; x++) for (let y = 0; y <= MAX; y++) total += poisson(lh, x) * poisson(la, y);
+  for (let x = 0; x <= MAX; x++) for (let y = 0; y <= MAX; y++) {
+    const p = (poisson(lh, x) * poisson(la, y)) / total;
+    if (p < 1e-6) continue;
+    const base: Record<string, number> = {};
+    put(base, "", x, y);
+    if (!withHalves) { out.push({ p, v: base }); continue; }
+    for (let a = 0; a <= x; a++) for (let b = 0; b <= y; b++) {
+      const pp = p * binom(x, a, h1) * binom(y, b, h1);
+      if (pp < 1e-7) continue;
+      const v = { ...base };
+      put(v, "H1", a, b);
+      put(v, "S2", x - a, y - b);
+      out.push({ p: pp, v });
+    }
+  }
+  return out;
+}
+
+/** Nutzt die Regel Halbzeit-Werte? */
+export const needsHalves = (spec?: Spec) => !!spec?.all?.some((c) => /H1|S2/.test(c.e));

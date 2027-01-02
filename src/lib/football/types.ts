@@ -60,6 +60,8 @@ export type UpcomingMatch = {
   home: TeamForm;
   away: TeamForm;
   odds?: MatchOdds;
+  /** Tor-Prognose (Saison-Test Jan. 2027): erwartete Tore Heim/Gast und Anteil der Tore in der 1. Halbzeit */
+  model?: { lh: number; la: number; h1: number };
 };
 
 export type Standing = {

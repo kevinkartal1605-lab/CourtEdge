@@ -89,8 +89,9 @@ export function footRows(events: FootEvent[], fixtures: Fixtures | null): Row[] 
     const out: Row[] = [];
     for (const ev of events) {
       const fx = fixtures?.games.find((g) => sameTeam(g.h, ev.home) && sameTeam(g.a, ev.away));
-      const lh = fx?.hg != null && fx?.ac != null ? (fx.hg + fx.ac) / 2 : undefined;
-      const la = fx?.ag != null && fx?.hc != null ? (fx.ag + fx.hc) / 2 : undefined;
+      // Tor-Modell aus dem Saison-Test (rh/ra), sonst die alte Schätzung aus den letzten Spielen
+      const lh = fx?.rh ? fx.rh : fx?.hg != null && fx?.ac != null ? (fx.hg + fx.ac) / 2 : undefined;
+      const la = fx?.ra ? fx.ra : fx?.ag != null && fx?.hc != null ? (fx.ag + fx.hc) / 2 : undefined;
       const res = lh !== undefined && la !== undefined ? outcome(lh, la) : undefined;
       const espn = FOOT_LEAGUES.find((l) => l.id === ev.league)?.espn;
       const base = { sport: "Fußball" as const, eventId: fx?.id ?? `betano:${ev.id}`, date: ev.start, matchLabel: `${ev.home} - ${ev.away}`, league: espn };

@@ -115,11 +115,11 @@ function rawGroupsFor(m: UpcomingMatch): BoardGroup[] {
   return groups.filter((g) => g.options.some((x) => x.rate));
 }
 
-type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg };
+type Candidate = { match: UpcomingMatch; label: string; team?: string; rate: Rate; p: number; odds?: number; leg: SlipLeg; model: boolean };
 
 export function candidatesFor(match: UpcomingMatch): Candidate[] {
   return flattenBoard(metaOf(match), groupsFor(match)).map((x) => ({
-    match, label: `${x.group.title}: ${x.option.text}`, rate: (x.option.rate ?? { hits: 0, games: 0 }) as Rate, p: x.p, odds: x.option.odds, leg: x.leg,
+    match, label: `${x.group.title}: ${x.option.text}`, rate: (x.option.rate ?? { hits: 0, games: 0 }) as Rate, p: x.p, odds: x.option.odds, leg: x.leg, model: x.option.model !== undefined,
   }));
 }
 
@@ -728,7 +728,7 @@ export default function HockeyDashboard() {
         eventId: m.eventId, date: m.date, home: teamOf(m.home), away: teamOf(m.away),
         projection: p ? { home: p.homeGoals, away: p.awayGoals, homeWin: p.homeWin, awayWin: p.awayWin } : undefined,
         odds: m.odds ? { provider: m.odds.provider, home: m.odds.home, away: m.odds.away, line: m.odds.overUnder, over: m.odds.over, under: m.odds.under } : undefined,
-        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games })),
+        tips: candidatesFor(m).map((c) => ({ leg: c.leg, p: c.p, games: c.rate.games, hits: c.rate.hits, model: c.model })),
         meta: metaOf(m), groups: groupsFor(m),
         extra: <ScorerPicks eventId={m.eventId} title="Torschützen-Prognose" />,
       };
