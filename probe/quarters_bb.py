@@ -11,9 +11,9 @@ def find_keys(o, pat, path="", out=None, depth=0):
     elif isinstance(o, list):
         for i, v in enumerate(o[:3]): find_keys(v, pat, f"{path}[{i}]", out, depth + 1)
     return out
-PAT = r"quarter|period|q[1-4]\b|parzial|linescore|partial|viertel"
+PAT = r"quarter|period|q[1-4]|quarto|parzial|linescore|partial|viertel|tempo|score"
 print("Cache-Dateien:", len(os.listdir(C)) if os.path.isdir(C) else 0)
-el = sorted(glob.glob(f"{C}/E2026_*.json"))[-1:]
+el = []
 for f in el:
     b = json.load(open(f)); print("\nEL", f, "Schlüssel:", list(b.keys())[:20]); print(find_keys(b, PAT)[:6])
 import bbeu_snapshot as S
@@ -23,13 +23,17 @@ for pref, fn, site in (("bbl_", "bbl", S.BBL_SITE + "/spiele/{}"), ("lba_", "lba
     gid = os.path.basename(fs[-1])[len(pref):-5]
     try:
         pp, html = S.page_props(site.format(gid))
+        if fn == "lba": print("LBA match keys:", sorted((pp.get("game") or {}).get("match", {}).keys())); print("LBA game keys:", sorted((pp.get("game") or {}).keys()))
         print(f"\n{fn} {gid}:", find_keys(pp, PAT)[:10])
     except Exception as e: print(fn, "Fehler", e)
 gs = sorted(glob.glob(f"{C}/gbl2_*.json"))
 if gs:
     gid = os.path.basename(gs[-1])[5:-5]
     h = S.gbl_get(f"{S.GBL_SITE}/EsakegameView?idgame={gid}&mode=3")
-    i = h.lower().find("quarter"); j = h.find("1st")
+    txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", h))
+    k = txt.find("ANALYTIC")
+    print("GBL Text vor ANALYTIC:", txt[max(0, k - 1500):k][:1500])
+    i = h.lower().find("quarter")
     print("\nGBL", gid, "quarter@", i, re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h[max(0, i - 300): i + 900]))[:700] if i >= 0 else "")
     h2 = S.gbl_get(f"{S.GBL_SITE}/EsakegameView?idgame={gid}&mode=1")
     i = h2.lower().find("quarter")
