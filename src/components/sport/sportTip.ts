@@ -147,7 +147,10 @@ const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 function mentions(text: string, t: Team): boolean {
   const x = norm(text);
   if (x.includes(norm(t.name))) return true;
-  if (t.abbr.length >= 3 && new RegExp(`(^|[^A-Za-z])${t.abbr}([^A-Za-z]|$)`).test(text)) return true;
+  // Kürzel oder kurzer Namensteil als ganzes Wort („Ulm +7,5“ → ratiopharm ulm)
+  const word = (w: string) => w.length >= 3 && new RegExp(`(^|[^a-z0-9])${w.replace(/[^a-z0-9]/g, "")}([^a-z0-9]|$)`).test(x);
+  if (word(norm(t.abbr))) return true;
+  if (norm(t.name).split(/\s+/).some((w) => w.length >= 3 && !["the", "club", "basket", "basketball"].includes(w) && word(w))) return true;
   return norm(t.name).split(/\s+/).some((w) => w.length >= 5 && x.includes(w));
 }
 
@@ -261,7 +264,10 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   const last10 = rows.slice(0, 10);
   const isOpp = (g: TGame) => g.oppName === opp.abbr || norm(g.oppName) === norm(opp.name);
   const duels = rows.filter((x) => isOpp(x.g));
-  const score = (g: TGame) => `${g.gf}:${g.ga}`;
+  // Viertel/Halbzeit-Tipp (Basketball): Kacheln zeigen den Spielstand in diesem Abschnitt
+  const per = /(?:^|[^A-Z0-9])(Q[1-4]|H1|S2)[HADT]\b/.exec(ex)?.[1];
+  const segIdx = per ? ({ Q1: [0], Q2: [1], Q3: [2], Q4: [3], H1: [0, 1], S2: [2, 3] } as Record<string, number[]>)[per] : undefined;
+  const score = (g: TGame) => (segIdx && g.q && g.qa ? `${segIdx.reduce((a, i) => a + g.q![i], 0)}:${segIdx.reduce((a, i) => a + g.qa![i], 0)}` : `${g.gf}:${g.ga}`);
   const rs: (TipReason & { w: number })[] = [];
   const hAll = rows.filter((x) => x.r.hit).length;
   if (rows.length > last10.length) rs.push({ w: 5, good: hAll / rows.length >= 0.6, seg: ["Ganze Saison: ", B(`${hAll} von ${rows.length}`), ` Spielen getroffen (${Math.round((hAll / rows.length) * 100)} %).`] });
