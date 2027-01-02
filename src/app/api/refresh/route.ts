@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  */
 const REPO = "kevinkartal1605-lab/courtedge";
 const JOBS: Record<string, { workflow: string; maxAgeMin: number }> = {
-  nba: { workflow: "espn-snapshot.yml", maxAgeMin: 30 },
+  nba: { workflow: "espn-snapshot.yml", maxAgeMin: 10 }, // dauert nur ~20 s – Verletzungen so frisch wie möglich
   nhl: { workflow: "nhl-snapshot.yml", maxAgeMin: 60 },
   nfl: { workflow: "nfl-snapshot.yml", maxAgeMin: 60 },
   soccer: { workflow: "football-snapshot.yml", maxAgeMin: 180 }, // dauert lange und kostet viele Minuten
