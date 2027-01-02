@@ -26,7 +26,7 @@ export type Player = { n: string; t: string; log: Log[];
   wo?: Record<string, string[]>; ws?: WithoutSplit[]; season?: { all: SeasonLine | null; H: SeasonLine | null; A: SeasonLine | null }; proj: { pts: number; reb: number; ast: number; tpm: number; min: number; minSeason: number; sdPts: number; sdReb: number; sdAst: number; games: number } };
 export type Game = { id: string; gc: number; date: string; round?: number; home: string; away: string; projHome: number; projAway: number; players: { home: string[]; away: string[] } };
 export type TableRow = { t: string; w: number; l: number; pf: number; pa: number; f: string };
-export type Comp = { table?: TableRow[]; name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number, ("H" | "A")?][]> };
+export type Comp = { table?: TableRow[]; name: string; season: string; teams: Record<string, { name: string; crest?: string }>; upcoming: Game[]; recent: { id: string; date: string; home: string; away: string; hs: number; as: number }[]; players: Record<string, Player>; teamLog: Record<string, [string, string, number, number, ("H" | "A")?, number[]?, number[]?][]> };
 export type Data = { at: number; comps: Record<string, Comp> };
 
 type View = "overview" | "live" | "games" | "players" | "teams" | "combined" | "slips";

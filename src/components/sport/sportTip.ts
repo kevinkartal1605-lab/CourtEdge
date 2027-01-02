@@ -14,17 +14,20 @@ import type { TipGame, TipModel, TipReason } from "@/components/courtvision/tipM
 import type { FootballSnapshot, TeamMatch } from "@/lib/football/types";
 import type { NhlSnapshot, NhlTeamGame } from "@/lib/nhl/types";
 import type { NflSnapshot, NflTeamGame } from "@/lib/nfl/types";
+import type { Data as BbData } from "@/app/bb-eu/BbEuDashboard";
 
-type SportKey = "Fußball" | "Eishockey" | "NFL";
-const API: Record<SportKey, string> = { "Fußball": "/api/football", "Eishockey": "/api/nhl", "NFL": "/api/nfl" };
-const EMOJI: Record<SportKey, string> = { "Fußball": "⚽", "Eishockey": "🏒", "NFL": "🏈" };
+type SportKey = "Fußball" | "Eishockey" | "NFL" | "BB EU";
+const API: Record<SportKey, string> = { "Fußball": "/api/football", "Eishockey": "/api/nhl", "NFL": "/api/nfl", "BB EU": "/api/bbeu" };
+const EMOJI: Record<SportKey, string> = { "Fußball": "⚽", "Eishockey": "🏒", "NFL": "🏈", "BB EU": "🏀" };
 const cache = new Map<string, Promise<unknown>>();
 const load = <T,>(url: string): Promise<T | null> => {
   if (!cache.has(url)) cache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   return cache.get(url) as Promise<T | null>;
 };
 
-export const canAnalyseSportLeg = (leg: SlipLeg) => (leg.sport === "Fußball" || leg.sport === "Eishockey" || leg.sport === "NFL") && !!leg.spec?.all?.length;
+export const canAnalyseSportLeg = (leg: SlipLeg) => !!leg.spec?.all?.length && (leg.sport === "Fußball" || leg.sport === "Eishockey" || leg.sport === "NFL"
+  // BB Int.: Team-Tipps hier, Spieler-Tipps über die eigene Basketball-Karte
+  || (leg.sport === "BB EU" && !leg.spec.all.some((c) => c.e.startsWith("P:"))));
 
 /* ---------- einheitliche Sicht auf Teams, Spiele und Spieler ---------- */
 type Team = { id: string; name: string; abbr: string; logo?: string };
@@ -34,6 +37,8 @@ type TGame = {
   gf: number; ga: number;
   h1f?: number | null; h1a?: number | null; p1f?: number | null; p1a?: number | null;
   rf?: number | null; ra?: number | null; cf?: number | null; ca?: number | null; yf?: number | null; ya?: number | null; ot?: boolean;
+  /** Basketball: Viertel eigene / Gegner */
+  q?: number[]; qa?: number[];
 };
 type PGame = { eventId: string; date: string; oppName: string; home: boolean; logo?: string; without?: string[]; stat: Record<string, number | null> };
 type PPlayer = { id: string; name: string; teamId: string; img?: string; games: PGame[] };
@@ -94,6 +99,24 @@ const fromNfl = (d: NflSnapshot): World => {
   };
 };
 
+/** BB Int.: Teams, Spiele und Team-Protokoll aus dem Wettbewerb, in dem das Spiel liegt */
+const fromBb = (d: BbData, eventId: string): World | null => {
+  const comp = Object.values(d.comps ?? {}).find((c) => c.upcoming.some((g) => g.id === eventId));
+  if (!comp) return null;
+  const abbr = (code: string, name: string) => (/^[A-Z]{2,4}$/.test(code) ? code : name.replace(/[^A-Za-zÄÖÜäöü ]/g, "").split(" ").filter((w) => w.length > 2).pop()?.slice(0, 3).toUpperCase() ?? code.slice(0, 3));
+  const teams = new Map<string, Team>(Object.entries(comp.teams).map(([code, t]) => [code, { id: code, name: t.name, abbr: abbr(code, t.name), logo: t.crest }]));
+  const team = (code: string) => teams.get(code) ?? { id: code, name: code, abbr: code.slice(0, 3) };
+  return {
+    upcoming: comp.upcoming.map((g) => ({ eventId: g.id, date: g.date, home: team(g.home), away: team(g.away) })),
+    teamGames: (id) => (comp.teamLog[id] ?? []).map((r) => ({
+      eventId: `${r[0]}|${r[1]}`, date: r[0], oppName: team(r[1]).name, home: r[4] !== "A", gf: r[2], ga: r[3], rf: r[2], ra: r[3], ot: false,
+      q: Array.isArray(r[5]) && r[5].length === 4 ? r[5] : undefined, qa: Array.isArray(r[6]) && r[6].length === 4 ? r[6] : undefined,
+    })),
+    teams: [...teams.values()],
+    players: [],
+  };
+};
+
 /* ---------- Regel auf ein vergangenes Spiel anwenden ---------- */
 /** Werte eines vergangenen Team-Spiels, so belegt, als hätte das Team auf Seite `side` gespielt */
 function teamVars(g: TGame, side: "home" | "away"): Record<string, number> {
@@ -108,6 +131,10 @@ function teamVars(g: TGame, side: "home" | "away"): Record<string, number> {
   put("H1", g.h1f, g.h1a);
   if (g.h1f != null && g.h1a != null) put("S2", g.gf - g.h1f, g.ga - g.h1a);
   put("P1", g.p1f, g.p1a);
+  if (g.q && g.qa) {
+    for (let i = 0; i < 4; i++) put(`Q${i + 1}`, g.q[i], g.qa[i]);
+    if (g.h1f == null) { put("H1", g.q[0] + g.q[1], g.qa[0] + g.qa[1]); put("S2", g.q[2] + g.q[3], g.qa[2] + g.qa[3]); }
+  }
   if (g.cf != null && g.ca != null) { v.CH = side === "home" ? g.cf : g.ca; v.CA = side === "home" ? g.ca : g.cf; v.CT = g.cf + g.ca; }
   if (g.yf != null && g.ya != null) v.YT = g.yf + g.ya;
   v.OT = g.ot ? 1 : 0;
@@ -120,6 +147,7 @@ const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 function mentions(text: string, t: Team): boolean {
   const x = norm(text);
   if (x.includes(norm(t.name))) return true;
+  if (t.abbr.length >= 3 && new RegExp(`(^|[^A-Za-z])${t.abbr}([^A-Za-z]|$)`).test(text)) return true;
   return norm(t.name).split(/\s+/).some((w) => w.length >= 5 && x.includes(w));
 }
 
@@ -133,9 +161,10 @@ const lastNameOf = (n: string) => n.split(" ").slice(1).join(" ") || n;
 export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null> {
   const sport = leg.sport as SportKey;
   if (!API[sport] || !leg.spec?.all?.length) return null;
-  const raw = await load<unknown>(API[sport]);
+  const raw = await load<unknown>(sport === "BB EU" && /^NCAA_/.test(String(leg.eventId)) ? "/api/bbeu?with=ncaa" : API[sport]);
   if (!raw) return null;
-  const w = sport === "Fußball" ? fromFootball(raw as FootballSnapshot) : sport === "Eishockey" ? fromNhl(raw as NhlSnapshot) : fromNfl(raw as NflSnapshot);
+  const w = sport === "BB EU" ? fromBb(raw as BbData, leg.eventId) : sport === "Fußball" ? fromFootball(raw as FootballSnapshot) : sport === "Eishockey" ? fromNhl(raw as NhlSnapshot) : fromNfl(raw as NflSnapshot);
+  if (!w) return null;
   const up = w.upcoming.find((u) => u.eventId === leg.eventId);
   if (!up?.home || !up?.away) return null;
   const spec = leg.spec;
@@ -224,7 +253,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   const ex = exprsOf(spec);
   let side: "home" | "away" = "home";
   if (mentions(text, up.away) && !mentions(text, up.home)) side = "away";
-  else if (!mentions(text, up.home) && /(^|[^A-Z0-9])(R|H1|S2|P1)?A\b|CA\b/.test(ex) && !/(^|[^A-Z0-9])(R|H1|S2|P1)?[HD]\b|CH\b/.test(ex)) side = "away";
+  else if (!mentions(text, up.home) && /(^|[^A-Z0-9])(R|H1|S2|P1|Q[1-4])?A\b|CA\b/.test(ex) && !/(^|[^A-Z0-9])(R|H1|S2|P1|Q[1-4])?[HD]\b|CH\b/.test(ex)) side = "away";
   const own = side === "home" ? up.home : up.away, opp = side === "home" ? up.away : up.home;
   const games = w.teamGames(own.id);
   const rows = games.map((g) => ({ g, r: evalSpec(spec, teamVars(g, side)) })).filter((x): x is { g: TGame; r: NonNullable<ReturnType<typeof evalSpec>> } => !!x.r);
@@ -254,14 +283,14 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
   const gf5 = avg(rows.slice(0, 5).map((x) => x.g.gf)), gfAll = avg(rows.map((x) => x.g.gf));
   if (rows.length >= 8 && Math.abs(gf5 - gfAll) >= Math.max(0.3, gfAll * 0.15)) {
     const upF = gf5 > gfAll;
-    rs.push({ w: 4, good: true, seg: [`Form: ${own.name} erzielt zuletzt `, B(`${de(gf5)}`), ` ${sport === "NFL" ? "Punkte" : "Tore"} pro Spiel – ${upF ? "mehr" : "weniger"} als im Schnitt (${de(gfAll)}).`] });
+    rs.push({ w: 4, good: true, seg: [`Form: ${own.name} erzielt zuletzt `, B(`${de(gf5)}`), ` ${sport === "NFL" || sport === "BB EU" ? "Punkte" : "Tore"} pro Spiel – ${upF ? "mehr" : "weniger"} als im Schnitt (${de(gfAll)}).`] });
   }
   const tile = (x: (typeof rows)[number]): TipGame => ({ val: score(x.g), ok: x.r.hit, ha: x.g.home ? "vs" : "@", opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: isOpp(x.g) });
   const logos: Record<string, string | undefined> = { [own.abbr]: own.logo, [opp.abbr]: opp.logo, [up.home.abbr]: up.home.logo, [up.away.abbr]: up.away.logo };
   for (const x of rows) logos[abbrOf(x.g.oppName)] = logoOf(x.g.oppName);
   for (const x of oppList) logos[abbrOf(x.g.oppName)] = logoOf(x.g.oppName);
   // Tipp auf beide Teams (z. B. Tore Gesamt): Spiel als Titel
-  const both = !/(^|[^A-Z0-9])(R|H1|S2|P1)?[HAD]\b|C[HA]\b/.test(ex);
+  const both = !/(^|[^A-Z0-9])(R|H1|S2|P1|Q[1-4])?[HAD]\b|C[HA]\b/.test(ex);
   return {
     ...common, name: both ? `${up.home.name} – ${up.away.name}` : own.name, lastName: both ? "diesen Tipp" : own.name, team: own.abbr, img: own.logo, logos,
     opp: opp.abbr, oppName: opp.name, what, target: what, word: leg.market ?? what, unit: "", yesNo: true,
@@ -269,7 +298,7 @@ export async function buildSportTipModel(leg: SlipLeg): Promise<TipModel | null>
     duel: duels[0] ? { val: score(duels[0].g), ok: duels[0].r.hit, date: dayOf(duels[0].g.date) } : undefined,
     duels: duels.length > 1 ? duels.slice(0, 5).map(tile) : undefined,
     reasons: rs.sort((a, b) => b.w - a.w).slice(0, 5).map(({ seg, good }) => ({ seg, good })),
-    forecast: undefined, games: last10.map(tile), seasonAvg: undefined, seasonLabel: "", seasonGames: undefined,
+    forecast: Number.isFinite(leg.projection) ? leg.projection : undefined, games: last10.map(tile), seasonAvg: undefined, seasonLabel: "", seasonGames: undefined,
     oppGames: oppList.map((x) => ({ val: score(x.g), ok: x.r?.hit, ha: x.g.home ? "vs" as const : "@" as const, opp: abbrOf(x.g.oppName), date: dayOf(x.g.date), vsOpp: x.g.oppName === own.abbr || norm(x.g.oppName) === norm(own.name) })),
     oppNote: "Grün = der Tipp wäre in dem Spiel aufgegangen (gegen den damaligen Gegner).",
   };

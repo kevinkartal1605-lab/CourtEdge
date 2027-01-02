@@ -9,7 +9,8 @@ import { atLeast, equals, over, under, type Spec } from "@/lib/sport/settle";
 import { normalCdf } from "@/lib/nba/picks";
 import { rate, BB_SD, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
 import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
-import { buildBbTipModel } from "@/components/courtvision/tipModel";
+import { buildBbTipModel, type TipModel } from "@/components/courtvision/tipModel";
+import { buildSportTipModel, canAnalyseSportLeg } from "@/components/sport/sportTip";
 
 /**
  * Euroleague/Eurocup-Linien von Betano in der Analyse. Bewertet mit den kostenlosen BB-EU-Daten:
@@ -31,6 +32,18 @@ const MARKETS = [
   { id: "total", label: "Gesamtpunkte" },
   { id: "team_total", label: "Teampunkte" },
 ];
+
+/** Letzte 10 Werte eines Teams für Spiel-Märkte (für Schein-Anzeige): Differenz, Gesamt oder eigene Punkte */
+function teamHist(comp: Comp, code: string, kind: string, idx?: number[]): number[] {
+  return (comp.teamLog[code] ?? []).slice(0, 10).flatMap((r: any) => {
+    let own = r[2], opp = r[3];
+    if (idx) {
+      if (!Array.isArray(r[5]) || !Array.isArray(r[6])) return [];
+      own = idx.reduce((a: number, i: number) => a + r[5][i], 0); opp = idx.reduce((a: number, i: number) => a + r[6][i], 0);
+    }
+    return [kind === "total" ? own + opp : kind === "team_total" ? own : own - opp];
+  });
+}
 
 /* ---------- Viertel / Halbzeit (wie NBA) ---------- */
 export const BB_PERIODS: Record<string, { label: string; idx: number[]; key: string }> = {
@@ -75,7 +88,7 @@ function periodRow(comp: Comp, g: Game, ev: BEvent, p: BEvent["props"][number], 
   const tie = normalCdf((0.5 - margin) / sdPair) - normalCdf((-0.5 - margin) / sdPair);
   const win = 1 - normalCdf((0.5 - margin) / sdPair);
   const K = P.key;
-  let chance: number, label: string, spec: Spec;
+  let chance: number, label: string, spec: Spec, proj = margin;
   if (p.market === "winner" || p.market === "result") {
     if (draw) { chance = tie; label = `${P.label}: Unentschieden`; spec = equals(`${K}D`, 0); }
     else { chance = win; label = `${p.team} gewinnt ${P.label}`; spec = h ? over(`${K}D`, 0) : under(`${K}D`, 0); }
@@ -86,6 +99,7 @@ function periodRow(comp: Comp, g: Game, ev: BEvent, p: BEvent["props"][number], 
     label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)} ${P.label}`; spec = h ? over(`${K}D`, -p.value) : under(`${K}D`, p.value);
   } else {
     const mu = p.market === "total" ? muH + muA : h ? muH : muA;
+    proj = mu;
     const s = p.market === "total" ? sdPair : sd;
     const po = 1 - normalCdf((Math.floor(p.value) + 0.5 - mu) / s);
     chance = p.kind === "over" ? po : 1 - po;
@@ -96,7 +110,9 @@ function periodRow(comp: Comp, g: Game, ev: BEvent, p: BEvent["props"][number], 
   const market = `${p.period}_${p.market}`;
   const key = `bbeu:${g.id}:${market}:${p.team}:${p.kind}:${p.value}`;
   return { key, ev, label, sub: `Prognose ${P.label} ${de(muA)} : ${de(muH)}`, odds: p.odds, chance, market,
-    leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: `${P.label} ${PERIOD_KINDS[p.market]}`, pick: label, odds: p.odds, spec } };
+    leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: `${P.label} ${PERIOD_KINDS[p.market]}`, pick: label, odds: p.odds, spec,
+      projection: proj, values: teamHist(comp, h || draw ? g.home : g.away, p.market === "total" || p.market === "team_total" ? p.market : "diff", P.idx), unit: p.market === "total" || p.market === "team_total" ? "Punkte" : "Pkt. Differenz",
+      line: p.market === "total" || p.market === "team_total" ? p.value : undefined, dir: p.kind === "under" ? "UNDER" as const : "OVER" as const } };
 }
 
 /** Bewertete Tipps aus Betano-Ereignissen – auch für den Schein-Screenshot genutzt */
@@ -150,16 +166,17 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
           }
           if (p.type !== "game") continue;
           const h = p.team === ev.home || (p.team !== ev.away && isHome(p.team));
-          let chance: number | undefined, label = "", spec;
+          let chance: number | undefined, label = "", spec, proj: number | undefined;
           if (p.market === "winner") {
             const ph = 1 - normalCdf(-diff / BB_SD.diff);
-            chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0);
+            chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0); proj = h ? diff : -diff;
           } else if (p.market === "handicap") {
             // Team mit Handicap v deckt, wenn (eigene − gegnerische Punkte) + v > 0
             const mu = h ? diff : -diff;
-            chance = 1 - normalCdf((-p.value - mu) / BB_SD.diff); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value);
+            chance = 1 - normalCdf((-p.value - mu) / BB_SD.diff); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value); proj = mu;
           } else if (p.market === "total" || p.market === "team_total") {
             const mu = p.market === "total" ? tot : h ? g.projHome : g.projAway;
+            proj = mu;
             const sd = p.market === "total" ? BB_SD.total : BB_SD.team;
             const po = 1 - normalCdf((p.value - mu) / sd);
             chance = p.kind === "over" ? po : 1 - po;
@@ -170,7 +187,8 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
           if (chance === undefined) continue;
           const key = `bbeu:${g.id}:${p.market}:${p.team}:${p.kind}:${p.value}`;
           out.push({ key, ev, label, sub: `Prognose ${de(g.projAway)} : ${de(g.projHome)}`, odds: p.odds, chance, market: p.market,
-            leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: MARKETS.find((m) => m.id === p.market)?.label, pick: label, odds: p.odds, spec } });
+            leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: MARKETS.find((m) => m.id === p.market)?.label, pick: label, odds: p.odds, spec,
+              projection: proj, values: teamHist(comp, h ? g.home : g.away, p.market), unit: p.market === "winner" || p.market === "handicap" ? "Pkt. Differenz" : "Punkte", line: p.market === "total" || p.market === "team_total" ? p.value : undefined, dir: p.kind === "under" ? "UNDER" as const : "OVER" as const } });
         }
       }
     }
@@ -184,6 +202,8 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
   const [market, setMarket] = useState("points");
   const [best, setBest] = useState(true);
   const [tipKey, setTipKey] = useState("");
+  const [teamTip, setTeamTip] = useState<{ key: string; model: TipModel } | null>(null);
+  const openTeamTip = async (r: Row) => { if (!r.leg) return; const m = await buildSportTipModel(r.leg); if (m) setTeamTip({ key: r.key, model: m }); };
   const [league, setLeague] = useState("alle");
   const [period, setPeriod] = useState("all");
   const [game, setGame] = useState("alle");
@@ -228,6 +248,9 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
         <TipAnalysis model={buildBbTipModel({ comp: tipComp, game: tipGame, pid: tipRow.tip.pid, line: tipRow.tip.line, dir: tipRow.tip.dir, plus: tipRow.tip.plus, odds: tipRow.odds, chance: tipRow.chance, mean: tipRow.tip.mean })}
           onClose={() => setTipKey("")} onAdd={tipRow.leg ? () => add(tipRow.leg!) : undefined} added={has(tipRow.key)} />
       )}
+      {teamTip && (() => { const tr = rows.find((r) => r.key === teamTip.key); return (
+        <TipAnalysis model={teamTip.model} onClose={() => setTeamTip(null)} onAdd={tr?.leg ? () => add(tr.leg!) : undefined} added={has(teamTip.key)} />
+      ); })()}
       <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
@@ -274,9 +297,9 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
           <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
             <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div role={r.tip ? "button" : undefined} onClick={r.tip ? () => setTipKey(r.key) : undefined}
+              <div role={r.tip || (r.leg && canAnalyseSportLeg(r.leg)) ? "button" : undefined} onClick={r.tip ? () => setTipKey(r.key) : r.leg && canAnalyseSportLeg(r.leg) ? () => void openTeamTip(r) : undefined}
                 style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance), cursor: r.tip ? "pointer" : undefined }}>
-                {r.label}{r.tip && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
+                {r.label}{(r.tip || (r.leg && canAnalyseSportLeg(r.leg))) && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
               </div>
               <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.home} - {r.ev.away} · {when(r.ev.start)}</div>
               <div style={{ color: C.muted, fontSize: 13 }}>
