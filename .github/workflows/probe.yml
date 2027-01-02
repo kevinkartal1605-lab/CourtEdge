@@ -4,12 +4,5 @@ jobs:
   p:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          curl -s https://courtedge.kevinkartal1605.workers.dev/api/bbeu | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)
-          for cid,c in d['comps'].items():
-            rows=[r for t in c['teamLog'].values() for r in t]
-            q=[r for r in rows if len(r)>5]
-            print(cid,len(rows),'mit Vierteln',len(q), q[0] if q else '')
-          "
+      - uses: actions/checkout@v4
+      - run: timeout 300 python3 probe/q2.py https://www.easycredit-bbl.de/spiele/2006800 https://www.easycredit-bbl.de/spiele/2006760 https://www.legabasket.it/game/25400/x https://www.legabasket.it/game/25380/x
