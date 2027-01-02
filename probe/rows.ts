@@ -1,0 +1,11 @@
+import { euroRows } from "../src/app/analyse/BetanoEuro";
+import fs from "fs";
+const bp = JSON.parse(fs.readFileSync("bp.json", "utf8"));
+const d = bp.data ?? bp;
+const bb = JSON.parse(fs.readFileSync("bb.json", "utf8"));
+const evs = d.events.filter((e: any) => ["el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"].includes(e.league));
+const rows = euroRows(bb, evs);
+const by: Record<string, number> = {};
+for (const r of rows) by[r.market] = (by[r.market] ?? 0) + 1;
+console.log("ROWS", rows.length, JSON.stringify(by));
+console.log("EX", JSON.stringify(rows.filter((r) => r.market.startsWith("q1")).slice(0, 3).map((r) => [r.label, r.chance, r.odds])));

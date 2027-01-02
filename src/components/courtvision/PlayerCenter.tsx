@@ -379,6 +379,7 @@ function PlayerProfile({
 
   // Wert eines Spiels für den gewählten Markt (Dreier = getroffene Dreier im Spiel)
   const valueOf = (game: (typeof recentGames)[number]) => metric === "threes" ? (game.threePointersMadePerGame ?? 0) : metric === "points" || metric === "rebounds" || metric === "assists" ? game[metric] : 0;
+  const mateId = (name: string) => projection?.withoutSplits?.find((split) => split.name.endsWith(name))?.id;
   const recentValues = useMemo(
     () => venueGames.slice(0, period).map((game) => {
       const categories = [game.points, game.rebounds, game.assists];
@@ -450,11 +451,16 @@ function PlayerProfile({
     if (activePicker !== "grip") return;
     if (event.type === "pointermove" && event.buttons === 0 && event.pointerType === "mouse") return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const fromBottom = rect.bottom - event.clientY - 45;
+    const fromBottom = rect.bottom - event.clientY - chartBase;
     setLine(Math.min(chartMax, Math.max(0.5, (fromBottom / chartHeight) * chartMax)));
   };
   const pickerCenter = average(selectedGames.map((game) => valueOf(game))) ?? threshold;
   const chartHeight = 145;
+  // Feste Zeilen unter dem Balken (Datum, Logo, Minuten, Minuten-Unterschied) – daraus
+  // ergibt sich genau, wo der Balken beginnt (für die Linie und das Ziehen).
+  const ROW_GAP = 4;
+  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + ROW_GAP + 12 + 1;
+  const chartTotal = 16 + ROW_GAP + chartHeight + chartBase;
 
   const seasonShooting = season ? [season] : projection ? [projection] : [];
 
@@ -659,11 +665,11 @@ function PlayerProfile({
 
             <div
               className={styles.playerChart}
-              style={{ height: 225, overflow: "visible", touchAction: activePicker === "grip" ? "none" : undefined, cursor: activePicker === "grip" ? "ns-resize" : undefined }}
+              style={{ height: chartTotal, overflow: "visible", touchAction: activePicker === "grip" ? "none" : undefined, cursor: activePicker === "grip" ? "ns-resize" : undefined }}
               onPointerDown={(event) => { if (activePicker === "grip") { event.currentTarget.setPointerCapture(event.pointerId); dragLine(event); } }}
               onPointerMove={(event) => { if (activePicker === "grip" && event.currentTarget.hasPointerCapture(event.pointerId)) dragLine(event); }}
             >
-              <div className={styles.thresholdLine} style={{ bottom: `${45 + (Math.min(threshold, chartMax) / chartMax) * chartHeight}px`, ...(activePicker === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
+              <div className={styles.thresholdLine} style={{ bottom: `${chartBase + (Math.min(threshold, chartMax) / chartMax) * chartHeight}px`, ...(activePicker === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
                 <span>{String(threshold).replace(".", ",")} {metricLabel}</span>
                 {activePicker === "grip" && (
                   <b style={{ position: "absolute", left: -6, top: -16, padding: "4px 9px", borderRadius: 10, background: "#fff", color: "#1a0d05", fontSize: 14, fontWeight: 900, boxShadow: "0 0 0 4px rgba(226,60,60,.6), 0 4px 12px rgba(0,0,0,.6)" }}>⇕ {String(threshold).replace(".", ",")}</b>
@@ -672,18 +678,53 @@ function PlayerProfile({
               {recentValues.map((game, index) => {
                 const reached = isHit(game.value);
                 return (
-                  <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`}>
-                    <strong>{game.value}</strong>
-                    <div className={styles.chartBarArea}>
+                  <div className={styles.chartColumn} key={`${game.date}-${game.opponent}-${index}`} style={{ gap: ROW_GAP }}>
+                    <strong style={{ height: 16, lineHeight: "16px", flexShrink: 0 }}>{game.value}</strong>
+                    <div className={styles.chartBarArea} style={{ height: chartHeight, flexShrink: 0, position: "relative" }}>
                       <div className={`${styles.chartBar} ${reached ? styles.chartBarSuccess : styles.chartBarFail}`} style={{ height: `${Math.max(3, (game.value / chartMax) * chartHeight)}px` }} title={`${game.opponent}: ${game.value} ${metricLabel}`} />
+                      {game.without?.length ? (
+                        // „ohne Wemby“ senkrecht im Balken, von unten nach oben lesbar
+                        <span style={{ position: "absolute", bottom: 4, left: "50%", transform: "translateX(-50%) rotate(180deg)", writingMode: "vertical-rl", whiteSpace: "nowrap", fontSize: 11, fontWeight: 800, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,.8)", pointerEvents: "none", maxHeight: chartHeight - 8, overflow: "hidden" }}>
+                          ohne {game.without.map(shortMateName).join(", ")}
+                        </span>
+                      ) : null}
                     </div>
-                    <span>{shortDate(game.date).slice(0, 5)}</span>
-                    {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
-                    <span title="Gespielte Minuten">{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
+                    <span style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{shortDate(game.date).slice(0, 5)}</span>
+                    <span style={{ height: 22, flexShrink: 0, display: "flex", alignItems: "center" }}>
+                      {resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent) ? <TeamLogo abbreviation={resolveTeamAbbreviation(game.opponentAbbreviation, game.opponent)} size={22} /> : null}
+                    </span>
+                    <span title="Gespielte Minuten" style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{typeof game.minutes === "number" ? `${game.minutes} Min` : "–"}</span>
+                    {(() => {
+                      // Unterschied zu seinem Saisonschnitt an Minuten
+                      const avgMin = projection?.minutesPerGame;
+                      const diff = typeof game.minutes === "number" && avgMin ? Math.round(game.minutes - avgMin) : undefined;
+                      return (
+                        <span title="Minuten im Vergleich zu seinem Schnitt" style={{ height: 12, lineHeight: "12px", flexShrink: 0, fontWeight: 800, color: diff === undefined || Math.abs(diff) < 2 ? undefined : diff > 0 ? "#4fca83" : "#e25b4f" }}>
+                          {diff === undefined ? "" : diff === 0 ? "±0" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}
+                        </span>
+                      );
+                    })()}
                   </div>
                 );
               })}
             </div>
+
+            {(() => {
+              // Wer hat in welchen Spielen gefehlt? („ohne Wembanyama: 28.12., 22.12.“)
+              const byName = new Map<string, string[]>();
+              for (const g of recentValues) for (const name of g.without ?? []) byName.set(name, [...(byName.get(name) ?? []), shortDate(g.date).slice(0, 5)]);
+              if (!byName.size) return null;
+              return (
+                <div style={{ display: "grid", gap: 6, margin: "4px 0 12px" }}>
+                  {[...byName].map(([name, dates]) => (
+                    <div key={name} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <MissingMate name={name} id={mateId(name)} />
+                      <span><b>Ohne {name}</b> <span style={{ opacity: 0.7 }}>({dates.length} {dates.length === 1 ? "Spiel" : "Spiele"}: {dates.join(", ")})</span></span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
             <div className={styles.thresholdSummary}>
               <strong>{successfulGames} von {recentValues.length} Spielen</strong>
@@ -716,6 +757,40 @@ function PlayerProfile({
           );
         })()}
       </div>
+
+      {projection?.withoutSplits?.length ? (
+        <div className={styles.profilePanel}>
+          <span className={styles.sectionEyebrow}>MIT / OHNE</span>
+          <h3>Punkte ohne wichtige Mitspieler</h3>
+          {projection.withoutSplits.map((split) => {
+            const diff = split.points - split.withPoints;
+            if (split.games < 2) return (
+              <div key={split.id} style={{ padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
+                Ohne <b>{split.name}</b>
+                {split.today && <b style={{ marginLeft: 6, fontSize: 11, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 5px" }}>fehlt heute</b>}
+                <br /><small style={{ opacity: 0.7 }}>{split.games === 0 ? "Hat diese Saison noch kein Spiel gefehlt" : "Erst 1 Spiel ohne ihn"} – zu wenig für einen Vergleich · mit ihm {valueText(split.withPoints)} Pkt</small>
+              </div>
+            );
+            return (
+              <div key={split.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
+                <span>
+                  Ohne <b>{split.name}</b>
+                  {split.today && <b style={{ marginLeft: 6, fontSize: 11, color: "#1a0d05", background: "#e8b339", borderRadius: 5, padding: "1px 5px" }}>fehlt heute</b>}
+                  <br /><small style={{ opacity: 0.7 }}>{split.games} Spiele ohne · {split.withGames} mit ihm ({valueText(split.withPoints)} Pkt)</small>
+                  {split.minutes !== undefined && split.withMinutes !== undefined && (() => {
+                    const md = split.minutes - split.withMinutes;
+                    return <><br /><small>Minuten: <b>{valueText(split.minutes)}</b> ohne, {valueText(split.withMinutes)} mit ihm <b style={{ color: md >= 1 ? "#4fca83" : md <= -1 ? "#e25b4f" : undefined }}>({md >= 0 ? "+" : "−"}{Math.abs(md).toFixed(1).replace(".", ",")})</b></small></>;
+                  })()}
+                </span>
+                <strong style={{ whiteSpace: "nowrap", color: diff >= 1 ? "#4fca83" : diff <= -1 ? "#e25b4f" : undefined }}>
+                  {valueText(split.points)} Pkt <small>({diff >= 0 ? "+" : ""}{diff.toFixed(1).replace(".", ",")})</small>
+                </strong>
+              </div>
+            );
+          })}
+          <p className={styles.dataNote}>Diese Saison, nur Spiele fürs aktuelle Team. Bei wenigen Spielen ohne ihn ist das Zufall – die Prognose rechnet Ausfälle deshalb vorsichtig ein.</p>
+        </div>
+      ) : null}
 
       <VsPanel playerId={player.id} metric={metric === "threes" ? "points" : metric} defaultOpponent={projection?.opponentAbbreviation} />
 
@@ -821,5 +896,29 @@ function PlayerProfile({
         <p className={styles.dataNote} style={{ marginTop: 12 }}>Die Wurfstatistiken zeigen Treffer / Versuche und die jeweilige Trefferquote pro Spiel.</p>
       </div>
     </section>
+  );
+}
+
+/** Kurzname für die Anzeige im Balken */
+const MATE_SHORT: Record<string, string> = {
+  Wembanyama: "Wemby", Antetokounmpo: "Giannis", "Gilgeous-Alexander": "SGA", Valanciunas: "JV",
+  "Towns": "KAT", Jokic: "Jokić", "Jaren Jackson Jr.": "JJJ", "Jackson Jr.": "JJJ",
+};
+function shortMateName(name: string): string {
+  if (MATE_SHORT[name]) return MATE_SHORT[name];
+  return name.length > 11 ? `${name.slice(0, 10)}.` : name;
+}
+
+/** Kleines Spielerbild eines fehlenden Mitspielers (rot durchgestrichen), sonst Initialen */
+function MissingMate({ name, id }: { name: string; id?: string }) {
+  const [broken, setBroken] = useState(false);
+  const initials = name.split(/[\s-]+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <span style={{ position: "relative", boxSizing: "border-box", width: 22, height: 22, borderRadius: "50%", overflow: "hidden", background: "#3a1c1e", border: "2px solid #e8b339", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      {id && !broken
+        ? <img src={getPlayerImage(id)} alt={name} onError={() => setBroken(true)} style={{ width: "140%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+        : <b style={{ fontSize: 9, color: "#e8b339" }}>{initials}</b>}
+      <i style={{ position: "absolute", left: -2, right: -2, top: "50%", height: 2, background: "#e25b4f", transform: "rotate(-45deg)" }} />
+    </span>
   );
 }

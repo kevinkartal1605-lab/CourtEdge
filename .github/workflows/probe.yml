@@ -4,18 +4,11 @@ jobs:
   p:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || npm i --ignore-scripts --no-audit --no-fund >/dev/null 2>&1
       - run: |
           B=https://courtedge.kevinkartal1605.workers.dev
           curl -s $B/api/betano-props > bp.json; curl -s $B/api/bbeu > bb.json
-          python3 - <<'PY'
-          import json
-          bp=json.load(open("bp.json")); d=bp.get("data") or bp
-          for e in d.get("events",[]):
-            if e.get("league")!="bbl": continue
-            per=[p for p in e["props"] if p.get("period")]
-            print(e["home"],"-",e["away"],"props",len(e["props"]),"period",len(per), per[:3])
-          bb=json.load(open("bb.json"))
-          c=bb["comps"]["B"]
-          for g in c["upcoming"][:12]:
-            print(g["id"],g["date"],g["home"],g["away"],[sum(1 for r in c["teamLog"].get(t,[]) if len(r)>5) for t in (g["home"],g["away"])])
-          PY
+          npx -y tsx --tsconfig tsconfig.json probe/rows.ts 2>&1 | tail -20

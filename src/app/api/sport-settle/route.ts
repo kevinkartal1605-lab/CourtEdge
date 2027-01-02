@@ -76,6 +76,15 @@ async function loadGame(sport: SettleSport, league: string | undefined, id: stri
   return { state, vars, score };
 }
 
+/** Viertel/Halbzeit-Werte für Basketball-Tipps: Q1H…Q4D, H1*, S2* (Verlängerung zählt nicht) */
+function quarterVars(vars: Record<string, number>, home?: number[], away?: number[]) {
+  if (!home || !away || home.length < 4 || away.length < 4) return;
+  const put = (p: string, h: number, a: number) => { vars[`${p}H`] = h; vars[`${p}A`] = a; vars[`${p}T`] = h + a; vars[`${p}D`] = h - a; };
+  for (let i = 0; i < 4; i++) put(`Q${i + 1}`, home[i], away[i]);
+  put("H1", home[0] + home[1], away[0] + away[1]);
+  put("S2", home[2] + home[3], away[2] + away[3]);
+}
+
 /** BB EU (Euroleague/Eurocup): Spiel-ID „E2026_187“ → Endstand + Spielerwerte P:<id>:pts|reb|ast|tpm */
 async function loadEuro(id: string): Promise<GameVars> {
   const m = /^([EU])(\d{4})_(\d{1,4})$/.exec(id);
@@ -95,6 +104,11 @@ async function loadEuro(id: string): Promise<GameVars> {
     const bRes = await fetch(`https://live.euroleague.net/api/Boxscore?gamecode=${gc}&seasoncode=${season}`, head);
     if (bRes.ok) {
       const b: any = await bRes.json();
+      const bq: number[][] = (b?.ByQuarter ?? []).slice(0, 2).map((x: any) => [1, 2, 3, 4].map((i) => Number(x?.[`Quarter${i}`] ?? 0)));
+      if (bq.length === 2) {
+        const [first, second] = bq[1].reduce((a, v) => a + v, 0) === H && bq[0].reduce((a, v) => a + v, 0) !== H ? [bq[1], bq[0]] : [bq[0], bq[1]];
+        quarterVars(vars, first, second);
+      }
       for (const st of b?.Stats ?? []) for (const p of st?.PlayersStats ?? []) {
         const pid = String(p?.Player_ID ?? "").trim().replace(/^P/i, "");
         if (!/^\d+$/.test(pid)) continue;
@@ -120,6 +134,7 @@ async function loadIntl(id: string): Promise<GameVars> {
   if (!g || g.hs == null || g.as == null) return { state: "pre", vars: {} };
   const H = Number(g.hs), A = Number(g.as);
   const vars: Record<string, number> = { H, A, T: H + A, D: H - A };
+  if (Array.isArray(g.q)) quarterVars(vars, g.q[0], g.q[1]);
   for (const [pid, v] of Object.entries<number[]>(d?.box?.[id] ?? {})) {
     const k = String(pid).replace(/^P/i, "");
     if (!/^\d+$/.test(k)) continue;

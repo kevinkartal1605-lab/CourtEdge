@@ -64,7 +64,7 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
         <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
           {t.img && <img src={t.img} alt="" style={{ width: 78, height: 78, borderRadius: "50%", objectFit: "cover", background: "#2a1214", flexShrink: 0 }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>🏀 {t.sport} · Tipp-Analyse</div>
+            <div style={{ fontSize: 12, color: C.gold, fontWeight: 800 }}>{t.emoji ?? "🏀"} {t.sport} · Tipp-Analyse</div>
             <div style={{ fontSize: 24, fontWeight: 900, lineHeight: 1.1, display: "flex", alignItems: "center", gap: 6 }}>
               <Logo src={t.logos[t.team]} size={26} />{t.name}
             </div>
@@ -132,9 +132,28 @@ function PlayerTipAnalysis({ row, nba, model, onClose, onAdd, added }: Props) {
                   {g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
+                {g.without && <div style={{ fontSize: 9, fontWeight: 800, marginTop: 2, background: "rgba(0,0,0,.35)", borderRadius: 6, padding: "1px 2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>ohne {g.without}</div>}
               </div>
             ))}
           </div>
+          {t.games.some((g) => g.without) && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>„ohne …“ = in dem Spiel fehlte ein wichtiger Mitspieler.</div>}
+        </div>}
+
+        {/* Letzte Spiele des Gegners (Fußball, Eishockey, NFL) */}
+        {t.oppGames && t.oppGames.length > 0 && <div>
+          <div style={{ fontWeight: 900, marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>Letzte {t.oppGames.length} Spiele · <Logo src={t.logos[t.opp]} size={18} />{t.oppName}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+            {t.oppGames.map((g, i) => (
+              <div key={i} style={{ background: g.ok === undefined ? "#2a1a1c" : g.ok ? "#1d7a52" : "#b8432f", border: g.ok === undefined ? `1px solid ${C.border}` : "none", borderRadius: 10, padding: "6px 2px", textAlign: "center", boxShadow: g.vsOpp ? `0 0 0 2px ${C.glow}` : "none" }}>
+                <div style={{ fontWeight: 900, fontSize: 19 }}>{g.val}</div>
+                <div style={{ fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>
+                  {g.ha}<Logo src={t.logos[g.opp]} size={13} />{g.opp}
+                </div>
+                <div style={{ fontSize: 10, opacity: 0.85 }}>{g.date}</div>
+              </div>
+            ))}
+          </div>
+          {t.oppNote && <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>{t.oppNote}</div>}
         </div>}
 
         {t.seasonAvg !== undefined && (

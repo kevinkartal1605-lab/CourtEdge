@@ -7,6 +7,7 @@ import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
 import { over, under, playerLineSpec, type Spec } from "@/lib/sport/settle";
 import { sameName, sameTeam, type FootEvent, type FootProp, type Fixtures } from "./BetanoFootball";
+import { hockeyScenarios, needsP1, specChance } from "@/lib/sport/scoreModel";
 
 /**
  * Eishockey (NHL, DEL) und NFL von Betano – nur geladen, wenn in der Analyse angekreuzt.
@@ -45,7 +46,10 @@ export function usRows(events: FootEvent[], fixtures: Fixtures | null, hockey: b
       // P(Heim − Gast > x)
       const diffOver = (x: number) => (!known ? undefined : hockey ? pDiffOver(lh!, la!, x) : 1 - ncdf((x - (lh! - la!)) / SD.diff));
       const totOver = (lam: number | undefined, v: number, sd: number) => (lam === undefined ? undefined : hockey ? 1 - cdfP(lam, Math.floor(v)) : 1 - ncdf((v - lam) / sd));
-      const push = (p: FootProp, label: string, fair: number, model: number | undefined, spec: Spec | undefined, marketName: string, pick: string, sub = marketName) => {
+      // Eishockey: getestetes Tor-Modell (wie in der App), wenn die Prognose es liefert
+      const sc = hockey && fx?.rh && fx?.ra ? hockeyScenarios(fx.rh, fx.ra, fx.p1 ?? 0.31) : null;
+      const push = (p: FootProp, label: string, fair: number, modelIn: number | undefined, spec: Spec | undefined, marketName: string, pick: string, sub = marketName) => {
+        const model = sc && spec && !needsP1(spec) && !/^P:/.test(spec.all[0]?.e ?? "") ? specChance(spec, sc) ?? modelIn : modelIn;
         const chance = model !== undefined ? 0.5 * fair + 0.5 * model : fair;
         const key = `us:${ev.id}:${p.market}:${p.team}:${p.player ?? ""}:${p.kind}:${p.value}`;
         out.push({ key, ev, label, sub, odds: p.odds, chance, model, market: p.market, leg: { ...base, id: key, label, spec: fx ? spec : undefined, market: marketName, pick } });
@@ -94,7 +98,9 @@ export function usRows(events: FootEvent[], fixtures: Fixtures | null, hockey: b
         if (!p.player) continue;
         const teamIds = fx ? [fx.hi, fx.ai] : [];
         const pl = fixtures?.players.find((x) => (!teamIds.length || teamIds.includes(x.t)) && sameName(x.n, p.player!));
-        const lam = pl && pl.gp >= 3 ? pl.g / pl.gp : undefined;
+        // Eishockey: Tore/Spiel zum Ligaschnitt gezogen × Gegentor-Faktor des Gegners (Saison-Test)
+        const isHomePl = fx ? pl?.t === fx.hi : false;
+        const lam = pl && pl.gp >= 3 ? (hockey && pl.sr !== undefined ? pl.sr * ((isHomePl ? fx?.hf : fx?.af) ?? 1) : pl.g / pl.gp) : undefined;
         const fair = 1 / p.odds / 1.2; // Torschützen-/TD-Märkte haben viel Marge
         const spec = pl ? playerLineSpec(hockey ? "nhl" : "nfl", pl.id, hockey ? "goals" : "td", "OVER", 0.5) : undefined;
         push(p, `${p.player} ${hockey ? "trifft" : "Touchdown"}`, fair, lam !== undefined ? 1 - Math.exp(-lam) : undefined, spec,

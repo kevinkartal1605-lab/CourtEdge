@@ -1,6 +1,8 @@
 /**
  * Baut das NHL-Paket aus den kostenlosen ESPN-Daten (GitHub Action "Eishockey-Daten").
  */
+import { markWithoutTeammates } from "../sport/without";
+import { hockeyScenarios } from "../sport/scoreModel";
 import type { NhlPlayer, NhlPlayerGame, NhlProjection, NhlStanding, NhlLeader, NhlMarketKey, NhlOdds, NhlRate, NhlSnapshot, NhlTeamForm, NhlTeamGame, NhlTeamRef, NhlUpcomingGame } from "./types";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl";
@@ -276,34 +278,36 @@ async function loadPlayers(teams: NhlTeamRef[]): Promise<NhlPlayer[]> {
   return players.filter((p): p is NhlPlayer => p !== null).sort((a, b) => b.points - a.points);
 }
 
-/** Poisson-Wahrscheinlichkeit P(X = k) */
-const poisson = (l: number, k: number) => { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; };
 
-function project(game: NhlUpcomingGame, leagueGa: number): NhlProjection {
-  const h = game.home, a = game.away;
-  const att = (f: NhlTeamForm) => f.avgGoalsFor ?? leagueGa;
-  const def = (f: NhlTeamForm) => f.avgGoalsAgainst ?? leagueGa;
-  // Erwartete Tore: eigene Offensive × Abwehrschwäche des Gegners, kleiner Heimvorteil
-  const homeGoals = Math.max(0.5, (att(h) * def(a)) / leagueGa * 1.04);
-  const awayGoals = Math.max(0.5, (att(a) * def(h)) / leagueGa * 0.96);
-  let pH = 0, pA = 0, pD = 0, o55 = 0, o65 = 0;
-  for (let x = 0; x <= 12; x++) for (let y = 0; y <= 12; y++) {
-    const p = poisson(homeGoals, x) * poisson(awayGoals, y);
-    if (x > y) pH += p; else if (y > x) pA += p; else pD += p;
-    if (x + y >= 6) o55 += p;
-    if (x + y >= 7) o65 += p;
-  }
-  // Unentschieden nach 60 Min. → Verlängerung, etwa nach Stärke aufgeteilt
-  const share = homeGoals / (homeGoals + awayGoals);
+/**
+ * Prognose nach Saison-Test (Jan. 2027): Tore nach 60 Min. aus den letzten 20 Spielen,
+ * 20 Spiele Ligaschnitt dazugemischt (starke Schrumpfung), kein Heimvorteil (brachte im Test
+ * nichts), alles 3 % höher (Über/Unter passte dann), Unentschieden nach 60 Min. 1,35× häufiger.
+ */
+function project(game: NhlUpcomingGame, history: Map<string, NhlTeamGame[]>, leagueReg: number, p1Share: number): NhlProjection {
+  const N = 20, K = 20;
+  const reg = (g: NhlTeamGame, own: boolean) => (own ? g.regFor ?? g.goalsFor : g.regAgainst ?? g.goalsAgainst);
+  const strength = (id: string) => {
+    const list = (history.get(id) ?? []).slice(0, N);
+    const shrink = (v: number[]) => (v.reduce((a, b) => a + b, 0) + K * leagueReg) / (v.length + K);
+    return { att: shrink(list.map((g) => reg(g, true))), def: shrink(list.map((g) => reg(g, false))) };
+  };
+  const h = strength(game.home.team.id), a = strength(game.away.team.id);
+  const regHome = Math.max(0.5, (h.att * a.def) / leagueReg * 1.03);
+  const regAway = Math.max(0.5, (a.att * h.def) / leagueReg * 1.03);
+  const sc = hockeyScenarios(regHome, regAway, p1Share);
+  const sum = (f: (v: Record<string, number>) => boolean) => sc.reduce((acc, s) => acc + (f(s.v) ? s.p : 0), 0);
+  const r1 = (x: number) => Math.round(x * 1000) / 10;
   return {
     eventId: game.eventId,
-    homeGoals: Math.round(homeGoals * 100) / 100,
-    awayGoals: Math.round(awayGoals * 100) / 100,
-    homeWin: Math.round((pH + pD * share) * 1000) / 10,
-    awayWin: Math.round((pA + pD * (1 - share)) * 1000) / 10,
-    total: Math.round((homeGoals + awayGoals) * 100) / 100,
-    over55: Math.round(o55 * 1000) / 10,
-    over65: Math.round(o65 * 1000) / 10,
+    homeGoals: Math.round((regHome + sum((v) => v.OT === 1 && v.D > 0)) * 100) / 100,
+    awayGoals: Math.round((regAway + sum((v) => v.OT === 1 && v.D < 0)) * 100) / 100,
+    homeWin: r1(sum((v) => v.D > 0)),
+    awayWin: r1(sum((v) => v.D < 0)),
+    total: Math.round((regHome + regAway + sum((v) => v.OT === 1)) * 100) / 100,
+    over55: r1(sum((v) => v.T >= 6)),
+    over65: r1(sum((v) => v.T >= 7)),
+    regHome: Math.round(regHome * 1000) / 1000, regAway: Math.round(regAway * 1000) / 1000, p1Share: Math.round(p1Share * 1000) / 1000,
   };
 }
 
@@ -363,9 +367,15 @@ export async function buildNhlSnapshot(): Promise<NhlSnapshot & { requests: numb
   const players = await loadPlayers(teamList);
   const seasonGames: Record<string, NhlTeamGame[]> = {};
   for (const [id, list] of history) seasonGames[id] = list;
-  const allGa = Array.from(history.values()).flat().map((g) => g.goalsAgainst);
-  const leagueGa = allGa.length ? allGa.reduce((a, b) => a + b, 0) / allGa.length : 3;
-  const projections = games.map((g) => project(g, leagueGa));
+  // Starke Mitspieler: die 3 besten Scorer je Team ab 0,6 Punkten pro Spiel
+  markWithoutTeammates(players, (p) => p.points / Math.max(1, p.gamesPlayed), 0.6,
+    Object.fromEntries(Object.entries(seasonGames).map(([id, list]) => [id, new Set(list.map((g) => g.eventId))])));
+  const allGames = Array.from(history.values()).flat();
+  const regs = allGames.map((g) => g.regFor).filter((x): x is number => x !== null);
+  const p1s = allGames.map((g) => g.p1For).filter((x): x is number => x !== null);
+  const leagueReg = regs.length ? regs.reduce((a, b) => a + b, 0) / regs.length : 3;
+  const p1Share = p1s.length && regs.length ? (p1s.reduce((a, b) => a + b, 0) / p1s.length) / leagueReg : 0.31;
+  const projections = games.map((g) => project(g, history, leagueReg, p1Share));
 
   return { generatedAt: new Date().toISOString(), leaders: parseLeaders(upcoming), players, standings, teamGames: seasonGames, projections, games, notes, requests: requestCount };
 }

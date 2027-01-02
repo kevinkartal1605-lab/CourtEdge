@@ -5,11 +5,12 @@ import { Plus, Check } from "lucide-react";
 import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
-import { atLeast, over, under } from "@/lib/sport/settle";
+import { atLeast, equals, over, under, type Spec } from "@/lib/sport/settle";
 import { normalCdf } from "@/lib/nba/picks";
-import { rate, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
+import { rate, BB_SD, betanoEvent, samePlayer, type BEvent, type Data, type Comp, type Game } from "@/app/bb-eu/BbEuDashboard";
 import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
-import { buildBbTipModel } from "@/components/courtvision/tipModel";
+import { buildBbTipModel, type TipModel } from "@/components/courtvision/tipModel";
+import { buildSportTipModel, canAnalyseSportLeg } from "@/components/sport/sportTip";
 
 /**
  * Euroleague/Eurocup-Linien von Betano in der Analyse. Bewertet mit den kostenlosen BB-EU-Daten:
@@ -32,6 +33,88 @@ const MARKETS = [
   { id: "team_total", label: "Teampunkte" },
 ];
 
+/** Letzte 10 Werte eines Teams für Spiel-Märkte (für Schein-Anzeige): Differenz, Gesamt oder eigene Punkte */
+function teamHist(comp: Comp, code: string, kind: string, idx?: number[]): number[] {
+  return (comp.teamLog[code] ?? []).slice(0, 10).flatMap((r: any) => {
+    let own = r[2], opp = r[3];
+    if (idx) {
+      if (!Array.isArray(r[5]) || !Array.isArray(r[6])) return [];
+      own = idx.reduce((a: number, i: number) => a + r[5][i], 0); opp = idx.reduce((a: number, i: number) => a + r[6][i], 0);
+    }
+    return [kind === "total" ? own + opp : kind === "team_total" ? own : own - opp];
+  });
+}
+
+/* ---------- Viertel / Halbzeit (wie NBA) ---------- */
+export const BB_PERIODS: Record<string, { label: string; idx: number[]; key: string }> = {
+  q1: { label: "1. Viertel", idx: [0], key: "Q1" }, q2: { label: "2. Viertel", idx: [1], key: "Q2" },
+  q3: { label: "3. Viertel", idx: [2], key: "Q3" }, q4: { label: "4. Viertel", idx: [3], key: "Q4" },
+  h1: { label: "1. Halbzeit", idx: [0, 1], key: "H1" }, h2: { label: "2. Halbzeit", idx: [2, 3], key: "S2" },
+};
+const PERIOD_KINDS: Record<string, string> = { winner: "Sieger", result: "1X2", handicap: "Handicap", total: "Gesamtpunkte", team_total: "Teampunkte" };
+type QRow = { own: number; opp: number; full: number; allowed: number };
+function segOf(comp: Comp, code: string, idx: number[]): QRow[] {
+  return (comp.teamLog[code] ?? []).filter((r: any) => Array.isArray(r[5]) && r[5].length === 4 && Array.isArray(r[6])).slice(0, 15)
+    .map((r: any) => ({ own: idx.reduce((a: number, i: number) => a + r[5][i], 0), opp: idx.reduce((a: number, i: number) => a + r[6][i], 0), full: r[2], allowed: r[3] }));
+}
+const sdCache = new Map<string, number>();
+function segSd(comp: Comp, period: string): number {
+  const k = `${comp.name}|${period}`;
+  if (sdCache.has(k)) return sdCache.get(k)!;
+  const res: number[] = [];
+  for (const code of Object.keys(comp.teamLog)) {
+    const v = segOf(comp, code, BB_PERIODS[period].idx).map((x) => x.own);
+    if (v.length < 5) continue;
+    const m = v.reduce((a, b) => a + b, 0) / v.length;
+    res.push(...v.map((x) => x - m));
+  }
+  const sd = res.length > 30 ? Math.sqrt(res.reduce((a, v) => a + v * v, 0) / (res.length - 1)) : period.startsWith("q") ? 5.5 : 8;
+  sdCache.set(k, sd);
+  return sd;
+}
+function periodRow(comp: Comp, g: Game, ev: BEvent, p: BEvent["props"][number], isHome: (t: string) => unknown, base: { sport: "BB EU"; eventId: string; date: string; matchLabel: string }): Row | null {
+  const P = BB_PERIODS[p.period ?? ""];
+  if (!P || !PERIOD_KINDS[p.market]) return null;
+  const gh = segOf(comp, g.home, P.idx), ga = segOf(comp, g.away, P.idx);
+  if (gh.length < 5 || ga.length < 5) return null;
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+  // Prognose des Abschnitts: Team-Prognose × Anteil (eigene Offensive, gegnerische Defense)
+  const share = (own: QRow[], opp: QRow[]) => (mean(own.map((x) => x.own)) / Math.max(1, mean(own.map((x) => x.full))) + mean(opp.map((x) => x.opp)) / Math.max(1, mean(opp.map((x) => x.allowed)))) / 2;
+  const muH = g.projHome * share(gh, ga), muA = g.projAway * share(ga, gh);
+  const sd = segSd(comp, p.period!), sdPair = sd * Math.SQRT2;
+  const draw = p.team === "Unentschieden";
+  const h = !draw && (p.team === ev.home || (p.team !== ev.away && !!isHome(p.team)));
+  const margin = h ? muH - muA : muA - muH;
+  const tie = normalCdf((0.5 - margin) / sdPair) - normalCdf((-0.5 - margin) / sdPair);
+  const win = 1 - normalCdf((0.5 - margin) / sdPair);
+  const K = P.key;
+  let chance: number, label: string, spec: Spec, proj = margin;
+  if (p.market === "winner" || p.market === "result") {
+    if (draw) { chance = tie; label = `${P.label}: Unentschieden`; spec = equals(`${K}D`, 0); }
+    else { chance = win; label = `${p.team} gewinnt ${P.label}`; spec = h ? over(`${K}D`, 0) : under(`${K}D`, 0); }
+  } else if (p.market === "handicap") {
+    if (draw) return null;
+    const need = -p.value;
+    chance = 1 - normalCdf((Math.floor(need) + 0.5 - margin) / sdPair);
+    label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)} ${P.label}`; spec = h ? over(`${K}D`, -p.value) : under(`${K}D`, p.value);
+  } else {
+    const mu = p.market === "total" ? muH + muA : h ? muH : muA;
+    proj = mu;
+    const s = p.market === "total" ? sdPair : sd;
+    const po = 1 - normalCdf((Math.floor(p.value) + 0.5 - mu) / s);
+    chance = p.kind === "over" ? po : 1 - po;
+    const e = p.market === "total" ? `${K}T` : h ? `${K}H` : `${K}A`;
+    label = `${P.label} ${p.market === "total" ? "Gesamt" : p.team} ${p.kind === "over" ? "Über" : "Unter"} ${de(p.value)}`;
+    spec = p.kind === "over" ? over(e, p.value) : under(e, p.value);
+  }
+  const market = `${p.period}_${p.market}`;
+  const key = `bbeu:${g.id}:${market}:${p.team}:${p.kind}:${p.value}`;
+  return { key, ev, label, sub: `Prognose ${P.label} ${de(muA)} : ${de(muH)}`, odds: p.odds, chance, market,
+    leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: `${P.label} ${PERIOD_KINDS[p.market]}`, pick: label, odds: p.odds, spec,
+      projection: proj, values: teamHist(comp, h || draw ? g.home : g.away, p.market === "total" || p.market === "team_total" ? p.market : "diff", P.idx), unit: p.market === "total" || p.market === "team_total" ? "Punkte" : "Pkt. Differenz",
+      line: p.market === "total" || p.market === "team_total" ? p.value : undefined, dir: p.kind === "under" ? "UNDER" as const : "OVER" as const } };
+}
+
 /** Bewertete Tipps aus Betano-Ereignissen – auch für den Schein-Screenshot genutzt */
 export function euroRows(data: Data | null, events: BEvent[]): Row[] {
     const out: Row[] = [];
@@ -47,6 +130,12 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
         const base = { sport: "BB EU" as const, eventId: g.id, date: g.date, matchLabel: match };
         // Spieler-Punkte (Leiter „X+“ und Über/Unter)
         for (const p of ev.props) {
+          // Viertel/Halbzeit: eigene Rechnung aus den Viertel-Ergebnissen (nie als Linie fürs ganze Spiel)
+          if (p.period) {
+            const r = periodRow(comp, g, ev, p, (t: string) => t && (t === ev.home || name(g.home).toLowerCase().includes(t.toLowerCase().split(" ")[0])), base);
+            if (r) out.push(r);
+            continue;
+          }
           if (p.market !== "points" || !p.player) continue;
           const pid = [...g.players.home, ...g.players.away].find((id) => comp.players[id] && samePlayer(p.player!, comp.players[id].n));
           if (!pid) continue;
@@ -69,19 +158,26 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
         const diff = g.projHome - g.projAway, tot = g.projHome + g.projAway;
         const isHome = (t: string) => t && (t === ev.home || name(g.home).toLowerCase().includes(t.toLowerCase().split(" ")[0]));
         for (const p of ev.props) {
+          // Viertel/Halbzeit: eigene Rechnung aus den Viertel-Ergebnissen (nie als Linie fürs ganze Spiel)
+          if (p.period) {
+            const r = periodRow(comp, g, ev, p, (t: string) => t && (t === ev.home || name(g.home).toLowerCase().includes(t.toLowerCase().split(" ")[0])), base);
+            if (r) out.push(r);
+            continue;
+          }
           if (p.type !== "game") continue;
           const h = p.team === ev.home || (p.team !== ev.away && isHome(p.team));
-          let chance: number | undefined, label = "", spec;
+          let chance: number | undefined, label = "", spec, proj: number | undefined;
           if (p.market === "winner") {
-            const ph = 1 - normalCdf(-diff / 11);
-            chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0);
+            const ph = 1 - normalCdf(-diff / BB_SD.diff);
+            chance = h ? ph : 1 - ph; label = `${p.team} gewinnt`; spec = h ? over("D", 0) : under("D", 0); proj = h ? diff : -diff;
           } else if (p.market === "handicap") {
             // Team mit Handicap v deckt, wenn (eigene − gegnerische Punkte) + v > 0
             const mu = h ? diff : -diff;
-            chance = 1 - normalCdf((-p.value - mu) / 12.5); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value);
+            chance = 1 - normalCdf((-p.value - mu) / BB_SD.diff); label = `${p.team} ${p.value > 0 ? "+" : ""}${de(p.value)}`; spec = h ? over("D", -p.value) : under("D", p.value); proj = mu;
           } else if (p.market === "total" || p.market === "team_total") {
             const mu = p.market === "total" ? tot : h ? g.projHome : g.projAway;
-            const sd = p.market === "total" ? 15 : 10;
+            proj = mu;
+            const sd = p.market === "total" ? BB_SD.total : BB_SD.team;
             const po = 1 - normalCdf((p.value - mu) / sd);
             chance = p.kind === "over" ? po : 1 - po;
             const e = p.market === "total" ? "T" : h ? "H" : "A";
@@ -91,7 +187,8 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
           if (chance === undefined) continue;
           const key = `bbeu:${g.id}:${p.market}:${p.team}:${p.kind}:${p.value}`;
           out.push({ key, ev, label, sub: `Prognose ${de(g.projAway)} : ${de(g.projHome)}`, odds: p.odds, chance, market: p.market,
-            leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: MARKETS.find((m) => m.id === p.market)?.label, pick: label, odds: p.odds, spec } });
+            leg: { ...base, id: key, label, rate: Math.round(chance * 100), market: MARKETS.find((m) => m.id === p.market)?.label, pick: label, odds: p.odds, spec,
+              projection: proj, values: teamHist(comp, h ? g.home : g.away, p.market), unit: p.market === "winner" || p.market === "handicap" ? "Pkt. Differenz" : "Punkte", line: p.market === "total" || p.market === "team_total" ? p.value : undefined, dir: p.kind === "under" ? "UNDER" as const : "OVER" as const } });
         }
       }
     }
@@ -105,7 +202,10 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
   const [market, setMarket] = useState("points");
   const [best, setBest] = useState(true);
   const [tipKey, setTipKey] = useState("");
+  const [teamTip, setTeamTip] = useState<{ key: string; model: TipModel } | null>(null);
+  const openTeamTip = async (r: Row) => { if (!r.leg) return; const m = await buildSportTipModel(r.leg); if (m) setTeamTip({ key: r.key, model: m }); };
   const [league, setLeague] = useState("alle");
+  const [period, setPeriod] = useState("all");
   const [game, setGame] = useState("alle");
   useEffect(() => {
     if (!events.length) return;
@@ -148,6 +248,9 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
         <TipAnalysis model={buildBbTipModel({ comp: tipComp, game: tipGame, pid: tipRow.tip.pid, line: tipRow.tip.line, dir: tipRow.tip.dir, plus: tipRow.tip.plus, odds: tipRow.odds, chance: tipRow.chance, mean: tipRow.tip.mean })}
           onClose={() => setTipKey("")} onAdd={tipRow.leg ? () => add(tipRow.leg!) : undefined} added={has(tipRow.key)} />
       )}
+      {teamTip && (() => { const tr = rows.find((r) => r.key === teamTip.key); return (
+        <TipAnalysis model={teamTip.model} onClose={() => setTeamTip(null)} onAdd={tr?.leg ? () => add(tr.leg!) : undefined} added={has(teamTip.key)} />
+      ); })()}
       <FoldHead open={open} onToggle={toggleOpen} title={`🏀 BB Int.`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
       {open && <>
       {!data && <div style={{ color: C.muted }}>Lade BB-EU-Daten …</div>}
@@ -156,8 +259,23 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
           <button key={id} type="button" style={chip(league === id, true)} onClick={() => { setLeague(id); setGame("alle"); }}>{l}</button>
         ))}
       </div>
+      {(() => {
+        const periods = Object.keys(BB_PERIODS).filter((pk) => rows.some((r) => r.market.startsWith(`${pk}_`) && filt(r)));
+        if (!periods.length) return null;
+        return (
+          <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+            {["all", ...periods].map((pk) => (
+              <button key={pk} type="button" style={chip(period === pk, true)} onClick={() => {
+                setPeriod(pk);
+                const first = (pk === "all" ? MARKETS.map((m) => m.id) : Object.keys(PERIOD_KINDS).map((k) => `${pk}_${k}`)).find((m) => rows.some((r) => r.market === m && filt(r)));
+                if (first) setMarket(first);
+              }}>{pk === "all" ? "Ganzes Spiel" : BB_PERIODS[pk].label.replace("Viertel", "V.").replace("Halbzeit", "HZ")}</button>
+            ))}
+          </div>
+        );
+      })()}
       <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
-        {MARKETS.map((m) => {
+        {(period === "all" ? MARKETS : Object.entries(PERIOD_KINDS).map(([k, l]) => ({ id: `${period}_${k}`, label: l }))).map((m) => {
           const n = rows.filter((r) => r.market === m.id && filt(r)).length;
           return n ? <button key={m.id} type="button" style={chip(market === m.id)} onClick={() => setMarket(m.id)}>{m.label} ({n})</button> : null;
         })}
@@ -179,9 +297,9 @@ export default function BetanoEuro({ minOdds = 1, events, has, add, onCands }: {
           <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
             <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div role={r.tip ? "button" : undefined} onClick={r.tip ? () => setTipKey(r.key) : undefined}
+              <div role={r.tip || (r.leg && canAnalyseSportLeg(r.leg)) ? "button" : undefined} onClick={r.tip ? () => setTipKey(r.key) : r.leg && canAnalyseSportLeg(r.leg) ? () => void openTeamTip(r) : undefined}
                 style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance), cursor: r.tip ? "pointer" : undefined }}>
-                {r.label}{r.tip && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
+                {r.label}{(r.tip || (r.leg && canAnalyseSportLeg(r.leg))) && <span style={{ fontSize: 12, color: C.muted, fontWeight: 700 }}> · Analyse ›</span>}
               </div>
               <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.home} - {r.ev.away} · {when(r.ev.start)}</div>
               <div style={{ color: C.muted, fontSize: 13 }}>

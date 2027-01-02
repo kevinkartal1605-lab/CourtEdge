@@ -124,6 +124,8 @@ export type FootballPlayerGame = {
   shots: number | null;
   shotsOnTarget: number | null;
   yellow: number | null;
+  /** Starke Mitspieler, die in dem Spiel gefehlt haben (Nachnamen) */
+  without?: string[];
 };
 
 export type FootballPlayer = {

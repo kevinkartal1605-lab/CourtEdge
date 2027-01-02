@@ -15,7 +15,7 @@ import type { FootballSnapshot } from "@/lib/football/types";
 import type { NhlSnapshot } from "@/lib/nhl/types";
 import type { NflSnapshot } from "@/lib/nfl/types";
 import { candidatesFor as soccerCandidates } from "../fussball/FootballDashboard";
-import { candidatesFor as nhlCandidates } from "../eishockey/HockeyDashboard";
+import { candidatesFor as nhlCandidates, setNhlProjections } from "../eishockey/HockeyDashboard";
 import { candidatesFor as nflCandidates } from "../nfl/NflDashboard";
 
 /** Top-Tipps: die stärksten Tipps aller Sportarten an einem Ort */
@@ -114,7 +114,7 @@ function TopTips() {
       }
     }
     if (soccer && soccer !== "error") all.push(...otherTips("soccer", soccer.matches ?? [], soccerCandidates));
-    if (nhl && nhl !== "error") all.push(...otherTips("nhl", nhl.games ?? [], nhlCandidates));
+    if (nhl && nhl !== "error") { setNhlProjections(nhl.projections); all.push(...otherTips("nhl", nhl.games ?? [], nhlCandidates)); }
     if (nfl && nfl !== "error") all.push(...otherTips("nfl", nfl.games ?? [], nflCandidates));
     return all.sort((a, b) => b.rate - a.rate || (b.games ?? 0) - (a.games ?? 0));
   }, [nba, soccer, nhl, nfl]);

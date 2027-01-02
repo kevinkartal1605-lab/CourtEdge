@@ -18,8 +18,12 @@ const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90
 export type FootProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
 export type FootEvent = { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: FootProp[] };
 export type Fixtures = {
-  games: { id: string; l: string; d: string; h: string; a: string; hi: string; ai: string; hg?: number | null; ag?: number | null; hc?: number | null; ac?: number | null; ph?: number | null; pa?: number | null }[];
-  players: { id: string; n: string; t: string; gp: number; g: number }[];
+  games: { id: string; l: string; d: string; h: string; a: string; hi: string; ai: string; hg?: number | null; ag?: number | null; hc?: number | null; ac?: number | null; ph?: number | null; pa?: number | null;
+    /** Eishockey: erwartete Tore nach 60 Min., Anteil 1. Drittel, Gegentor-Faktor für Heim-/Gast-Spieler */
+    rh?: number | null; ra?: number | null; p1?: number | null; hf?: number; af?: number }[];
+  players: { id: string; n: string; t: string; gp: number; g: number;
+    /** Eishockey: Tore pro Spiel, zum Ligaschnitt gezogen */
+    sr?: number }[];
 };
 
 /** Liga-Kürzel der App → ESPN-Liga (für Auswertung und Kostenschätzung) */

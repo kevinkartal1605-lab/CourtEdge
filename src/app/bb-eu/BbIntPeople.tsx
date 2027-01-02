@@ -158,8 +158,13 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd, onTeam }: {
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (active !== "grip") return;
     const rect = e.currentTarget.getBoundingClientRect();
-    setLine(Math.min(chartMax, Math.max(0.5, ((rect.bottom - e.clientY - 45) / chartH) * chartMax)));
+    setLine(Math.min(chartMax, Math.max(0.5, ((rect.bottom - e.clientY - chartBase) / chartH) * chartMax)));
   };
+  // Feste Zeilen unter dem Balken (Datum, Wappen, Minuten, Minuten-Unterschied) – wie bei der NBA
+  const ROW_GAP = 4;
+  const chartBase = ROW_GAP + 12 + ROW_GAP + 22 + ROW_GAP + 12 + ROW_GAP + 12 + 1;
+  const chartTotal = 16 + ROW_GAP + chartH + chartBase;
+  const seasonMin = p.season?.all?.min ?? p.proj.minSeason;
   const seasonAvg = isDd ? avg(p.log.map((r) => valueOf(r, "dd"))) : (s?.all?.[metric as "pts"] ?? p.proj[metric as "pts"]);
   const l15 = avg(vGames.slice(0, 15).map((r) => valueOf(r, metric)));
   const recentAvg = avg(values);
@@ -243,23 +248,33 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd, onTeam }: {
             <span><i className={styles.legendOrange} />Schwellenwert</span>
           </div>
           <div className={styles.playerChart}
-            style={{ height: 225, overflow: "visible", touchAction: active === "grip" ? "none" : undefined, cursor: active === "grip" ? "ns-resize" : undefined }}
+            style={{ height: chartTotal, overflow: "visible", touchAction: active === "grip" ? "none" : undefined, cursor: active === "grip" ? "ns-resize" : undefined }}
             onPointerDown={(e) => { if (active === "grip") { e.currentTarget.setPointerCapture(e.pointerId); drag(e); } }}
             onPointerMove={(e) => { if (active === "grip" && e.currentTarget.hasPointerCapture(e.pointerId)) drag(e); }}>
-            <div className={styles.thresholdLine} style={{ bottom: `${45 + (Math.min(line, chartMax) / chartMax) * chartH}px`, ...(active === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
+            <div className={styles.thresholdLine} style={{ bottom: `${chartBase + (Math.min(line, chartMax) / chartMax) * chartH}px`, ...(active === "grip" ? { borderTop: "2px dashed #fff" } : {}) }}>
               <span>{String(line).replace(".", ",")} {label}</span>
             </div>
             {games.map((r, i) => {
               const v = values[i];
               return (
-                <div className={styles.chartColumn} key={`${r[0]}-${i}`}>
-                  <strong>{v}</strong>
-                  <div className={styles.chartBarArea}>
+                <div className={styles.chartColumn} key={`${r[0]}-${i}`} style={{ gap: ROW_GAP }}>
+                  <strong style={{ height: 16, lineHeight: "16px", flexShrink: 0 }}>{v}</strong>
+                  <div className={styles.chartBarArea} style={{ height: chartH, flexShrink: 0, position: "relative" }}>
                     <div className={`${styles.chartBar} ${hit(v) ? styles.chartBarSuccess : styles.chartBarFail}`} style={{ height: `${Math.max(3, (v / chartMax) * chartH)}px` }} title={`${comp.teams[r[1]]?.name ?? r[1]}: ${v} ${label}`} />
+                    {p.wo?.[r[0]]?.length ? (
+                      // „ohne …“ senkrecht im Balken (wie NBA)
+                      <span style={{ position: "absolute", bottom: 4, left: "50%", transform: "translateX(-50%) rotate(180deg)", writingMode: "vertical-rl", whiteSpace: "nowrap", fontSize: 11, fontWeight: 800, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,.8)", pointerEvents: "none", maxHeight: chartH - 8, overflow: "hidden" }}>
+                        ohne {p.wo[r[0]].map((n) => (n.length > 11 ? `${n.slice(0, 10)}.` : n)).join(", ")}
+                      </span>
+                    ) : null}
                   </div>
-                  <span>{dm(r[0])}</span>
-                  <Crest comp={comp} code={r[1]} size={22} />
-                  <span title="Gespielte Minuten">{Math.round(r[3])} Min</span>
+                  <span style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{dm(r[0])}</span>
+                  <span style={{ height: 22, flexShrink: 0, display: "flex", alignItems: "center" }}><Crest comp={comp} code={r[1]} size={22} /></span>
+                  <span title="Gespielte Minuten" style={{ height: 12, lineHeight: "12px", flexShrink: 0 }}>{Math.round(r[3])} Min</span>
+                  {(() => {
+                    const diff = seasonMin ? Math.round(r[3] - seasonMin) : undefined;
+                    return <span title="Minuten im Vergleich zu seinem Schnitt" style={{ height: 12, lineHeight: "12px", flexShrink: 0, fontWeight: 800, color: diff === undefined || Math.abs(diff) < 2 ? undefined : diff > 0 ? "#4fca83" : "#e25b4f" }}>{diff === undefined ? "" : diff === 0 ? "±0" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}</span>;
+                  })()}
                 </div>
               );
             })}
@@ -283,6 +298,27 @@ function BbPlayerProfile({ comp, pid, p, next, onBack, onAdd, onTeam }: {
           <div><span>Saison Ø Minuten</span><strong>{vt(s?.all?.min ?? p.proj.minSeason)}</strong></div>
         </div>
       </div>
+
+      {p.ws?.length ? (
+        <div className={styles.profilePanel}>
+          <span className={styles.sectionEyebrow}>MIT / OHNE</span>
+          <h3>Punkte ohne wichtige Mitspieler</h3>
+          {p.ws.map((w) => {
+            const diff = w.p - w.wp;
+            return (
+              <div key={w.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,.08)" }}>
+                <span>
+                  Ohne <b>{w.n}</b>
+                  <br /><small style={{ opacity: 0.7 }}>{w.g < 2 ? `${w.g === 0 ? "Hat noch kein Spiel gefehlt" : "Erst 1 Spiel ohne ihn"} – zu wenig für einen Vergleich · mit ihm ${vt(w.wp)} Pkt` : `${w.g} Spiele ohne · ${w.wg} mit ihm (${vt(w.wp)} Pkt)`}</small>
+                  {w.g >= 2 && w.m != null && <><br /><small>Minuten: <b>{vt(w.m)}</b> ohne, {vt(w.wm)} mit ihm</small></>}
+                </span>
+                {w.g >= 2 && <strong style={{ whiteSpace: "nowrap", color: diff >= 1 ? "#4fca83" : diff <= -1 ? "#e25b4f" : undefined }}>{vt(w.p)} Pkt <small>({diff >= 0 ? "+" : ""}{diff.toFixed(1).replace(".", ",")})</small></strong>}
+              </div>
+            );
+          })}
+          <p className={styles.dataNote}>Diese Saison, nur Spiele fürs aktuelle Team. Bei wenigen Spielen ohne ihn ist das Zufall.</p>
+        </div>
+      ) : null}
 
       <div className={styles.profilePanel}>
         <span className={styles.sectionEyebrow}>WURFSTATISTIKEN</span>

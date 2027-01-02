@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   try {
     const g = await getGame(id);
     return NextResponse.json({
-      state: g.state, teamScores: g.teamScores, total: g.gameTotal,
+      state: g.state, teamScores: g.teamScores, teamQuarters: g.teamQuarters, total: g.gameTotal,
       players: g.players.filter((p) => !p.didNotPlay).map((p) => ({
         id: p.playerId, name: p.playerName, team: p.teamAbbreviation,
         PTS: p.stats.PTS ?? 0, REB: p.stats.REB ?? 0, AST: p.stats.AST ?? 0, "3PM": p.stats["3PM"] ?? 0, BLK: p.stats.BLK ?? 0, STL: p.stats.STL ?? 0,

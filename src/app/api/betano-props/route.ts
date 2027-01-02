@@ -45,16 +45,17 @@ const LEAGUES = ["nba", "el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa", "nhl", "
 
 export async function POST(request: Request) {
   let wanted: string[] = [];
-  let game: { league: string; home: string; away: string; date: string } | null = null;
+  let games: { league: string; home: string; away: string; date: string }[] = [];
   try {
     const b = await request.json();
     wanted = Array.isArray(b?.leagues) ? b.leagues.filter((l: string) => (LEAGUES as readonly string[]).includes(l)) : [];
-    // Nur ein Spiel: { game: { league, home, away, date } }
-    const g = b?.game;
-    if (g && (LEAGUES as readonly string[]).includes(g.league) && typeof g.home === "string" && typeof g.away === "string")
-      game = { league: g.league, home: g.home.slice(0, 60), away: g.away.slice(0, 60), date: String(g.date ?? "").slice(0, 30) };
+    // Einzelne Spiele: { games: [{ league, home, away, date }] } oder { game: {…} }
+    const list: any[] = Array.isArray(b?.games) ? b.games : b?.game ? [b.game] : [];
+    games = list.filter((g) => g && (LEAGUES as readonly string[]).includes(g.league) && typeof g.home === "string" && typeof g.away === "string").slice(0, 8)
+      .map((g) => ({ league: g.league, home: g.home.slice(0, 60), away: g.away.slice(0, 60), date: String(g.date ?? "").slice(0, 30) }));
   } catch { /* ohne Angabe: NBA */ }
-  if (game) wanted = [game.league];
+  const game = games.length > 0;
+  if (game) wanted = [...new Set(games.map((g) => g.league))];
   if (!wanted.length) wanted = ["nba"];
   const e = await env();
   if (!e?.DATA || !e.GH_DISPATCH_TOKEN) return NextResponse.json({ error: "Nicht eingerichtet" }, { status: 503 });
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "courtedge-betano",
     },
-    body: JSON.stringify({ ref: "main", inputs: { job: id, leagues: wanted.join(","), game: game ? JSON.stringify(game) : "" } }),
+    body: JSON.stringify({ ref: "main", inputs: { job: id, leagues: wanted.join(","), game: game ? JSON.stringify(games) : "" } }),
   });
   if (!res.ok) return NextResponse.json({ error: `GitHub ${res.status}` }, { status: 502 });
   return NextResponse.json({ status: "loading", requestedAt: at });

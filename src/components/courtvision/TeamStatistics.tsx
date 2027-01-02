@@ -42,7 +42,16 @@ export default function TeamStatistics({
   const [venue, setVenue] = useState<"all" | "home" | "away">("all");
   // Verlauf der erzielten oder der zugelassenen Punkte (Gegnerpunkte)
   const [pointsKind, setPointsKind] = useState<"scored" | "allowed">("scored");
-  const pointsOf = (game: { pointsScored: number; pointsAllowed: number }) => pointsKind === "scored" ? game.pointsScored : game.pointsAllowed;
+  // Abschnitt: ganzes Spiel, ein Viertel oder eine Halbzeit (Viertel aus den ESPN-Spielständen)
+  const [segment, setSegment] = useState<"all" | "q1" | "q2" | "q3" | "q4" | "h1" | "h2">("all");
+  const SEG_IDX: Record<string, number[]> = { q1: [0], q2: [1], q3: [2], q4: [3], h1: [0, 1], h2: [2, 3] };
+  const pointsOf = (game: { pointsScored: number; pointsAllowed: number; quarters?: number[]; oppQuarters?: number[] }) => {
+    if (segment === "all") return pointsKind === "scored" ? game.pointsScored : game.pointsAllowed;
+    const q = pointsKind === "scored" ? game.quarters : game.oppQuarters;
+    return (SEG_IDX[segment] ?? []).reduce((sum, i) => sum + (q?.[i] ?? 0), 0);
+  };
+  const segLabel = { all: "Gesamt", q1: "1. Viertel", q2: "2. Viertel", q3: "3. Viertel", q4: "4. Viertel", h1: "1. Halbzeit", h2: "2. Halbzeit" }[segment];
+  const chartFloor = segment === "all" ? 130 : segment.startsWith("q") ? 40 : 70;
   const [teamDirection, setTeamDirection] = useState<"OVER" | "UNDER">("OVER");
   const [teamLineInput, setTeamLineInput] = useState("");
   const teamLine = teamLineInput.trim() === "" ? null : Number(teamLineInput.replace(",", "."));
@@ -51,14 +60,14 @@ export default function TeamStatistics({
   useEffect(() => {
     if (selected) onViewed?.({ kind: "team", id: selected.team.abbreviation, name: selected.team.name });
   }, [selected?.team.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const venueTeamGames = selected?.games.filter((game) => venue === "all" || game.homeAway === venue) ?? [];
+  const venueTeamGames = selected?.games.filter((game) => (venue === "all" || game.homeAway === venue) && (segment === "all" || (game.quarters?.length === 4 && game.oppQuarters?.length === 4))) ?? [];
   const teamRecentGames = venueTeamGames.slice(0, period);
   const recentTeamPointsAverage = average(teamRecentGames.map((game) => game.pointsScored));
   const recentTeamAllowedAverage = average(teamRecentGames.map((game) => game.pointsAllowed));
   const [pickerStyle, setPickerStyle] = usePickerStyle();
   const teamValues = teamRecentGames.map(pointsOf);
   const teamCenter = teamValues.length ? teamValues.reduce((sum, value) => sum + value, 0) / teamValues.length : 110;
-  const teamChartMax = Math.max(130, ...teamValues);
+  const teamChartMax = Math.max(chartFloor, ...teamValues);
   const setTeamLine = (value: number) => setTeamLineInput(String(Math.max(0, Math.round(value * 2) / 2)));
   const dragTeamLine = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -68,6 +77,10 @@ export default function TeamStatistics({
   useEffect(() => {
     if (pickerStyle !== "standard" && teamLineInput.trim() === "" && teamValues.length) setTeamLine(Math.floor(teamCenter) + 0.5);
   }, [pickerStyle, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Neuer Abschnitt: Linie auf den neuen Schnitt setzen (Viertel ~28 statt ~112)
+  useEffect(() => {
+    if (teamValues.length) setTeamLine(Math.floor(teamCenter) + 0.5);
+  }, [segment]); // eslint-disable-line react-hooks/exhaustive-deps
   const teamLineHits = validTeamLine ? teamRecentGames.filter((game) => teamDirection === "OVER" ? pointsOf(game) >= teamLine! : pointsOf(game) < teamLine!).length : 0;
 
   if (selected) {
@@ -100,10 +113,15 @@ export default function TeamStatistics({
         </div>
         <div className={styles.profilePanel}>
           <div className={styles.profilePanelHeader}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}><div><span className={styles.sectionEyebrow}>PUNKTE-VERLAUF</span><h3>{pointsKind === "scored" ? "Erzielt" : "Zugelassen"} · {venue === "all" ? "Alle" : venue === "home" ? "Heim" : "Auswärts"} · letzte {period} Spiele</h3></div><PickerStyleSwitch value={pickerStyle} onChange={setPickerStyle} /></div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}><div><span className={styles.sectionEyebrow}>PUNKTE-VERLAUF</span><h3>{segLabel} · {pointsKind === "scored" ? "Erzielt" : "Zugelassen"} · {venue === "all" ? "Alle" : venue === "home" ? "Heim" : "Auswärts"} · letzte {period} Spiele</h3></div><PickerStyleSwitch value={pickerStyle} onChange={setPickerStyle} /></div>
             <div className={styles.periodButtons}>
               {([5, 10, 15] as const).map((value) => <button key={value} type="button" className={period === value ? styles.periodActive : ""} onClick={() => setPeriod(value)}>Letzte {value}</button>)}
             </div>
+          </div>
+          <div className={styles.periodButtons} style={{ marginBottom: 8, flexWrap: "wrap" }}>
+            {([["all", "Gesamt"], ["q1", "1. V"], ["q2", "2. V"], ["q3", "3. V"], ["q4", "4. V"], ["h1", "1. HZ"], ["h2", "2. HZ"]] as const).map(([value, label]) => (
+              <button key={value} type="button" className={segment === value ? styles.periodActive : ""} onClick={() => setSegment(value)}>{label}</button>
+            ))}
           </div>
           <div className={styles.periodButtons} style={{ marginBottom: 8 }}>
             {([
@@ -138,18 +156,18 @@ export default function TeamStatistics({
               </div>
               {pickerStyle === "standard" && <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                 <input type="text" inputMode="decimal" value={teamLineInput} placeholder="112" onChange={(event) => setTeamLineInput(event.target.value)} aria-label="Eigene Punkte-Linie" style={{width:100,padding:9,border:"1px solid rgba(242,193,78,.45)",borderRadius:0,background:"rgba(0,0,0,.35)",color:"#f3ece0"}} />
-                {validTeamLine ? <><strong>{teamLineHits}/{teamRecentGames.length} Treffer{teamRecentGames.length > 0 ? ` · ${Math.round((teamLineHits / teamRecentGames.length) * 100)}%` : ""}</strong><span style={{color:"#7f7a72",fontSize:13}}>{pointsKind === "scored" ? "Team-Punkte" : "Zugelassene Punkte"} {teamDirection} {teamLine}</span></> : <span style={{color:"#7f7a72",fontSize:13}}>Punkte-Linie eingeben</span>}
+                {validTeamLine ? <><strong>{teamLineHits}/{teamRecentGames.length} Treffer{teamRecentGames.length > 0 ? ` · ${Math.round((teamLineHits / teamRecentGames.length) * 100)}%` : ""}</strong><span style={{color:"#7f7a72",fontSize:13}}>{segment === "all" ? "" : `${segLabel} · `}{pointsKind === "scored" ? "Team-Punkte" : "Zugelassene Punkte"} {teamDirection} {teamLine}</span></> : <span style={{color:"#7f7a72",fontSize:13}}>Punkte-Linie eingeben</span>}
               </div>}
             </div>
             <button
               type="button"
               aria-label="Team-Punkte-Tipp zum Wettschein hinzufügen"
-              title={pointsKind === "scored" ? "Zum Wettschein hinzufügen" : "Nur bei „Erzielt“ – zugelassene Punkte sind die Punkte des Gegners"}
-              disabled={pointsKind !== "scored" || !validTeamLine || !selected || !games.some((game) => game.homeTeam.abbreviation.toUpperCase() === selected.team.abbreviation.toUpperCase() || game.awayTeam.abbreviation.toUpperCase() === selected.team.abbreviation.toUpperCase())}
+              title={segment !== "all" ? "Viertel-Tipps kommen mit den Betano-Viertelwetten" : pointsKind === "scored" ? "Zum Wettschein hinzufügen" : "Nur bei „Erzielt“ – zugelassene Punkte sind die Punkte des Gegners"}
+              disabled={segment !== "all" || pointsKind !== "scored" || !validTeamLine || !selected || !games.some((game) => game.homeTeam.abbreviation.toUpperCase() === selected.team.abbreviation.toUpperCase() || game.awayTeam.abbreviation.toUpperCase() === selected.team.abbreviation.toUpperCase())}
               onClick={() => {
                 if (pointsKind === "scored" && selected && validTeamLine) onAddTeamPick(selected.team, teamDirection, teamLine!, teamRecentGames.map((game) => game.pointsScored), venue);
               }}
-              style={{width:76,minWidth:76,alignSelf:"stretch",borderRadius:10,border:"1px solid #e23c3c",background:!validTeamLine || pointsKind !== "scored" ? "rgba(90,12,18,.5)" : "linear-gradient(180deg,#e23d3d,#8e1219)",color:"#fff2c2",display:"grid",placeItems:"center",fontSize:30,fontWeight:800,cursor:!validTeamLine || pointsKind !== "scored" ? "not-allowed" : "pointer",opacity:!validTeamLine || pointsKind !== "scored" ? .55 : 1}}
+              style={{width:76,minWidth:76,alignSelf:"stretch",borderRadius:10,border:"1px solid #e23c3c",background:!validTeamLine || pointsKind !== "scored" || segment !== "all" ? "rgba(90,12,18,.5)" : "linear-gradient(180deg,#e23d3d,#8e1219)",color:"#fff2c2",display:"grid",placeItems:"center",fontSize:30,fontWeight:800,cursor:!validTeamLine || pointsKind !== "scored" || segment !== "all" ? "not-allowed" : "pointer",opacity:!validTeamLine || pointsKind !== "scored" || segment !== "all" ? .55 : 1}}
             >
               +
             </button>
@@ -163,10 +181,10 @@ export default function TeamStatistics({
             onPointerDown={pickerStyle === "grip" ? (event) => { event.currentTarget.setPointerCapture(event.pointerId); dragTeamLine(event); } : undefined}
             onPointerMove={pickerStyle === "grip" ? (event) => { if (event.buttons) dragTeamLine(event); } : undefined}
             style={{ position: "relative", height: 190, padding: "16px 4px 4px", borderBottom: "1px solid #dedad5", overflowX: pickerStyle === "grip" ? "hidden" : "auto", touchAction: pickerStyle === "grip" ? "none" : undefined, cursor: pickerStyle === "grip" ? "ns-resize" : undefined }}>
-            {validTeamLine && <div style={{ position: "absolute", zIndex: 2, left: 4, right: 4, bottom: `${4 + (Math.min(teamLine!, Math.max(130, ...teamRecentGames.map(pointsOf))) / Math.max(130, ...teamRecentGames.map(pointsOf))) * 125}px`, borderTop: pickerStyle === "grip" ? "3px dashed #fff" : "3px solid #e23c3c", pointerEvents: "none" }}><span style={{ position: "absolute", right: 0, top: -25, padding: "2px 6px", borderRadius: 5, background: pickerStyle === "grip" ? "#f2c14e" : "#e23c3c", color: pickerStyle === "grip" ? "#120405" : "white", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{pickerStyle === "grip" ? "⇕ " : ""}{teamLine!.toLocaleString("de-DE")} Punkte</span></div>}
+            {validTeamLine && <div style={{ position: "absolute", zIndex: 2, left: 4, right: 4, bottom: `${4 + (Math.min(teamLine!, Math.max(chartFloor, ...teamRecentGames.map(pointsOf))) / Math.max(chartFloor, ...teamRecentGames.map(pointsOf))) * 125}px`, borderTop: pickerStyle === "grip" ? "3px dashed #fff" : "3px solid #e23c3c", pointerEvents: "none" }}><span style={{ position: "absolute", right: 0, top: -25, padding: "2px 6px", borderRadius: 5, background: pickerStyle === "grip" ? "#f2c14e" : "#e23c3c", color: pickerStyle === "grip" ? "#120405" : "white", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{pickerStyle === "grip" ? "⇕ " : ""}{teamLine!.toLocaleString("de-DE")} Punkte</span></div>}
             <div style={{ display: "flex", alignItems: "end", gap: 8, height: "100%", minWidth: "100%" }}>
             {teamRecentGames.map((game, index) => {
-              const maxPoints = Math.max(130, ...teamRecentGames.map(pointsOf));
+              const maxPoints = Math.max(chartFloor, ...teamRecentGames.map(pointsOf));
               const value = pointsOf(game);
               const hit = validTeamLine ? (teamDirection === "OVER" ? value >= teamLine! : value < teamLine!) : false;
               return <div key={`${game.date}-${game.opponentId}-bar-${index}`} title={`${game.opponentName}: ${value} Punkte ${pointsKind === "scored" ? "erzielt" : "zugelassen"}`} style={{ minWidth: 34, flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "end", gap: 5 }}>
@@ -188,8 +206,14 @@ export default function TeamStatistics({
                   <div><strong>{game.opponentName}</strong><span>{game.homeAway === "home" ? "Heimspiel" : "Auswärtsspiel"}</span></div>
                 </div>
                 <div className={styles.teamResultScore}>
-                  <strong style={{color: !validTeamLine ? "#625c53" : teamDirection === "OVER" ? (pointsOf(game) >= teamLine! ? "#4fca83" : "#d65d5d") : (pointsOf(game) < teamLine! ? "#4fca83" : "#d65d5d")}}>{game.pointsScored} : {game.pointsAllowed}</strong>
+                  <strong style={{color: !validTeamLine ? "#625c53" : teamDirection === "OVER" ? (pointsOf(game) >= teamLine! ? "#4fca83" : "#d65d5d") : (pointsOf(game) < teamLine! ? "#4fca83" : "#d65d5d")}}>{segment === "all" ? `${game.pointsScored} : ${game.pointsAllowed}` : `${(SEG_IDX[segment] ?? []).reduce((a, i) => a + (game.quarters?.[i] ?? 0), 0)} : ${(SEG_IDX[segment] ?? []).reduce((a, i) => a + (game.oppQuarters?.[i] ?? 0), 0)}`}</strong>
                   <span className={game.result === "W" ? styles.teamWin : styles.teamLoss}>{game.result === "W" ? "Sieg" : "Niederlage"}</span>
+                  {game.quarters && game.oppQuarters && (
+                    <span style={{ fontSize: 11, color: "#a39c92", whiteSpace: "nowrap" }}>
+                      {game.quarters.map((q, i) => <b key={i} style={{ fontWeight: 700, color: q > game.oppQuarters![i] ? "#4fca83" : q < game.oppQuarters![i] ? "#d65d5d" : "#a39c92", marginLeft: i ? 5 : 0 }}>{q}:{game.oppQuarters![i]}</b>)}
+                      {game.overtime ? " · OT" : ""}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -219,3 +243,4 @@ export default function TeamStatistics({
     </div>
   );
 }
+

@@ -2,6 +2,7 @@
  * Baut das Fußball-Paket aus den kostenlosen ESPN-Daten.
  * Läuft in der GitHub Action "Fußball-Daten" (nicht auf Cloudflare: viel zu viele Abfragen).
  */
+import { markWithoutTeammates } from "../sport/without";
 import type {
   FootballPlayer, FootballPlayerGame, FootballLeague, FootballSnapshot, LeagueData, MarketKey, MatchOdds, Rate, Scorer, Standing, TeamForm, TeamMatch, TeamRef, TeamSeason, UpcomingMatch,
 } from "./types";
@@ -434,5 +435,8 @@ export async function buildFootballSnapshot(): Promise<FootballSnapshot & { requ
   }
 
   const players = await loadPlayers(leagueData);
+  // Starke Mitspieler: die 2 besten Scorer je Team ab 0,3 Toren+Vorlagen pro Spiel
+  markWithoutTeammates(players, (p) => (p.goals + p.assists) / Math.max(1, p.gamesPlayed), 0.3,
+    Object.fromEntries(Object.entries(teams).map(([id, t]) => [id, new Set(t.matches.map((m) => m.eventId))])), 2);
   return { generatedAt: new Date().toISOString(), leagues: LEAGUES, leagueData, teams, players, matches, notes, requests: requestCount };
 }

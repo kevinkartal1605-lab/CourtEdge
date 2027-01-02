@@ -14,8 +14,12 @@ export type TipData = Pick<DashboardData, "forecasts"> & Partial<Pick<DashboardD
 /** Textstück: normal oder hervorgehoben */
 export type Seg = string | { b: string };
 export type TipReason = { seg: Seg[]; good: boolean };
-export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; date: string; vsOpp: boolean };
+export type TipGame = { val: string; ok: boolean; ha: "@" | "vs"; opp: string; date: string; vsOpp: boolean;
+  /** Wichtige Mitspieler, die in dem Spiel gefehlt haben („ohne Giannis“) */
+  without?: string };
 export type TipModel = {
+  /** Symbol der Sportart (Standard 🏀) */
+  emoji?: string;
   sport: string; name: string; lastName: string; team: string; img?: string;
   /** Logo je Teamkürzel (NBA: ESPN, BB Int.: Wappen) */
   logos: Record<string, string | undefined>;
@@ -28,6 +32,9 @@ export type TipModel = {
   duels?: TipGame[]; duelText?: Seg[];
   reasons: TipReason[]; forecast?: number; minutes?: number;
   games: TipGame[]; seasonAvg?: number; seasonLabel: string; seasonGames?: number;
+  /** Letzte Spiele des Gegners (Sport-Tipps): mit Treffer = Tipp wäre aufgegangen, ohne = nur Ergebnis */
+  oppGames?: (Omit<TipGame, "ok"> & { ok?: boolean })[];
+  oppNote?: string;
 };
 
 export function statOf(market: string, g: PlayerGameStat): number {
@@ -67,13 +74,31 @@ function reasons(r: Row, p: PlayerProjection, f: GameForecast, nba: TipData, opp
   const what = isYesNo(m) ? whatOf(r) : over ? `${Math.ceil(r.pick.line)}+` : `unter ${de(r.pick.line)}`;
   const ln = lastNameOf(p.playerName);
 
-  // 1) Ausfälle wichtiger Mitspieler: Spiele ohne sie
+  // 1a) Mitspieler fehlt heute: Punkte mit/ohne ihn über die ganze Saison
   const allProj = nba.forecasts.flatMap((x) => x.playerProjections);
+  const todayOut = (p.withoutSplits ?? []).filter((s) => s.today && s.games >= 2);
+  if (todayOut.length && m === "points") {
+    for (const s of todayOut.slice(0, 2)) {
+      const nm = lastNameOf(s.name);
+      const gms = games.filter((g) => g.without?.includes(nm));
+      const hits = gms.filter(hit).length;
+      const up = s.points > s.withPoints;
+      out.push({
+        w: 11, good: up === over,
+        seg: [`${nm} ${s.today === "OUT" ? "fällt aus" : "fehlt wohl"}. Ohne ihn macht ${ln} `, B(`${de(s.points)} Pkt`), ` in ${s.games} Spielen, mit ihm ${de(s.withPoints)}.`,
+          ...(s.minutes !== undefined && s.withMinutes !== undefined && Math.abs(s.minutes - s.withMinutes) >= 1
+            ? [` Minuten: `, B(`${de(s.minutes)}`), ` statt ${de(s.withMinutes)}.`] : []),
+          ...(gms.length >= 2 ? [` Zuletzt ohne ihn: `, B(`${hits} von ${gms.length}`), ` auf ${what}.`] : [])],
+      });
+    }
+  }
+
+  // 1b) Ausfälle wichtiger Mitspieler: Spiele ohne sie (andere Märkte / ohne Saisondaten)
   const outMates = (f.injuries ?? []).filter((i) => i.status === "OUT" && i.teamAbbreviation === p.teamAbbreviation && i.playerId !== p.id)
     .map((i) => ({ i, proj: allProj.find((x) => x.id === i.playerId), season: nba.playerStats?.find((s) => s.id === i.playerId) }))
     .filter((x) => (x.season?.pointsPerGame ?? x.proj?.seasonAverage ?? 0) >= 12 && x.proj?.recentGames?.length)
     .slice(0, 2);
-  if (outMates.length) {
+  if (outMates.length && !(todayOut.length && m === "points")) {
     const without = games.slice(0, 15).filter((g) => outMates.every((o) => !o.proj!.recentGames.some((t) => day(t.date) === day(g.date))));
     const vals = without.map((g) => statOf(m, g)).filter(Number.isFinite);
     if (vals.length >= 3) {
@@ -263,7 +288,7 @@ export function buildTipModel(row: Row, nba: TipData): TipModel {
     duel: duelG ? { val: valOf(duelG) + (yesNo ? "" : ` ${UNIT[m] ?? ""}`), ok: ok(duelG), date: day(duelG.date) } : undefined,
     reasons: p && f ? reasons(row, p, f, nba, opp, oppName) : [],
     forecast: yesNo ? undefined : row.forecast, minutes: row.minutes,
-    games: last10.map((g) => ({ val: valOf(g), ok: ok(g), ha: g.homeAway === "away" ? "@" : "vs", opp: (g.opponentAbbreviation ?? "").toUpperCase(), date: day(g.date), vsOpp: (g.opponentAbbreviation ?? "").toUpperCase() === opp })),
+    games: last10.map((g) => ({ val: valOf(g), ok: ok(g), ha: g.homeAway === "away" ? "@" : "vs", opp: (g.opponentAbbreviation ?? "").toUpperCase(), date: day(g.date), vsOpp: (g.opponentAbbreviation ?? "").toUpperCase() === opp, without: g.without?.length ? g.without.join(", ") : undefined })),
     seasonAvg: yesNo || !Number.isFinite(seasonAvg) ? undefined : seasonAvg,
     seasonLabel: m === "points" ? "diese Saison" : "zuletzt",
     seasonGames: m === "points" && p?.gamesPlayed ? p.gamesPlayed : allVals.length,
@@ -331,6 +356,13 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
     const more = avg(shots) > pl.season.all.fga;
     rs.push({ w: 6, good: more === over, seg: ["Würfe: zuletzt ", B(`${de(avg(shots))} pro Spiel`), ` – ${more ? "mehr" : "weniger"} als sonst (${de(pl.season.all.fga)}).`] });
   }
+  // Ohne starken Mitspieler: wie lief der Tipp in diesen Spielen?
+  const offRows = logs.filter((r) => pl.wo?.[r[0]]?.length);
+  if (offRows.length >= 2) {
+    const names = [...new Set(offRows.flatMap((r) => pl.wo![r[0]]))].slice(0, 2).join(" / ");
+    const h = offRows.filter((r) => ok(r[4])).length;
+    rs.push({ w: 6, good: h / offRows.length >= 0.6, seg: [`Ohne ${names}: `, B(`${h} von ${offRows.length}`), ` getroffen, Schnitt ${de(avg(offRows.map((r) => r[4])))} Pkt.`] });
+  }
   const when = g.date ? new Date(g.date) : undefined;
   const codes = [team, g.away, g.home, ...last10.map((r) => r[1])];
   return {
@@ -343,7 +375,7 @@ export function buildBbTipModel(o: { comp: Comp; game: BbGame; pid: string; line
     duel: duel ? { val: `${duel[4]} Pkt`, ok: ok(duel[4]), date: dayOf(duel[0]) } : undefined,
     reasons: rs.sort((a, b) => b.w - a.w).slice(0, 4).map(({ seg, good }) => ({ seg, good })),
     forecast: mean, minutes: pl.proj.min,
-    games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp })),
+    games: last10.map((r) => ({ val: String(r[4]), ok: ok(r[4]), ha: r[2] === "A" ? "@" : "vs", opp: short(r[1]), date: dayOf(r[0]), vsOpp: r[1] === opp, without: pl.wo?.[r[0]]?.join(", ") })),
     seasonAvg: pl.season?.all?.pts, seasonLabel: "diese Saison", seasonGames: pl.season?.all?.g,
   };
 }
@@ -353,14 +385,14 @@ const PICK_MARKET: Record<string, string> = { PTS: "points", REB: "rebounds", AS
   TEAM: "team_total", TOTAL: "total", WINNER: "winner", HANDICAP: "handicap" };
 export function rowFromPick(pick: NbaPick, data: TipData & { games: NbaGame[] }): Row | null {
   const market = PICK_MARKET[pick.market ?? ""];
-  if (!market || (pick.type === "Spieler" && !pick.playerId)) return null;
+  if (!market || (pick.type === "Spieler" && !pick.playerId) || pick.draw) return null;
   if (pick.type === "Spieler" ? !["points", "rebounds", "assists", "threes", "pra", "dd", "td"].includes(market) : !data.teamStats?.length) return null;
   const game = data.games.find((g) => g.id === pick.gameId);
   if (!game) return null;
   const chance = pick.probability !== undefined ? pick.probability / 100 : pick.hitRate ?? 0.5;
   return {
     key: pick.id, itemKey: pick.id, market, subject: pick.name, teamAbbr: pick.teamAbbreviation, game,
-    label: pick.type === "Spieler" ? pick.name : pick.market === "WINNER" ? `${pick.name} gewinnt` : pick.market === "HANDICAP" ? `${pick.name} ${pick.line > 0 ? "+" : ""}${de(pick.line)} Handicap` : `${pick.market === "TOTAL" ? "Gesamtpunkte" : pick.name} ${pick.direction === "UNDER" ? "Unter" : "Über"} ${de(pick.line)}`, short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
+    label: (pick.period ? `${({ q1: "1. Viertel", q2: "2. Viertel", q3: "3. Viertel", q4: "4. Viertel", h1: "1. Halbzeit", h2: "2. Halbzeit" } as Record<string, string>)[pick.period]}: ` : "") + (pick.type === "Spieler" ? pick.name : pick.market === "WINNER" ? `${pick.name} gewinnt` : pick.market === "HANDICAP" ? `${pick.name} ${pick.line > 0 ? "+" : ""}${de(pick.line)} Handicap` : `${pick.market === "TOTAL" ? "Gesamtpunkte" : pick.name} ${pick.direction === "UNDER" ? "Unter" : "Über"} ${de(pick.line)}`), short: pick.name, odds: pick.odds ?? 0, chance, model: chance, hits: 0, games: 0, value: 0, suspect: false,
     pick, history: [], forecast: Number.isFinite(pick.value) && market !== "dd" && market !== "td" ? pick.value : undefined, factors: [],
     image: pick.playerImage, minutes: pick.expectedMinutes,
   };
