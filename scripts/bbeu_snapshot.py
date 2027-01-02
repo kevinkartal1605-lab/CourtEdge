@@ -417,6 +417,15 @@ def page_props(url):
     return json.loads(m.group(1))["props"]["pageProps"] if m else {}, html
 
 
+def quarters_of(get):
+    """[[Heim Q1..Q4], [Gast Q1..Q4]] oder None, wenn ein Viertel fehlt"""
+    try:
+        q = [[int(get(i, s)) for i in range(1, 5)] for s in (0, 1)]
+    except (TypeError, ValueError):
+        return None
+    return q if sum(q[0]) + sum(q[1]) > 0 else None
+
+
 def bbl_side(t):
     return {"tlc": t.get("tlc"), "name": t.get("name"), "logo": t.get("logoUrl")}
 
@@ -446,7 +455,7 @@ def bbl_shots(ps):
 
 def bbl_game(gid):
     """Ein Spiel (kompakt). Beendete Spiele werden zwischengespeichert."""
-    path = f"{CACHE}/bbl2_{gid}.json"
+    path = f"{CACHE}/bbl3_{gid}.json"
     if os.path.exists(path):
         return json.load(open(path)), True
     pp, _ = page_props(f"{BBL_SITE}/spiele/{gid}")
@@ -456,7 +465,8 @@ def bbl_game(gid):
     done = gd.get("status") in ("OFFICIAL", "POST", "FINAL", "ENDED") and res.get("homeTeamFinalScore") is not None
     g = {"id": str(gid), "comp": gd.get("competition"), "date": gd.get("scheduledTime"), "status": gd.get("status"), "done": done,
          "home": bbl_side(gd.get("homeTeam") or {}), "away": bbl_side(gd.get("guestTeam") or {}),
-         "hs": res.get("homeTeamFinalScore"), "as": res.get("guestTeamFinalScore"), "players": [], "near": []}
+         "hs": res.get("homeTeamFinalScore"), "as": res.get("guestTeamFinalScore"), "players": [], "near": [],
+         "q": quarters_of(lambda i, s: res.get(f"{'homeTeam' if s == 0 else 'guestTeam'}Q{i}Score"))}
     for side, key in (("home", "homeTeam"), ("away", "guestTeam")):
         for ps in (gs.get(key) or {}).get("playerStats") or []:
             sp = ps.get("seasonPlayer") or {}
@@ -487,7 +497,7 @@ def build_bbl(now):
     soon = now + dt.timedelta(days=10)
 
     def need(gid):
-        if str(gid) in bad or os.path.exists(f"{CACHE}/bbl2_{gid}.json"):
+        if str(gid) in bad or os.path.exists(f"{CACHE}/bbl3_{gid}.json"):
             return False
         st = stubs.get(str(gid))
         if not st:
@@ -515,7 +525,7 @@ def build_bbl(now):
     json.dump(stubs, open(stub_path, "w"))
     games = {}
     for gid in range(lo, hi):
-        path = f"{CACHE}/bbl2_{gid}.json"
+        path = f"{CACHE}/bbl3_{gid}.json"
         if os.path.exists(path):
             games[str(gid)] = json.load(open(path))
         elif str(gid) in stubs:
@@ -539,7 +549,8 @@ def build_bbl(now):
             pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
             pl["t"] = team
             pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
-        keep_result(f"BBL_{g['id']}", g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now)
+        set_quarters(team_log, home, away, g.get("q"))
+        keep_result(f"BBL_{g['id']}", g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now, q=g.get("q"))
     print("BBL Spiele", len(games), "gespielt", len(played), "neu geladen", fetched, "Spieler", len(players))
     open_games = [g for g in games.values() if not g["done"] and g.get("date")]
     return finish("easyCredit BBL", "BBL", teams, players, team_log, recent, open_games, now,
@@ -552,7 +563,7 @@ LBA_MEDIA = "https://lba-media.s3.eu-south-1.amazonaws.com/variants/{}/thumb"
 
 def lba_game(gid):
     """Ein LBA-Spiel von legabasket.it (Next.js-Seite mit Spielstand und Tabellino). Beendete Spiele werden gecacht."""
-    path = f"{CACHE}/lba_{gid}.json"
+    path = f"{CACHE}/lba3_{gid}.json"
     if os.path.exists(path):
         return json.load(open(path)), True
     g = page_props(f"{LBA_SITE}/game/{gid}/x")[0].get("game") or {}
@@ -564,7 +575,7 @@ def lba_game(gid):
            "done": done, "hs": m.get("home_final_score"), "as": m.get("visitor_final_score"),
            "home": {"tlc": f"L{m.get('h_team_id')}", "name": m.get("h_team_name"), "logo": LBA_MEDIA.format(m["home_logo_key"]) if m.get("home_logo_key") else None},
            "away": {"tlc": f"L{m.get('v_team_id')}", "name": m.get("v_team_name"), "logo": LBA_MEDIA.format(m["v_logo_key"]) if m.get("v_logo_key") else None},
-           "players": []}
+           "players": [], "q": quarters_of(lambda i, s: m.get(f"q{i}_{'hs' if s == 0 else 'vs'}"))}
     sc = g.get("scores") or {}
     for side, key in (("home", "ht"), ("away", "vt")):
         for r in (sc.get(key) or {}).get("rows") or []:
@@ -591,7 +602,7 @@ def build_lba(now):
     soon = now + dt.timedelta(days=10)
 
     def need(gid):
-        if str(gid) in bad or os.path.exists(f"{CACHE}/lba_{gid}.json"):
+        if str(gid) in bad or os.path.exists(f"{CACHE}/lba3_{gid}.json"):
             return False
         st = stubs.get(str(gid))
         if not st:
@@ -622,7 +633,7 @@ def build_lba(now):
     tag = f"{year}/{str(year + 1)[2:]}"
     games = {}
     for gid in range(lo, hi):
-        path = f"{CACHE}/lba_{gid}.json"
+        path = f"{CACHE}/lba3_{gid}.json"
         if os.path.exists(path):
             games[str(gid)] = json.load(open(path))
         elif str(gid) in stubs:
@@ -648,7 +659,8 @@ def build_lba(now):
             pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
             pl["t"] = team
             pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
-        keep_result(f"LBA_{g['id']}", to_utc(g), g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now)
+        set_quarters(team_log, home, away, g.get("q"))
+        keep_result(f"LBA_{g['id']}", to_utc(g), g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in g["players"]], now, q=g.get("q"))
     print("LBA Spiele", len(games), "gespielt", len(played), "neu geladen", len(todo), "Spieler", len(players))
     open_games = [g for g in games.values() if not g["done"] and g.get("date")]
     return finish("Lega Basket Serie A", "LBA", teams, players, team_log, recent, open_games, now,
