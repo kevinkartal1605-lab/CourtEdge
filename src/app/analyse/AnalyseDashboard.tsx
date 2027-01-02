@@ -109,7 +109,7 @@ const marketsFor = (pk: "all" | PeriodKey) => pk === "all"
   ? ["points", "dd", "td", "most_points", "most_reb", "most_ast", "winner", "handicap", "total", "team_total"]
   : ["winner", "result", "handicap", "total", "team_total"].map((k) => `${pk}_${k}`);
 type BetanoProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: Item["lines"][number]["kind"]; value: number; odds: number };
-type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; gameLoaded?: { league: string; home: string; away: string; found: boolean }; events: { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
+type BetanoData = { at: number; lookups?: number; error?: string; leagueAt?: Record<string, number>; gameLoaded?: { league: string; home: string; away: string; found: boolean }; gamesLoaded?: { league: string; home: string; away: string; found: boolean }[]; events: { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: BetanoProp[] }[] };
 
 /** Ligen fürs Betano-Laden – nur angekreuzte werden abgefragt (je Liga 1 + 1 pro Spiel Abfragen) */
 const BASKET_LEAGUES = [
@@ -176,7 +176,8 @@ function Analyse() {
   const [euroGames, setEuroGames] = useState<Record<string, OneGame[]>>({});
   const [loadMode, setLoadMode] = useState<"ligen" | "spiel">("ligen");
   const [oneLeague, setOneLeague] = useState("nba");
-  const [oneGame, setOneGame] = useState("");
+  const [oneGames, setOneGames] = useState<string[]>([]);
+  const gameKey = (g: OneGame) => `${g.league}|${g.home}|${g.away}|${g.date}`;
   // NCAA-Daten (groß) nur holen, wenn NCAA gewählt ist
   const wantNcaa = leagueSel.includes("ncaa") || oneLeague === "ncaa";
   useEffect(() => {
@@ -220,8 +221,10 @@ function Analyse() {
         if (r?.usage) setUsage(r.usage);
         if (r?.data && r.data.at >= since) {
           setBetano(r.data);
-          const gl = r.data.gameLoaded;
-          setBetanoMsg(r.data.error ? `Betano gerade nicht erreichbar (${r.data.error}) – der alte Stand bleibt. Probier es in ein paar Minuten nochmal.` : gl && !gl.found ? `${gl.home} – ${gl.away} gibt es bei Betano (noch) nicht. Es wurde nur die Spielliste abgefragt.` : gl ? `${gl.home} – ${gl.away} geladen – siehe unten.` : "");
+          const gls = r.data.gamesLoaded ?? (r.data.gameLoaded ? [r.data.gameLoaded] : []);
+          const ok = gls.filter((g) => g.found), miss = gls.filter((g) => !g.found);
+          setBetanoMsg(r.data.error ? `Betano gerade nicht erreichbar (${r.data.error}) – der alte Stand bleibt. Probier es in ein paar Minuten nochmal.`
+            : gls.length ? [ok.length ? `${ok.length === 1 ? `${ok[0].home} – ${ok[0].away}` : `${ok.length} Spiele`} geladen – siehe unten.` : "", miss.length ? `Bei Betano (noch) nicht im Angebot: ${miss.map((g) => `${g.home} – ${g.away}`).join(", ")}.` : ""].filter(Boolean).join(" ") : "");
           setBetanoBusy(false);
           return;
         }
@@ -252,11 +255,11 @@ function Analyse() {
     if (betanoBusy) return;
     setBetanoMsg("");
     try {
-      const one = loadMode === "spiel" ? gameOptions.find((g) => `${g.league}|${g.home}|${g.away}|${g.date}` === oneGame) : undefined;
-      if (loadMode === "spiel" && !one) { setBetanoMsg("Bitte ein Spiel auswählen."); return; }
+      const picked = loadMode === "spiel" ? gameOptions.filter((g) => oneGames.includes(gameKey(g))) : [];
+      if (loadMode === "spiel" && !picked.length) { setBetanoMsg("Bitte mindestens ein Spiel ankreuzen."); return; }
       if (loadMode === "ligen" && !leagueSel.length) { setBetanoMsg("Bitte mindestens eine Liga ankreuzen."); return; }
       const res = await fetch("/api/betano-props", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(one ? { game: { league: one.league, home: one.home, away: one.away, date: one.date } } : { leagues: leagueSel }) });
+        body: JSON.stringify(picked.length ? { games: picked.map((g) => ({ league: g.league, home: g.home, away: g.away, date: g.date })) } : { leagues: leagueSel }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) { setBetanoMsg(r?.error ?? `Fehler ${res.status}`); return; }
       if (r.status === "fresh" && r.data) { setBetano(r.data); setBetanoMsg("Gerade erst geladen – das ist der aktuelle Stand."); return; }
@@ -523,18 +526,33 @@ function Analyse() {
                   const sel: import("react").CSSProperties = { minHeight: 46, borderRadius: 12, border: `1px solid ${C.border}`, background: "#110607", color: C.text, padding: "0 10px", fontSize: 16, width: "100%" };
                   return (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <select value={oneLeague} onChange={(e) => { setOneLeague(e.target.value); setOneGame(""); }} style={sel} aria-label="Liga">
+                      <select value={oneLeague} onChange={(e) => setOneLeague(e.target.value)} style={sel} aria-label="Liga">
                         {lgs.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
                         {!lgs.some((l) => l.id === oneLeague) && <option value={oneLeague}>{LEAGUES.find((l) => l.id === oneLeague)?.label ?? oneLeague}</option>}
                       </select>
-                      <select value={oneGame} onChange={(e) => setOneGame(e.target.value)} style={sel} aria-label="Spiel">
-                        <option value="">{list.length ? "Spiel auswählen …" : oneLeague === "ncaa" && !euroGames.ncaa?.length ? "NCAA-Spiele werden geladen …" : "Keine Spiele in den nächsten Tagen"}</option>
-                        {list.map((g) => {
-                          const v = `${g.league}|${g.home}|${g.away}|${g.date}`;
-                          return <option key={v} value={v}>{new Date(g.date).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {g.home} – {g.away}</option>;
+                      <div style={{ display: "flex", flexDirection: "column", border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+                        {!list.length && <div style={{ padding: "12px 10px", color: C.muted }}>{oneLeague === "ncaa" && !euroGames.ncaa?.length ? "NCAA-Spiele werden geladen …" : "Keine Spiele in den nächsten Tagen"}</div>}
+                        {list.map((g, i) => {
+                          const v = gameKey(g), on = oneGames.includes(v), full = !on && oneGames.length >= 8;
+                          return (
+                            <button key={v} type="button" aria-pressed={on} disabled={full} onClick={() => setOneGames((old) => (on ? old.filter((x) => x !== v) : [...old, v]))}
+                              style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 52, padding: "8px 10px", border: 0, borderTop: i ? `1px solid ${C.border}` : 0, background: on ? "rgba(255,90,0,.14)" : "transparent", color: C.text, textAlign: "left", cursor: full ? "not-allowed" : "pointer", opacity: full ? 0.45 : 1, fontSize: 15 }}>
+                              <span style={{ width: 20, height: 20, borderRadius: 5, border: `1.5px solid ${on ? "#ff5a00" : C.muted}`, background: on ? "#ff5a00" : "transparent", display: "grid", placeItems: "center", color: "#fff", flex: "0 0 auto" }}>{on ? <Check size={14} /> : null}</span>
+                              <span style={{ display: "flex", flexDirection: "column" }}>
+                                <span style={{ fontWeight: 700 }}>{g.home} – {g.away}</span>
+                                <span style={{ color: C.muted, fontSize: 12 }}>{new Date(g.date).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                              </span>
+                            </button>
+                          );
                         })}
-                      </select>
-                      <div style={{ color: C.muted, fontSize: 12 }}>Lädt alle Märkte nur für dieses Spiel. Alles andere bleibt, wie es ist.</div>
+                      </div>
+                      {oneGames.length > 0 && (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, color: C.muted, fontSize: 13 }}>
+                          <span>{oneGames.length} {oneGames.length === 1 ? "Spiel" : "Spiele"} gewählt{oneGames.length >= 8 ? " (höchstens 8)" : ""}{new Set(oneGames.map((v) => v.split("|")[0])).size > 1 ? ` · ${new Set(oneGames.map((v) => v.split("|")[0])).size} Ligen` : ""}</span>
+                          <button type="button" onClick={() => setOneGames([])} style={{ background: "transparent", border: 0, color: C.gold, fontWeight: 700, cursor: "pointer", minHeight: 36 }}>Leeren</button>
+                        </div>
+                      )}
+                      <div style={{ color: C.muted, fontSize: 12 }}>Mehrere Spiele ankreuzen, auch aus verschiedenen Ligen. Lädt alle Märkte nur für diese Spiele, alles andere bleibt, wie es ist.</div>
                     </div>
                   );
                 })()}
@@ -564,8 +582,8 @@ function Analyse() {
                   </div>
                 ))}
                 <button type="button" disabled={betanoBusy} onClick={loadBetano}
-                  style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy || (loadMode === "ligen" ? !leagueSel.length : !oneGame) ? "transparent" : "#ff5a00", color: betanoBusy || (loadMode === "ligen" ? !leagueSel.length : !oneGame) ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
-                  {betanoBusy ? "Lädt …" : loadMode === "spiel" ? (oneGame ? "Dieses Spiel laden · ca. 1,2 Cent" : "Spiel auswählen") : !leagueSel.length ? "Liga ankreuzen" : `${leagueSel.length === 1 ? LEAGUES.find((l) => l.id === leagueSel[0])?.label : `${leagueSel.length} Ligen`} laden · ca. ${total.toFixed(1).replace(".", ",")} Cent`}
+                  style={{ minHeight: 52, borderRadius: 14, border: "1px solid #ff5a00", background: betanoBusy || (loadMode === "ligen" ? !leagueSel.length : !oneGames.length) ? "transparent" : "#ff5a00", color: betanoBusy || (loadMode === "ligen" ? !leagueSel.length : !oneGames.length) ? "#ff8a3d" : "#fff", fontWeight: 800, fontSize: 17, cursor: betanoBusy ? "wait" : "pointer" }}>
+                  {betanoBusy ? "Lädt …" : loadMode === "spiel" ? (oneGames.length ? `${oneGames.length === 1 ? "Dieses Spiel" : `${oneGames.length} Spiele`} laden · ca. ${((new Set(oneGames.map((v) => v.split("|")[0])).size + 2 * oneGames.length) * LOOKUP_CENT).toFixed(1).replace(".", ",")} Cent` : "Spiele ankreuzen") : !leagueSel.length ? "Liga ankreuzen" : `${leagueSel.length === 1 ? LEAGUES.find((l) => l.id === leagueSel[0])?.label : `${leagueSel.length} Ligen`} laden · ca. ${total.toFixed(1).replace(".", ",")} Cent`}
                 </button>
               </>;
             })()}

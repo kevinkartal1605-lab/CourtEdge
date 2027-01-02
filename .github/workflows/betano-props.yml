@@ -19,7 +19,7 @@ on:
         required: false
         default: "nba"
       game:
-        description: "Nur EIN Spiel laden (JSON: league, home, away, date) – sonst leer"
+        description: "Nur bestimmte Spiele laden (JSON: ein Spiel oder Liste von {league, home, away, date}) – sonst leer"
         required: false
         default: ""
 
@@ -55,10 +55,12 @@ jobs:
           BASKET = {"nba", "el", "ec", "bbl", "nbl", "lba", "gbl", "ncaa"}
           wanted = [l for l in (os.environ.get("LEAGUES") or "nba").replace(" ", "").split(",") if l in LEAGUE_IDS] or ["nba"]
           # Einzelnes Spiel: Spielliste der Liga ohne Märkte (1 Abfrage) + nur dieses Spiel mit allen Märkten (2 Abfragen)
-          try: GAME = json.loads(os.environ.get("GAME") or "null")
-          except Exception: GAME = None
-          if GAME and GAME.get("league") in LEAGUE_IDS: wanted = [GAME["league"]]
-          else: GAME = None
+          try: GAMES = json.loads(os.environ.get("GAME") or "null")
+          except Exception: GAMES = None
+          if isinstance(GAMES, dict): GAMES = [GAMES]
+          GAMES = [g for g in (GAMES or []) if isinstance(g, dict) and g.get("league") in LEAGUE_IDS][:8]
+          if GAMES: wanted = list(dict.fromkeys(g["league"] for g in GAMES))
+          GAME = GAMES[0] if len(GAMES) == 1 else None
           import re, unicodedata
           def toks(x):
               x = unicodedata.normalize("NFD", str(x or "")).encode("ascii", "ignore").decode().lower()
@@ -77,14 +79,14 @@ jobs:
           prev_at = old.get("leagueAt") or {}
           # schon gespielte Spiele (Anpfiff vor mehr als 4 Std.) fliegen immer raus
           old["events"] = [e for e in old.get("events", []) if not iso_ms(e.get("start")) or iso_ms(e.get("start")) > now - 4 * 3600e3]
-          if GAME:
-              # alles behalten, nur dieses Spiel wird ersetzt
-              keep = [e for e in old.get("events", []) if not ((e.get("league") or "nba") == GAME["league"] and same(e.get("home"), GAME.get("home")) and same(e.get("away"), GAME.get("away")))]
+          if GAMES:
+              # alles behalten, nur die gewählten Spiele werden ersetzt
+              keep = [e for e in old.get("events", []) if not any((e.get("league") or "nba") == g["league"] and same(e.get("home"), g.get("home")) and same(e.get("away"), g.get("away")) for g in GAMES)]
           else:
               keep = [e for e in old.get("events", []) if (e.get("league") or "nba") not in wanted and now - int(prev_at.get(e.get("league") or "nba", old.get("at", 0))) < 30 * 3600e3]
           out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
-                 "leagueAt": {k: v for k, v in prev_at.items() if GAME or k not in wanted}}
-          if GAME: out["gameLoaded"] = {"league": GAME["league"], "home": GAME.get("home"), "away": GAME.get("away"), "found": False}
+                 "leagueAt": {k: v for k, v in prev_at.items() if GAMES or k not in wanted}}
+          if GAMES: out["gamesLoaded"] = [{"league": g["league"], "home": g.get("home"), "away": g.get("away"), "found": False} for g in GAMES]
           def us_props(e):
               """NHL/DEL/NFL: Sieger, 1X2 (60 Min.), Handicap, Gesamttore/-punkte, Teamtore/-punkte, Torschütze/Touchdown jederzeit"""
               home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
@@ -174,19 +176,21 @@ jobs:
                           time.sleep(15 * (attempt + 1))
                   out["lookups"] += int((d.get("meta") or {}).get("lookups") or 0)
                   return d
-              if GAME:
+              if GAMES:
+                  # 1 Spielliste je Liga, dann nur die gewählten Spiele mit allen Märkten
                   lst = api(f"/league/{LEAGUE_IDS[lg]}", country="DE", sport=sport, daysAhead=6)
                   evs = [e for e in lst.get("events", []) if not e.get("isLive")]
-                  gt = iso_ms(GAME.get("date"))
-                  hit = next((e for e in evs if same(e.get("homeTeam"), GAME.get("home")) and same(e.get("awayTeam"), GAME.get("away"))), None) \
-                     or next((e for e in evs if gt and abs(iso_ms(e.get("startTime")) - gt) < 20 * 60e3 and (same(e.get("homeTeam"), GAME.get("home")) or same(e.get("awayTeam"), GAME.get("away")))), None)
-                  print("Spielliste:", len(evs), "gefunden:", bool(hit), "Lookups:", out["lookups"])
-                  if not hit:
-                      data = {"events": []}
-                  else:
+                  data = {"events": []}
+                  for gi, G in enumerate(GAMES):
+                      if G["league"] != lg: continue
+                      gt = iso_ms(G.get("date"))
+                      hit = next((e for e in evs if same(e.get("homeTeam"), G.get("home")) and same(e.get("awayTeam"), G.get("away"))), None) \
+                         or next((e for e in evs if gt and abs(iso_ms(e.get("startTime")) - gt) < 20 * 60e3 and (same(e.get("homeTeam"), G.get("home")) or same(e.get("awayTeam"), G.get("away")))), None)
+                      print("Spielliste:", len(evs), G.get("home"), "–", G.get("away"), "gefunden:", bool(hit), "Lookups:", out["lookups"])
+                      if not hit: continue
                       full = api(f"/event/{hit['eventId']}", country="DE", sport=sport, markets="all")
-                      data = {"events": [{**hit, **(full.get("events") or [full])[0]}]}
-                      out["gameLoaded"]["found"] = True
+                      data["events"].append({**hit, **(full.get("events") or [full])[0]})
+                      out["gamesLoaded"][gi]["found"] = True
               else:
                   # 1) Spielliste ohne Märkte (1 Abfrage): welche Spiele haben schon Spielerwetten?
                   #    Spiele mit Spielerwetten haben bei Betano viele Märkte (NBA ~280), ohne nur wenige.
@@ -331,8 +335,9 @@ jobs:
               # Betano/Apify nicht erreichbar: alten Stand komplett behalten (auch die Liga, die geladen
               # werden sollte), nur den Fehler dazuschreiben – sonst wären alle Linien weg
               out = {**old, "error": str(err)[:200], "lookups": out.get("lookups", 0)}
-              out.pop("gameLoaded", None)
+              out.pop("gameLoaded", None); out.pop("gamesLoaded", None)
               print("Fehler:", out["error"], "– alter Stand bleibt:", len(out.get("events", [])), "Spiele")
+          if len(out.get("gamesLoaded") or []) == 1: out["gameLoaded"] = out["gamesLoaded"][0]  # ältere App-Teile lesen nur ein Spiel
           json.dump(out, open("betano.json", "w"), separators=(",", ":"))
           PY
       - name: Verbrauch zählen (Apify-Konto + eigener Zähler)
