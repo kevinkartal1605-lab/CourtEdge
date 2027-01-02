@@ -100,6 +100,40 @@ def run(N, K, rho, venue, boost, report=False):
         for b in sorted(calr): c = calr[b]; print(f"  {b*10}-{b*10+9}%: {c[0]:5d}  {c[1]/c[0]*100:5.1f}  {c[2]/c[0]*100:5.1f}")
     return ll / max(1, n), n
 
+
+from math import comb
+def halves(lh, la, sh):
+    g = grid(lh, la, 0)
+    out = collections.defaultdict(float)
+    for (x, y), p in g.items():
+        if p < 1e-7: continue
+        for a in range(x + 1):
+            for b in range(y + 1):
+                q = p * comb(x, a) * sh**a * (1 - sh)**(x - a) * comb(y, b) * sh**b * (1 - sh)**(y - b)
+                out[(x, y, a, b)] += q
+    return out
+HM = {
+ "H1T>0.5": lambda x, y, a, b: a + b >= 1, "H1T>1.5": lambda x, y, a, b: a + b >= 2, "H1T<1.5": lambda x, y, a, b: a + b <= 1,
+ "S2T>0.5": lambda x, y, a, b: x + y - a - b >= 1, "S2T>1.5": lambda x, y, a, b: x + y - a - b >= 2,
+ "HT1": lambda x, y, a, b: a > b, "HTX": lambda x, y, a, b: a == b, "HT2": lambda x, y, a, b: a < b,
+ "bothHalves": lambda x, y, a, b: a + b >= 1 and x + y - a - b >= 1, "H1H>0.5": lambda x, y, a, b: a >= 1,
+}
+cal = collections.defaultdict(lambda: [0, 0, 0]); per = collections.defaultdict(lambda: [0, 0, 0])
+for e in games[len(games)//4:]:
+    if e["H"][1]["htFor"] is None or e["A"][1]["htFor"] is None: continue
+    L = lambdas(e, 38, 12, False)
+    if not L: continue
+    lh, la, share = L
+    hv = halves(lh, la, share)
+    x, y, a, b = e["H"][1]["goalsFor"], e["A"][1]["goalsFor"], e["H"][1]["htFor"], e["A"][1]["htFor"]
+    for k, f in HM.items():
+        p = sum(v for kk, v in hv.items() if f(*kk)); o = f(x, y, a, b)
+        bb = min(9, int(p * 10)); cal[bb][0] += 1; cal[bb][1] += p; cal[bb][2] += o
+        per[k][0] += 1; per[k][1] += p; per[k][2] += o
+print("HALBZEIT-Kalibrierung")
+for bb in sorted(cal): c = cal[bb]; print(f"  {bb*10}%: {c[0]:5d} {c[1]/c[0]*100:5.1f} {c[2]/c[0]*100:5.1f}")
+for k, c in per.items(): print(" ", k, c[0], round(c[1]/c[0]*100, 1), round(c[2]/c[0]*100, 1))
+raise SystemExit
 best = None
 for N, K, rho, venue, boost in itertools.product([10, 20, 38], [3, 6, 12], [0, -0.08], [False, True], [1.0]):
     s, n = run(N, K, rho, venue, boost)
