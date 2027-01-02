@@ -8,7 +8,7 @@ Baut eine kompakte Datei für die App (KV-Schlüssel „bbeu-data“):
     upcoming: [ { id, gc, date, home, away, projHome, projAway, players: { home: [pid…], away: [pid…] } } ]   (nächste 8 Tage)
     recent:   [ { id, gc, date, home, away, hs, as } ]                                                          (letzte 12 Ergebnisse)
     players:  { pid: { n, t, log: [[datum, gegner, H/A, min, pts, reb, ast, 3pm], …15], proj: {…} } }
-    teamLog:  { CODE: [[datum, gegner, erzielt, kassiert], …15] }
+    teamLog:  { CODE: [[datum, gegner, erzielt, kassiert, H/A, (eigene Viertel), (Gegner-Viertel)], …20] }
   }
 Boxscores beendeter Spiele werden im Ordner .cache/bbeu zwischengespeichert (actions/cache),
 damit nur neue Spiele abgerufen werden.
@@ -29,8 +29,8 @@ os.makedirs(CACHE, exist_ok=True)
 RES, BOX = {}, {}
 
 
-def keep_result(gid, date, hs, as_, rows, now, days=5):
-    """rows: [(pid, pts, reb, ast, tpm)]"""
+def keep_result(gid, date, hs, as_, rows, now, days=5, q=None):
+    """rows: [(pid, pts, reb, ast, tpm)]; q: [[Heim Q1..Q4], [Gast Q1..Q4]] (für Viertel-Tipps)"""
     try:
         when = dt.datetime.fromisoformat(str(date).replace(".000Z", "Z").replace("Z", "+00:00"))
     except Exception:  # noqa: BLE001
@@ -39,8 +39,16 @@ def keep_result(gid, date, hs, as_, rows, now, days=5):
         when = when.replace(tzinfo=dt.timezone.utc)
     if now - when > dt.timedelta(days=days):
         return
-    RES[gid] = {"hs": hs, "as": as_}
+    RES[gid] = {"hs": hs, "as": as_, **({"q": q} if q else {})}
     BOX[gid] = {pid: [pts, reb, ast, tpm] for pid, pts, reb, ast, tpm in rows}
+
+
+def set_quarters(team_log, home, away, q):
+    """Viertel an die zuletzt angehängten Team-Zeilen: Zeile[5] = eigene Viertel, Zeile[6] = Gegner-Viertel"""
+    if not q or len(q) != 2 or any(len(x) != 4 for x in q):
+        return
+    team_log[home][-1] += [q[0], q[1]]
+    team_log[away][-1] += [q[1], q[0]]
 
 
 def get(url, tries=3):
@@ -122,6 +130,13 @@ def build(comp, year, now):
         if not cached:
             new += 1
             time.sleep(0.15)
+        try:
+            bq = [[int(x.get(f"Quarter{i}") or 0) for i in range(1, 5)] for x in (b.get("ByQuarter") or [])[:2]]
+            if len(bq) == 2 and hs is not None and sum(bq[1]) == hs and sum(bq[0]) != hs:
+                bq = [bq[1], bq[0]]  # Reihenfolge absichern: erst Heim
+            set_quarters(team_log, home, away, bq)
+        except (TypeError, ValueError):
+            pass
         for st in b.get("Stats") or []:
             for p in st.get("PlayersStats") or []:
                 pid = str(p.get("Player_ID") or "").strip()
@@ -287,9 +302,15 @@ ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nbl"
 def espn_box(eid):
     path = f"{CACHE}/nbl_{eid}.json"
     if os.path.exists(path):
-        return json.load(open(path)), True
+        box = json.load(open(path))
+        if "q" in box:
+            return box, True
     s = get(f"{ESPN}/summary?event={eid}")
     box = {"players": (s.get("boxscore") or {}).get("players") or []}
+    # Viertel je Team (Heim zuerst) aus dem Kopf der Zusammenfassung
+    comp = ((s.get("header") or {}).get("competitions") or [{}])[0]
+    side = {c.get("homeAway"): [int(float(l.get("value") if l.get("value") is not None else l.get("displayValue") or 0)) for l in c.get("linescores") or []] for c in comp.get("competitors") or []}
+    box["q"] = [side.get("home", [])[:4], side.get("away", [])[:4]] if len(side.get("home", [])) >= 4 and len(side.get("away", [])) >= 4 else None
     json.dump(box, open(path, "w"))
     return box, False
 
@@ -377,7 +398,8 @@ def build_nbl(now):
                     pl["t"] = team
                     pl["log"].append([date, opp, "H" if team == home else "A", mins, num("PTS"), num("REB"), num("AST"), tpm, fgm, fga, tpa, ftm, fta])
                     rows.append((pid, num("PTS"), num("REB"), num("AST"), tpm))
-        keep_result(f"NBL_{g['id']}", g["date"], hs, as_, rows, now)
+        set_quarters(team_log, home, away, box.get("q"))
+        keep_result(f"NBL_{g['id']}", g["date"], hs, as_, rows, now, q=box.get("q"))
     print("NBL gespielt", len(played), "neue Boxscores", new, "Spieler", len(players))
     return finish("Australien NBL", "NBL", teams, players, team_log, recent,
                   [g for g in games.values() if not g["done"]], now, lambda g: g["date"], lambda g: (g["home"], g["away"]), lambda g: f"NBL_{g['id']}", lambda g: g["id"])
@@ -731,6 +753,20 @@ def gbl_box(gid):
     return rows
 
 
+def gbl_quarters(gid):
+    """Viertel von der Spielseite („32 | Q1 | 20“ …), zwischengespeichert"""
+    path = f"{CACHE}/gblq_{gid}.json"
+    if os.path.exists(path):
+        return json.load(open(path))
+    h = gbl_get(f"{GBL_SITE}/EsakegameView?idgame={gid}&mode=3")
+    txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", h))
+    found = {int(q): (int(a), int(b)) for a, q, b in re.findall(r"(\d+) \|[ |]*Q([1-4]) \|[ |]*(\d+)", txt)}
+    out = [[found[i][0] for i in range(1, 5)], [found[i][1] for i in range(1, 5)]] if all(i in found for i in range(1, 5)) else None
+    if out:
+        json.dump(out, open(path, "w"))
+    return out
+
+
 def build_gbl(now):
     """Stoiximan GBL von esake.gr: Rundenseiten (Termine, Ergebnisse) + Statistikseite je beendetem Spiel"""
     import concurrent.futures as cf
@@ -754,6 +790,15 @@ def build_gbl(now):
     played = [g for g in games if g["hs"] is not None and g["date"] and g["date"] < now.strftime("%Y-%m-%dT%H:%M:%SZ")]
     with cf.ThreadPoolExecutor(3) as ex:
         boxes = dict(zip([g["gid"] for g in played], ex.map(safe_box, played)))
+
+    def safe_q(g):
+        try:
+            return gbl_quarters(g["gid"])
+        except Exception as e:  # noqa: BLE001
+            print("GBL Viertel", g["gid"], "Fehler", e)
+            return None
+    with cf.ThreadPoolExecutor(3) as ex:
+        quarters = dict(zip([g["gid"] for g in played], ex.map(safe_q, played)))
     teams, players, team_log, recent = {}, {}, {}, []
     for g in games:
         for side in ("home", "away"):
@@ -766,12 +811,16 @@ def build_gbl(now):
         team_log.setdefault(home, []).append([date, away, g["hs"], g["as"], "H"])
         team_log.setdefault(away, []).append([date, home, g["as"], g["hs"], "A"])
         recent.append({"id": key, "gc": g["gid"], "date": g["date"], "home": home, "away": away, "hs": g["hs"], "as": g["as"]})
+        q = quarters.get(g["gid"])
+        if q and sum(q[0]) != g["hs"] and sum(q[1]) == g["hs"]:
+            q = [q[1], q[0]]
+        set_quarters(team_log, home, away, q)
         for pid, name, team, mins, pts, reb, ast, tpm, *shots in rows:
             opp = away if team == home else home
             pl = players.setdefault(pid, {"n": name, "t": team, "log": []})
             pl["t"] = team
             pl["log"].append([date, opp, "H" if team == home else "A", mins, pts, reb, ast, tpm, *shots])
-        keep_result(key, g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in rows], now)
+        keep_result(key, g["date"], g["hs"], g["as"], [(r[0], r[4], r[5], r[6], r[7]) for r in rows], now, q=q)
     print("GBL Spiele", len(games), "gespielt", len(played), "Spieler", len(players))
     open_games = [g for g in games if g["hs"] is None and g["date"]]
     return finish("Stoiximan GBL", "GBL", teams, players, team_log, recent, open_games, now,
