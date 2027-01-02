@@ -221,7 +221,7 @@ function Analyse() {
         if (r?.usage) setUsage(r.usage);
         if (r?.data && r.data.at >= since) {
           setBetano(r.data);
-          const gls = r.data.gamesLoaded ?? (r.data.gameLoaded ? [r.data.gameLoaded] : []);
+          const gls: { home: string; away: string; found: boolean }[] = r.data.gamesLoaded ?? (r.data.gameLoaded ? [r.data.gameLoaded] : []);
           const ok = gls.filter((g) => g.found), miss = gls.filter((g) => !g.found);
           setBetanoMsg(r.data.error ? `Betano gerade nicht erreichbar (${r.data.error}) – der alte Stand bleibt. Probier es in ein paar Minuten nochmal.`
             : gls.length ? [ok.length ? `${ok.length === 1 ? `${ok[0].home} – ${ok[0].away}` : `${ok.length} Spiele`} geladen – siehe unten.` : "", miss.length ? `Bei Betano (noch) nicht im Angebot: ${miss.map((g) => `${g.home} – ${g.away}`).join(", ")}.` : ""].filter(Boolean).join(" ") : "");
