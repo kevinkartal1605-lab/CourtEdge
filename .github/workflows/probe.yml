@@ -5,11 +5,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -s https://courtedge.kevinkartal1605.workers.dev/api/football > fb.json
+          curl -s https://courtedge.kevinkartal1605.workers.dev/api/betano-props > bp.json
           python3 - <<'PY'
-          import json
-          d=json.load(open("fb.json"))
-          ms=d["matches"]; w=[m for m in ms if m.get("model")]
-          print("Spiele", len(ms), "mit Modell", len(w))
-          for m in w[:8]: print(m["home"]["team"]["name"], "-", m["away"]["team"]["name"], m["model"])
+          import json, collections
+          bp=json.load(open("bp.json")); d=bp.get("data") or bp
+          c=collections.Counter(); ex={}
+          for e in d.get("events",[]):
+            lg=e.get("league") or "nba"
+            for p in e["props"]:
+              k=(lg, p.get("type"), p.get("market"), p.get("period"))
+              c[k]+=1; ex.setdefault(k,p)
+          for k,v in sorted(c.items(), key=lambda x: str(x[0])):
+            if k[0] in ("nba","el","ec","bbl","nbl","lba","gbl","ncaa"): continue
+            print(k, v, json.dumps(ex[k])[:160])
+          print("keys", list(d.keys()))
           PY
