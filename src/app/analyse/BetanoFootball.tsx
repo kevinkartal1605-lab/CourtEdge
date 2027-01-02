@@ -5,7 +5,11 @@ import { Plus, Check } from "lucide-react";
 import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
-import { over, under, both, negate, homeWins, awayWins, draw, atLeast, playerLineSpec, type Spec } from "@/lib/sport/settle";
+import { over, under, both, negate, homeWins, awayWins, draw, atLeast, equals, playerLineSpec, type Spec } from "@/lib/sport/settle";
+import { footballScenarios, specChance, type Scenario } from "@/lib/sport/scoreModel";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
+import type { TipModel } from "@/components/courtvision/tipModel";
+import { buildSportTipModel, canAnalyseSportLeg } from "@/components/sport/sportTip";
 
 /**
  * Fußball-Linien von Betano (nur geladen, wenn in der Analyse angekreuzt).
@@ -15,7 +19,7 @@ import { over, under, both, negate, homeWins, awayWins, draw, atLeast, playerLin
 
 const C = { card: "#180b0c", border: "#322a1e", text: "#f5f2ee", muted: "#a59c90", gold: "#e8b339", red: "#e23c3c", green: "#4fca83", orange: "#e7a04a", bg: "#110607" };
 
-export type FootProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
+export type FootProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number; period?: string };
 export type FootEvent = { league?: string; sport?: string; id: string; home: string; away: string; start: string; props: FootProp[] };
 export type Fixtures = {
   games: { id: string; l: string; d: string; h: string; a: string; hi: string; ai: string; hg?: number | null; ag?: number | null; hc?: number | null; ac?: number | null; ph?: number | null; pa?: number | null;
@@ -50,6 +54,12 @@ const MARKETS: { id: string; label: string }[] = [
   { id: "btts", label: "Beide treffen" },
   { id: "team_goals", label: "Teamtore" },
   { id: "scorer2", label: "2+ Tore" },
+  { id: "h1_result", label: "1. HZ Ergebnis" },
+  { id: "h1_total", label: "1. HZ Tore" },
+  { id: "h1_team_total", label: "1. HZ Teamtore" },
+  { id: "h2_result", label: "2. HZ Ergebnis" },
+  { id: "h2_total", label: "2. HZ Tore" },
+  { id: "corners", label: "Ecken" },
 ];
 
 export const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(fc|cf|sc|ac|afc|sv|vfb|vfl|tsg|1\.|fsv|rb|ssc|as|ss|us|bv|bsc|sk|cd|ud|rc|ogc|losc|stade|de|real|club)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -145,6 +155,35 @@ export function footRows(events: FootEvent[], fixtures: Fixtures | null): Row[] 
         const spec = both(over("H", 0.5), over("A", 0.5));
         push(p, `Beide treffen: ${yes ? "Ja" : "Nein"}`, 1 / p.odds / (bt.length === 2 ? sbt : 1.06), m !== undefined ? (yes ? m : 1 - m) : undefined, yes ? spec : negate(spec), "Beide treffen", yes ? "Ja" : "Nein");
       }
+      // Halbzeiten (Ergebnis, Tore, Teamtore) – Chance aus dem Tor-Modell, auf die Halbzeiten aufgeteilt
+      let halves: Scenario[] | null | undefined;
+      const SEG: Record<string, { k: string; l: string }> = { h1: { k: "H1", l: "1. Halbzeit" }, h2: { k: "S2", l: "2. Halbzeit" } };
+      for (const p of ev.props) {
+        const S = p.period ? SEG[p.period] : undefined;
+        if (!S) continue;
+        if (halves === undefined) halves = fx?.rh && fx?.ra ? footballScenarios(fx.rh, fx.ra, fx.p1 ?? 0.44, true) : null;
+        const same = ev.props.filter((q) => q.period === p.period && q.market === p.market && (p.market === "result" || (q.team === p.team && q.value === p.value)));
+        const fair = 1 / p.odds / (same.length >= 2 ? sumInv(same) : 1.07);
+        const isH = sameTeam(p.team, ev.home), isX = p.team === "Unentschieden";
+        let spec: Spec, label: string, pick: string;
+        if (p.market === "result") {
+          spec = isX ? equals(`${S.k}D`, 0) : isH ? over(`${S.k}D`, 0) : under(`${S.k}D`, 0);
+          label = isX ? `${S.l}: Unentschieden` : `${p.team} gewinnt ${S.l}`; pick = isX ? "X" : isH ? "1" : "2";
+        } else {
+          const e = p.market === "total" ? `${S.k}T` : isH ? `${S.k}H` : `${S.k}A`;
+          pick = `${p.kind === "over" ? "Über" : "Unter"} ${de(p.value)}`;
+          spec = p.kind === "over" ? over(e, p.value) : under(e, p.value);
+          label = `${S.l} ${p.market === "total" ? "" : `${p.team} `}${pick} Tore`;
+        }
+        const m = halves ? specChance(spec, halves) : undefined;
+        push({ ...p, market: `${p.period}_${p.market}` }, label, fair, m, spec, `${S.l} ${p.market === "result" ? "Ergebnis" : p.market === "total" ? "Tore" : "Teamtore"}`, pick);
+      }
+      // Ecken gesamt – kein Tor-Modell, nur Betano-Quote (Auswertung über die Ecken-Statistik)
+      for (const p of byMarket("corners")) {
+        const pair = ev.props.filter((q) => q.market === "corners" && q.value === p.value);
+        const pick = `${p.kind === "over" ? "Über" : "Unter"} ${de(p.value)}`;
+        push(p, `${pick} Ecken`, 1 / p.odds / (pair.length === 2 ? sumInv(pair) : 1.07), undefined, p.kind === "over" ? over("CT", p.value) : under("CT", p.value), "Ecken Gesamt", pick);
+      }
       // Torschützen (jederzeit / 2+)
       for (const mk of ["scorer", "scorer2"]) {
         for (const p of byMarket(mk)) {
@@ -176,6 +215,8 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
   const [game, setGame] = useState("alle");
 
   const rows = useMemo(() => footRows(events, fixtures), [events, fixtures]);
+  const [tip, setTip] = useState<{ key: string; model: TipModel } | null>(null);
+  const openTip = async (r: Row) => { if (!r.leg) return; const m = await buildSportTipModel({ ...r.leg, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg); if (m) setTip({ key: r.key, model: m }); };
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
   useEffect(() => {
     onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg!.eventId, sport: r.leg!.sport, label: r.label, match: r.leg!.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg!, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));
@@ -194,6 +235,9 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
       <FoldHead open={open} onToggle={toggleOpen} title={`⚽ Fußball`} extra={`${events.length} ${events.length === 1 ? "Spiel" : "Spiele"}`} />
+      {tip && (() => { const tr = rows.find((x) => x.key === tip.key); return (
+        <TipAnalysis model={tip.model} onClose={() => setTip(null)} onAdd={tr?.leg ? () => add({ ...tr.leg!, rate: Math.round(tr.chance * 100), odds: tr.odds } as SlipLeg) : undefined} added={has(tip.key)} />
+      ); })()}
       {open && <>
       {leaguesIn.length > 1 && (
         <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
@@ -220,7 +264,10 @@ export default function BetanoFootball({ minOdds = 1, events, fixtures, has, add
           <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
             <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+              <div role={r.leg && canAnalyseSportLeg(r.leg as SlipLeg) ? "button" : undefined} onClick={r.leg && canAnalyseSportLeg(r.leg as SlipLeg) ? () => void openTip(r) : undefined}
+                style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance), cursor: r.leg && canAnalyseSportLeg(r.leg as SlipLeg) ? "pointer" : undefined }}>
+                {r.label}{r.leg && canAnalyseSportLeg(r.leg as SlipLeg) && <span style={{ fontSize: 13, color: C.muted, fontWeight: 600 }}> · Analyse ›</span>}
+              </div>
               <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.home} - {r.ev.away} · {when(r.ev.start)}</div>
               <div style={{ color: C.muted, fontSize: 13 }}>
                 Betano {r.odds.toFixed(2).replace(".", ",")} · {r.sub}{r.model === undefined ? " · nur Betano-Quote" : ""} · <span style={{ color: value >= 0 ? C.green : C.red }}>{value >= 0 ? `Wert +${Math.round(value * 100)} %` : "Quote zu niedrig"}</span>

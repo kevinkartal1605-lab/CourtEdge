@@ -87,6 +87,46 @@ jobs:
           out = {"at": now, "job": os.environ.get("JOB", ""), "events": keep, "lookups": 0,
                  "leagueAt": {k: v for k, v in prev_at.items() if GAMES or k not in wanted}}
           if GAMES: out["gamesLoaded"] = [{"league": g["league"], "home": g.get("home"), "away": g.get("away"), "found": False} for g in GAMES]
+          SEEN_MK = set()
+          def log_markets(lg, e):
+              """Marktnamen einmal je Liga ins Log (zum Einbauen weiterer Märkte)"""
+              for m in e.get("markets", []):
+                  k = (lg, m.get("type"), str(m.get("name") or ""))
+                  if k in SEEN_MK or len(SEEN_MK) > 400: continue
+                  SEEN_MK.add(k)
+                  sel = [str(x.get("name") or "") + ("|" + str(x.get("handicap") if x.get("handicap") not in (None, 0) else x.get("line")) if (x.get("handicap") or x.get("line")) else "") for x in (m.get("selections") or [])[:3]]
+                  print("Markt:", lg, k[1], "|", k[2], "|", sel, "| Spieler" if any(x.get("player") for x in (m.get("selections") or [])) else "")
+          def seg_of(low):
+              """Abschnitt aus dem Marktnamen: h1/h2 (Fußball-Halbzeit) oder p1 (1. Drittel)"""
+              if re.search(r"(1st|first) half|half[ -]?time|1\. halbzeit|halbzeit 1|^1h\b", low) and "full" not in low and "/" not in low: return "h1"
+              if re.search(r"(2nd|second) half|2\. halbzeit|^2h\b", low): return "h2"
+              if re.search(r"(1st|first) period|1\. drittel|^1p\b", low): return "p1"
+              return None
+          def seg_props(e, seg, t, low, sels, home, away):
+              """Sieg/1X2 und Tore Ü/U für Halbzeit bzw. 1. Drittel"""
+              out = []
+              if any(k in low for k in ("corner", "card", "booking", "player", "scorer", "exact", "correct", "odd", "even", "double", "both", "handicap", "spread", "race", "margin")): return out
+              for s in sels:
+                  price, name = s.get("price"), str(s.get("name") or "")
+                  if not price: continue
+                  price = float(price)
+                  line = s.get("line") if s.get("line") not in (None, "") else s.get("handicap")
+                  nl = name.lower()
+                  if nl.startswith(("over", "under", "über", "unter")):
+                      try: v = float(line if line not in (None, "", 0) else name.split()[-1].replace(",", "."))
+                      except Exception: continue
+                      if any(k in low for k in (home.lower(), away.lower())) and home and away:
+                          team = home if home.lower() in low else away
+                          out.append({"type": "game", "period": seg, "market": "team_total", "team": team, "kind": "over" if nl.startswith(("over", "über")) else "under", "value": v, "odds": price})
+                      else:
+                          out.append({"type": "game", "period": seg, "market": "total", "team": "", "kind": "over" if nl.startswith(("over", "über")) else "under", "value": v, "odds": price})
+                  elif any(k in low for k in ("result", "winner", "1x2", "ergebnis", "sieger", "three way", "3-way", "3 way")):
+                      team = {"1": home, "x": "Unentschieden", "draw": "Unentschieden", "tie": "Unentschieden", "unentschieden": "Unentschieden", "2": away}.get(nl, name)
+                      if team not in (home, away, "Unentschieden"):
+                          team = home if same(name, home) else away if same(name, away) else None
+                      if team: out.append({"type": "game", "period": seg, "market": "result", "team": team, "kind": "pick", "value": 0.0, "odds": price})
+              return out
+
           def us_props(e):
               """NHL/DEL/NFL: Sieger, 1X2 (60 Min.), Handicap, Gesamttore/-punkte, Teamtore/-punkte, Torschütze/Touchdown jederzeit"""
               home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
@@ -94,6 +134,9 @@ jobs:
               for m in e.get("markets", []):
                   t, nm, sels = m.get("type"), str(m.get("name") or ""), m.get("selections", [])
                   low = nm.lower()
+                  seg = seg_of(low)
+                  if seg == "p1" and t not in ("H2HT", "MRES"):
+                      props.extend(seg_props(e, "p1", t, low, sels, home, away)); continue
                   if any(k in low for k in ("half", "quarter", "period", "drittel", "halbzeit")): continue
                   for s in sels:
                       price, name = s.get("price"), str(s.get("name") or "")
@@ -131,6 +174,19 @@ jobs:
               props, scorer = [], {}
               for m in e.get("markets", []):
                   t, sels = m.get("type"), m.get("selections", [])
+                  low = str(m.get("name") or "").lower()
+                  seg = seg_of(low)
+                  if seg in ("h1", "h2") and t not in ("MRES", "DBLC", "HCTG", "OUHG", "OUAG", "BTSC", "PSCR", "PTS2"):
+                      props.extend(seg_props(e, seg, t, low, sels, home, away)); continue
+                  # Ecken gesamt (Ü/U), ohne Halbzeit/Team
+                  if "corner" in low and not seg and not any(k in low for k in ("team", home.lower(), away.lower(), "handicap", "first", "last", "race", "odd", "even", "asian")) and home:
+                      for s in sels:
+                          nl = str(s.get("name") or "").lower()
+                          if not s.get("price") or not nl.startswith(("over", "under")): continue
+                          try: v = float(s.get("line") if s.get("line") not in (None, "", 0) else nl.split()[-1])
+                          except Exception: continue
+                          props.append({"type": "game", "market": "corners", "team": "", "kind": "over" if nl.startswith("over") else "under", "value": v, "odds": float(s["price"])})
+                      continue
                   for s in sels:
                       price, name = s.get("price"), str(s.get("name") or "")
                       if not price: continue
@@ -224,6 +280,7 @@ jobs:
                   teams = {str(p.get("id") or p.get("teamId")): p.get("name") for p in (e.get("participants") or []) if isinstance(p, dict)}
                   props = []
                   home, away = e.get("homeTeam") or "", e.get("awayTeam") or ""
+                  if lg in OTHER or foot: log_markets(lg, e)
                   if lg in OTHER:
                       out["events"].append({"league": lg, "sport": "nfl" if lg == "nfl" else "hockey", "id": e.get("eventId"), "home": e.get("homeTeam"), "away": e.get("awayTeam"),
                                             "start": e.get("startTime"), "props": us_props(e)})

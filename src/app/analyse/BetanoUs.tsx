@@ -5,9 +5,12 @@ import { Plus, Check } from "lucide-react";
 import type { KombiCand } from "./KombiSuggest";
 import { useOpen, FoldHead } from "./Fold";
 import type { SlipLeg } from "@/components/sport/useSportSlip";
-import { over, under, playerLineSpec, type Spec } from "@/lib/sport/settle";
+import { over, under, equals, playerLineSpec, type Spec } from "@/lib/sport/settle";
+import { TipAnalysis } from "@/components/courtvision/TipAnalysis";
+import type { TipModel } from "@/components/courtvision/tipModel";
+import { buildSportTipModel, canAnalyseSportLeg } from "@/components/sport/sportTip";
 import { sameName, sameTeam, type FootEvent, type FootProp, type Fixtures } from "./BetanoFootball";
-import { hockeyScenarios, needsP1, specChance } from "@/lib/sport/scoreModel";
+import { hockeyScenarios, needsP1, specChance, type Scenario } from "@/lib/sport/scoreModel";
 
 /**
  * Eishockey (NHL, DEL) und NFL von Betano – nur geladen, wenn in der Analyse angekreuzt.
@@ -54,7 +57,7 @@ export function usRows(events: FootEvent[], fixtures: Fixtures | null, hockey: b
         const key = `us:${ev.id}:${p.market}:${p.team}:${p.player ?? ""}:${p.kind}:${p.value}`;
         out.push({ key, ev, label, sub, odds: p.odds, chance, model, market: p.market, leg: { ...base, id: key, label, spec: fx ? spec : undefined, market: marketName, pick } });
       };
-      const by = (m: string) => ev.props.filter((p) => p.market === m);
+      const by = (m: string) => ev.props.filter((p) => p.market === m && !p.period);
 
       const win = by("winner"); const sw = sumInv(win);
       for (const p of win) {
@@ -94,6 +97,33 @@ export function usRows(events: FootEvent[], fixtures: Fixtures | null, hockey: b
             p.kind === "over" ? over(e, p.value) : under(e, p.value), mk === "total" ? `${unit} gesamt` : `${unit} ${p.team}`, pick);
         }
       }
+      // 1. Drittel (Ergebnis, Tore, Teamtore) – Chance aus dem Tor-Modell mit Drittel-Aufteilung
+      if (hockey) {
+        let sc1: Scenario[] | null | undefined;
+        for (const p of ev.props) {
+          if (p.period !== "p1") continue;
+          if (sc1 === undefined) sc1 = fx?.rh && fx?.ra ? hockeyScenarios(fx.rh, fx.ra, fx.p1 ?? 0.31, true) : null;
+          const same = ev.props.filter((q) => q.period === "p1" && q.market === p.market && (p.market === "result" || (q.team === p.team && q.value === p.value)));
+          const fair = 1 / p.odds / (same.length >= 2 ? same.reduce((a, q) => a + 1 / q.odds, 0) : 1.07);
+          const isH = sameTeam(p.team, ev.home), isX = p.team === "Unentschieden";
+          let spec: Spec, label: string, pick: string;
+          if (p.market === "result") {
+            spec = isX ? equals("P1D", 0) : isH ? over("P1D", 0) : under("P1D", 0);
+            label = isX ? "1. Drittel: Unentschieden" : `${p.team} gewinnt 1. Drittel`; pick = isX ? "X" : isH ? "1" : "2";
+          } else {
+            const e = p.market === "total" ? "P1T" : isH ? "P1H" : "P1A";
+            pick = `${p.kind === "over" ? "Über" : "Unter"} ${de(p.value)}`;
+            spec = p.kind === "over" ? over(e, p.value) : under(e, p.value);
+            label = `1. Drittel ${p.market === "total" ? "" : `${p.team} `}${pick} Tore`;
+          }
+          const m = sc1 ? specChance(spec, sc1) : undefined;
+          const chance = m !== undefined ? 0.5 * fair + 0.5 * m : fair;
+          const mk = `p1_${p.market}`;
+          const key = `us:${ev.id}:${mk}:${p.team}:${p.kind}:${p.value}`;
+          const name = `1. Drittel ${p.market === "result" ? "Ergebnis" : p.market === "total" ? "Tore" : "Teamtore"}`;
+          out.push({ key, ev, label, sub: name, odds: p.odds, chance, model: m, market: mk, leg: { ...base, id: key, label, spec: fx ? spec : undefined, market: name, pick } });
+        }
+      }
       for (const p of by("scorer")) {
         if (!p.player) continue;
         const teamIds = fx ? [fx.hi, fx.ai] : [];
@@ -123,6 +153,7 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
     { id: "handicap", label: hockey ? "Puck Line" : "Handicap" },
     { id: "total", label: hockey ? "Tore gesamt" : "Punkte gesamt" },
     { id: "team_total", label: hockey ? "Teamtore" : "Teampunkte" },
+    ...(hockey ? [{ id: "p1_result", label: "1. Drittel Ergebnis" }, { id: "p1_total", label: "1. Drittel Tore" }, { id: "p1_team_total", label: "1. Drittel Teamtore" }] : []),
   ];
   const [market, setMarket] = useState("scorer");
   const [open, toggleOpen] = useOpen(`res-us-${sport}`);
@@ -130,6 +161,9 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
   const [game, setGame] = useState("alle");
 
   const rows = useMemo(() => usRows(events, fixtures, hockey), [events, fixtures, hockey]);
+  const [tip, setTip] = useState<{ key: string; model: TipModel } | null>(null);
+  const canTip = (r: Row) => canAnalyseSportLeg(r.leg as SlipLeg);
+  const openTip = async (r: Row) => { const m = await buildSportTipModel({ ...r.leg, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg); if (m) setTip({ key: r.key, model: m }); };
   // Für den Kombi-Vorschlag: alle bewerteten Tipps nach oben melden
   useEffect(() => {
     onCands?.(rows.filter((r) => r.leg).map((r) => ({ key: r.key, eventId: r.leg.eventId, sport: r.leg!.sport, label: r.label, match: r.leg.matchLabel ?? "", odds: r.odds, chance: r.chance, leg: { ...r.leg, rate: Math.round(r.chance * 100), odds: r.odds } as SlipLeg })));
@@ -168,6 +202,9 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
           {evs.map((e) => <button key={e.id} type="button" style={chip(game === e.id, true)} onClick={() => setGame(e.id)}>{e.away} @ {e.home}</button>)}
         </div>
       )}
+      {tip && (() => { const tr = rows.find((x) => x.key === tip.key); return (
+        <TipAnalysis model={tip.model} onClose={() => setTip(null)} onAdd={tr ? () => add({ ...tr.leg, rate: Math.round(tr.chance * 100), odds: tr.odds } as SlipLeg) : undefined} added={has(tip.key)} />
+      ); })()}
       {shown.slice(0, 60).map((r, i) => {
         const on = has(r.key);
         const value = r.chance * r.odds - 1;
@@ -175,7 +212,9 @@ export default function BetanoUs({ minOdds = 1, sport, events, fixtures, has, ad
           <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
             <div style={{ width: 50, textAlign: "center", fontSize: 22, fontWeight: 800, color: colorOf(r.chance) }}>{Math.round(r.chance * 100)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance) }}>{r.label}</div>
+              <div role={canTip(r) ? "button" : undefined} onClick={canTip(r) ? () => void openTip(r) : undefined} style={{ fontWeight: 800, fontSize: 17, color: colorOf(r.chance), cursor: canTip(r) ? "pointer" : undefined }}>
+                {r.label}{canTip(r) && <span style={{ fontSize: 13, color: C.muted, fontWeight: 600 }}> · Analyse ›</span>}
+              </div>
               <div style={{ color: C.muted, fontSize: 13 }}>{r.ev.away} @ {r.ev.home} · {when(r.ev.start)}</div>
               <div style={{ color: C.muted, fontSize: 13 }}>
                 Betano {r.odds.toFixed(2).replace(".", ",")} · {r.sub}{r.model === undefined ? " · nur Betano-Quote" : ""} · <span style={{ color: value >= 0 ? C.green : C.red }}>{value >= 0 ? `Wert +${Math.round(value * 100)} %` : "Quote zu niedrig"}</span>
