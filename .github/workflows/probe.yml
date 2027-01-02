@@ -1,19 +1,15 @@
-name: Probe (Test)
-on:
-  push:
-    branches: [probe-ligen]
+name: probe
+on: push
 jobs:
   p:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with: { ref: main }
-      - uses: actions/checkout@v4
-        with: { path: pr }
-      - uses: actions/cache/restore@v4
-        with:
-          path: .cache/bbeu
-          key: bbeu-none
-          restore-keys: bbeu-
-      - run: python3 pr/probe/quarters_bb.py
+      - run: |
+          curl -s https://courtedge.kevinkartal1605.workers.dev/api/bbeu | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          for cid,c in d['comps'].items():
+            rows=[r for t in c['teamLog'].values() for r in t]
+            q=[r for r in rows if len(r)>5]
+            print(cid,len(rows),'mit Vierteln',len(q), q[0] if q else '')
+          "
