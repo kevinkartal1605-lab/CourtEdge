@@ -11,4 +11,5 @@ jobs:
       - run: |
           B=https://courtedge.kevinkartal1605.workers.dev
           curl -s $B/api/betano-props > bp.json; curl -s $B/api/bbeu > bb.json
+          grep -rl '\.css"' src | xargs -r sed -i -E 's#^import ([A-Za-z]+) from "[^"]+\.css";#const \1: any = new Proxy({}, { get: () => "" });#; /^import "[^"]+\.css";/d'
           npx -y tsx --tsconfig tsconfig.json probe/rows.ts 2>&1 | tail -20
