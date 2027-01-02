@@ -47,6 +47,8 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
         const base = { sport: "BB EU" as const, eventId: g.id, date: g.date, matchLabel: match };
         // Spieler-Punkte (Leiter „X+“ und Über/Unter)
         for (const p of ev.props) {
+          // Viertel/Halbzeit-Linien (z. B. Teampunkte 23,5 im 1. Viertel) gehören nicht zum ganzen Spiel
+          if (p.period) continue;
           if (p.market !== "points" || !p.player) continue;
           const pid = [...g.players.home, ...g.players.away].find((id) => comp.players[id] && samePlayer(p.player!, comp.players[id].n));
           if (!pid) continue;
@@ -69,6 +71,8 @@ export function euroRows(data: Data | null, events: BEvent[]): Row[] {
         const diff = g.projHome - g.projAway, tot = g.projHome + g.projAway;
         const isHome = (t: string) => t && (t === ev.home || name(g.home).toLowerCase().includes(t.toLowerCase().split(" ")[0]));
         for (const p of ev.props) {
+          // Viertel/Halbzeit-Linien (z. B. Teampunkte 23,5 im 1. Viertel) gehören nicht zum ganzen Spiel
+          if (p.period) continue;
           if (p.type !== "game") continue;
           const h = p.team === ev.home || (p.team !== ev.away && isHome(p.team));
           let chance: number | undefined, label = "", spec;

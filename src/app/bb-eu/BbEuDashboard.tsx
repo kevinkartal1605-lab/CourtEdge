@@ -98,7 +98,9 @@ export function rate(p: Player, m: Market, line: number, dir: "OVER" | "UNDER") 
 }
 
 /* ---------- Betano-Linien (aus dem letzten Laden im Analyse-Tab, kostenlos gelesen) ---------- */
-export type BProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number };
+export type BProp = { type?: "player" | "game"; player?: string; team: string; market: string; kind: string; value: number; odds: number;
+  /** Viertel/Halbzeit (q1–q4, h1, h2) – für BB Int. nicht ausgewertet */
+  period?: string };
 export type BEvent = { league?: string; id: string; home: string; away: string; start: string; props: BProp[] };
 const normN = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'’`-]/g, " ").replace(/\s+/g, " ").trim();
 const tokens = (s: string) => normN(s).split(" ").filter((w) => w.length >= 3 && !["the", "bc", "kk", "bk"].includes(w) && !["basket", "basketball", "club", "athens", "belgrade", "istanbul", "madrid", "barcelona", "milan", "munich", "kaunas", "paris", "monaco", "dubai", "berlin", "valencia", "vitoria", "gasteiz", "tel", "aviv", "piraeus"].includes(w));
@@ -125,7 +127,7 @@ export function samePlayer(a: string, b: string) {
 }
 export function betanoPlayer(ev: BEvent | undefined, name: string) {
   if (!ev) return [];
-  return ev.props.filter((p) => p.type !== "game" && p.market === "points" && p.player && samePlayer(p.player, name));
+  return ev.props.filter((p) => !p.period && p.type !== "game" && p.market === "points" && p.player && samePlayer(p.player, name));
 }
 export function mainOU(props: BProp[]) {
   const by = new Map<number, { over?: number; under?: number }>();
