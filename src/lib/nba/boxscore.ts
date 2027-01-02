@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 export type BoxPlayer = { id: string; name?: string; team?: string; PTS: number; REB: number; AST: number; "3PM": number; BLK?: number; STL?: number };
-export type Boxscore = { state: string; teamScores: Record<string, number>; total?: number; players: BoxPlayer[] };
+export type Boxscore = { state: string; teamScores: Record<string, number>; total?: number; players: BoxPlayer[]; teamQuarters?: Record<string, number[]> };
 
 const cache = new Map<string, Promise<Boxscore | null>>();
 
@@ -32,10 +32,27 @@ export const RESULT_RED = "#ff6b6b";
 export const resultColor = (actual: number | undefined, projection: number) =>
   actual === undefined ? undefined : actual >= projection ? RESULT_GREEN : RESULT_RED;
 
-type EvalPick = { type: string; market?: string; direction: string; line: number; playerId?: string; teamAbbreviation?: string; name?: string };
+type EvalPick = { type: string; market?: string; direction: string; line: number; playerId?: string; teamAbbreviation?: string; name?: string; period?: string; draw?: boolean; threeWay?: boolean };
+const PERIOD_IDX: Record<string, number[]> = { q1: [0], q2: [1], q3: [2], q4: [3], h1: [0, 1], h2: [2, 3] };
 
 /** Tipp nach Spielende auswerten: hit = getroffen, actual = echter Wert (undefined = nicht auswertbar) */
 export function evaluatePick(pick: EvalPick, box: Boxscore, home: string, away: string): { hit: boolean; actual?: number; text: string } | undefined {
+  // Viertel/Halbzeit: nur die Punkte aus diesem Abschnitt zählen (Verlängerung nicht)
+  if (pick.period) {
+    const idx = PERIOD_IDX[pick.period];
+    const q = box.teamQuarters ?? {};
+    const sum = (abbr: string) => { const v = q[abbr.toUpperCase()] ?? q[abbr]; return v && v.length >= 4 ? idx.reduce((a, i) => a + v[i], 0) : undefined; };
+    const h = sum(home), a = sum(away);
+    if (!idx || h === undefined || a === undefined) return undefined;
+    box = { ...box, teamScores: { [home.toUpperCase()]: h, [away.toUpperCase()]: a }, total: h + a, teamQuarters: undefined };
+    if (pick.draw) return { hit: h === a, actual: h - a, text: `${a}:${h}` };
+    const team = pick.teamAbbreviation?.toUpperCase();
+    if (pick.market === "WINNER" && team) {
+      const t = team === home.toUpperCase() ? h : a, o = team === home.toUpperCase() ? a : h;
+      return { hit: t > o, actual: t - o, text: `${t}:${o}` };
+    }
+    pick = { ...pick, period: undefined };
+  }
   const score = (abbr?: string) => (abbr ? box.teamScores[abbr.toUpperCase()] ?? box.teamScores[abbr] : undefined);
   const fmt = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 1 });
   const ou = (actual: number | undefined) => {
